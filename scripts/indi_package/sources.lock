@@ -1,0 +1,18 @@
+# Source commits that scripts/build_indi_package.sh is allowed to build.
+#
+# name  version  commit (full 40 characters)
+#
+# The build stops if what it fetches is not exactly this commit, and a stable
+# build stops if the INDI release has no line here. Review a release before
+# adding it. "-" is for sources pinned by commit rather than by release.
+#
+# These first entries are what the repositories served on 2026-11-28. They have
+# not been reviewed.
+
+libXISF           v0.2.13  bfba76a39d2651719228841503b3a84cc5820362
+astro-soft-build  -        77236450641faeee8000d4f9b6b21d0fc2f46a89
+libahp-xc         -        8561046e7bfac572b24e29d106aeeb39ff933e4b
+libahp-gt         -        e9ae3b609373519476541dd032cc92a5e20be784
+
+indi              v2.2.5   1dd9b34f24df6fd74ed45be17823fc937e192b47
+indi-3rdparty     v2.2.5   9d8aff3711efa824137123b007b97978aeac2688

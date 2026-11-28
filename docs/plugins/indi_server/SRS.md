@@ -1,0 +1,124 @@
+# INDI Server Plugin — SRS (Software Requirements Specification)
+
+| | |
+|---|---|
+| **Document** | SRS, v0.2, draft |
+| **Date** | 2026-11-28 |
+| **Upstream** | [PSD](PSD.md) v1.1 |
+| **Downstream** | [SDD](SDD.md), [RTM](RTM.md) |
+| **Parent** | [Galileo Core SRS](../../SRS.md) |
+
+Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###>` in steps of 10; priorities are core's MVP/P2/P3.
+
+**Operating environment.** The plugin runs on core's platforms and is functional on Linux and macOS; on Windows it declares itself unsupported. The Galileo INDI package is built first for **Ubuntu 26.04 x86-64** (phase 1). Other platforms get discovery-only mode until their package exists.
+
+**Terms.** *Package*: the Galileo INDI tarball. *Channel*: Stable or Nightly. *Managed server*: one the plugin started. *Adopted server*: one already running when the plugin looked.
+
+## 1. `ISRV-BIN` — Install package
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-BIN-010 | The user shall be able to choose the **Stable** or **Nightly** channel of the INDI package. The default is Stable. The choice shall be stored in Galileo's database. | MVP |
+| ISRV-BIN-020 | A package shall be a single `.tar.gz` holding an installer, an uninstaller, the files to install, the list of runtime system packages, and a build record. All INDI files shall install under `/opt/galileo-indi`, except udev rules, device firmware, and the library-path and `PATH` configuration files. | MVP |
+| ISRV-BIN-030 | A package shall contain `indiserver`, the INDI core drivers, and every `indi-3rdparty` driver and vendor library that can be built for its platform, with their udev rules, firmware, driver description XML and licence files, and an `fxload` able to load FX3 devices. | MVP |
+| ISRV-BIN-040 | The plugin shall download the website's package index and its signature over HTTPS, offer only the entry matching the chosen channel, the operating system release and the architecture, and download that package over HTTPS. It shall verify the size and SHA-256 against the signed index before using it, discard a file that does not match, refuse archive members that would unpack outside the destination, and not block the UI thread. | MVP |
+| ISRV-BIN-050 | The plugin shall unpack a verified package and show the exact `sudo` command that installs it, with a copy button. The plugin shall never run that command or any other with elevated privileges, and shall show it only for a package that has passed `ISRV-BIN-110` and `ISRV-BIN-040`, including one downloaded earlier. | MVP |
+| ISRV-BIN-060 | The installer shall check the operating system release and architecture (overridable), install the runtime system packages, remove a previously installed Galileo package before installing, save any pre-existing file outside `/opt/galileo-indi` that it overwrites, never write through the `/bin`, `/sbin`, `/lib` or `/lib64` links, and reload the library cache and udev rules. It shall work without Galileo, for use on a telescope node. | MVP |
+| ISRV-BIN-070 | The uninstaller shall remove exactly the files the installer installed and restore the files it saved. | MVP |
+| ISRV-BIN-080 | The plugin shall report the installed package's channel, version and build date, and say when the index holds a newer build of the chosen channel, or when the installed channel differs from the chosen one. It shall not install an update without the user running the command. | MVP |
+| ISRV-BIN-090 | On a platform with no matching package the plugin shall work in discovery-only mode and say why. | MVP |
+| ISRV-BIN-100 | Before showing an install or uninstall command, the plugin shall tell the user if a managed server is running and offer to stop it. | P2 |
+| ISRV-BIN-110 | No package shall be used unless the index listing it carries a valid signature made by a key whose public half ships with the plugin. The signature shall be checked before the index is read. The plugin shall refuse an index older than the newest it has accepted. There shall be no option to skip or override these checks. | MVP |
+| ISRV-BIN-120 | A machine without Galileo shall be able to verify a downloaded package, by the same signature and hash, before unpacking it or running its installer, using a script and public key obtained from the Galileo repository. | MVP |
+
+## 2. `ISRV-BLD` — Build and publication
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-BLD-010 | `scripts/build_indi_package.sh` shall build the package on Ubuntu 26.04, run by hand as a normal user, installing its own build dependencies; it shall refuse another operating system release, running as root, or a machine with the distribution's INDI packages installed. | MVP |
+| ISRV-BLD-020 | The script shall build the Stable channel by default, from the latest INDI release tag (or one given) and the matching `indi-3rdparty` tag, and the Nightly channel from both repositories' `master`. A new release is built only once listed as required by `ISRV-BLD-110`. | MVP |
+| ISRV-BLD-030 | The script shall build libXISF, INDI core, `fxload`, the vendor libraries and each 3rd-party driver separately, including drivers that upstream leaves off by default. A component not buildable for the architecture shall be skipped with a recorded reason. A failed component shall not stop the others, but shall stop packaging unless the user allowed failures; a failure of libXISF, INDI core or `fxload` shall stop the run. | MVP |
+| ISRV-BLD-040 | Binaries shall be built to run on any machine of the target architecture (no build-host CPU tuning). | MVP |
+| ISRV-BLD-050 | The package shall be collected from a staged install tree, with files under `/bin`, `/sbin`, `/lib` and `/lib64` moved to their `/usr` equivalents, and udev rules pointing at the packaged `fxload`. | MVP |
+| ISRV-BLD-060 | The script shall determine the system packages providing every shared library the staged binaries load, and treat an unresolved library as a failure. | MVP |
+| ISRV-BLD-070 | Before packaging, the script shall start the built server with the telescope simulator, add the CCD simulator through the FIFO, and require both devices to answer. | MVP |
+| ISRV-BLD-080 | Each build shall produce a uniquely named package, its SHA-256, a build record (channel, version, sources with commits, OS, architecture, glibc, compiler, components built, failed and skipped, drivers listed in XML but absent, runtime packages, file hashes) and the package's index entry. | MVP |
+| ISRV-BLD-090 | Building shall not upload anything. Publishing shall be a separate step run by the owner: upload the package, the index and its signature by rsync over SSH or sftp, verify the SHA-256 on the server, then replace the index and signature, keeping the previous pair; a published package shall never be overwritten. | P2 |
+| ISRV-BLD-100 | A signing script, run only by the owner, shall create the signing key (passphrase-protected, kept outside the repository and off the web server) and add packages to the index and sign it. It shall refuse a package that no longer matches its index entry and an existing index whose signature is not valid, and shall give each signed index a higher serial number than the last. | MVP |
+| ISRV-BLD-110 | The build script shall build only source commits listed in `scripts/indi_package/sources.lock`, with the exception of Nightly INDI and `indi-3rdparty`. A source that is not listed, or does not match its listed commit, shall stop the run, whether or not failures are allowed. | MVP |
+
+## 3. `ISRV-DISC` — Discovery
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-DISC-010 | The plugin shall find an existing `indiserver` on `PATH` and in standard Linux locations, and through Homebrew on macOS, and report its path and version. The Galileo package shall be recognised separately from a user's own install. | MVP |
+| ISRV-DISC-020 | The source used shall be: the user's own install when found, otherwise the Galileo package; the user shall be able to force either, or give a location, on the Options page. The panel shall show which is in use. | MVP |
+| ISRV-DISC-030 | When no server program is found the panel shall say so and offer the package download, where one exists for the platform. | MVP |
+
+## 4. `ISRV-PROC` — Process control
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-PROC-010 | When Galileo starts, and on demand, the plugin shall check whether a server answers on the configured port (default 7624); if so it shall adopt it and start no second one. | MVP |
+| ISRV-PROC-020 | With auto-start on, or on Start, the plugin shall start `indiserver` with the configured port, a control FIFO, the selected drivers on its `PATH`, and captured output. A port already in use by something that is not an INDI server shall be reported. | MVP |
+| ISRV-PROC-030 | Stop shall end a managed server cleanly and escalate only if it does not exit within a bounded time. | MVP |
+| ISRV-PROC-040 | The user shall choose whether a managed server stops with Galileo or is left running; a server left running shall be adopted at the next start. | MVP |
+| ISRV-PROC-050 | The plugin shall never stop, restart or reconfigure an adopted server, other than adding or removing drivers the user asks for. | MVP |
+| ISRV-PROC-060 | A recorded process ID shall be verified against the running process before it is trusted, and the user shall be able to stop a server the plugin started earlier. | P2 |
+| ISRV-PROC-070 | Stopping a server or removing a driver while core reports a connected, busy INDI device shall require confirmation. | MVP |
+
+## 5. `ISRV-DRV` — Drivers
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-DRV-010 | The driver list shall be built from the source's driver description XML files, grouped as INDI groups them, with a search filter; a missing or unreadable file shall not prevent typing a driver name. | MVP |
+| ISRV-DRV-020 | The user shall be able to add and remove drivers while the server runs, through its FIFO, for a managed server and for an adopted one whose FIFO is found and writable; otherwise the panel shall say why driver management is unavailable. | MVP |
+| ISRV-DRV-030 | The selected drivers shall be remembered in Galileo's database and loaded at the next start. A selected driver that is no longer installed shall be reported, not dropped. | MVP |
+| ISRV-DRV-040 | The simulator drivers shall be offered for a first-run check without hardware. | MVP |
+
+## 6. `ISRV-SUP` — Supervision
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-SUP-010 | The plugin shall show the server state (stopped, starting, running, adopted, restarting, failed) and its recent log output. | MVP |
+| ISRV-SUP-020 | A managed server that exits unexpectedly shall be restarted with increasing delay, at most a bounded number of times in a window; after that the plugin shall stop trying and tell the user. | MVP |
+| ISRV-SUP-030 | Server up, down, adopted and failed shall be published on the event bus. | MVP |
+| ISRV-SUP-040 | Log capture shall be bounded in size. | MVP |
+
+## 7. `ISRV-UI` — User interface
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-UI-010 | A panel on Equipment > Control Panel (`panel_level = "equipment:aux"`) shall show state, source, Start/Stop, the driver list and the log. | MVP |
+| ISRV-UI-020 | An Options page shall set the channel, port, auto-start, lifetime, source and location override, and offer package download, update check and the install command. It shall say that Nightly INDI sources are not reviewed before they are built. | MVP |
+| ISRV-UI-030 | Every control shall have inline help, and the wiki shall describe the feature. | MVP |
+
+## 8. `ISRV-PERM` — Permissions and first run
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-PERM-010 | On Linux the plugin shall detect that the user lacks membership of a group needed for serial or USB devices and show the command that adds it. | P2 |
+
+## 9. `ISRV-NFR` — Cross-cutting
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-NFR-010 | Disabled, or on Windows, the plugin shall be inert; disabling or removing it shall stop a managed server unless it is set to be left running. | MVP |
+| ISRV-NFR-020 | All settings shall be stored in Galileo's database through the plugin settings store; the only files the plugin writes are the FIFO, the log and downloaded packages under Galileo's platform directories. | MVP |
+| ISRV-NFR-030 | No process, network or file-hashing work shall block the UI thread. | MVP |
+| ISRV-NFR-040 | The plugin shall need no change to core's INDI adapters, and a fault in it shall not stop core. | MVP |
+
+## 10. Counts
+
+| Domain | Requirements | MVP | P2 | P3 |
+|---|---|---|---|---|
+| ISRV-BIN | 12 | 11 | 1 | 0 |
+| ISRV-BLD | 11 | 10 | 1 | 0 |
+| ISRV-DISC | 3 | 3 | 0 | 0 |
+| ISRV-PROC | 7 | 6 | 1 | 0 |
+| ISRV-DRV | 4 | 4 | 0 | 0 |
+| ISRV-SUP | 4 | 4 | 0 | 0 |
+| ISRV-UI | 3 | 3 | 0 | 0 |
+| ISRV-PERM | 1 | 0 | 1 | 0 |
+| ISRV-NFR | 4 | 4 | 0 | 0 |
+| **Total** | **49** | **45** | **4** | **0** |
