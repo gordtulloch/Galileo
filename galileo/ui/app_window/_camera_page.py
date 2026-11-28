@@ -211,6 +211,21 @@ class AppWindowCameraPageMixin:
             )
             form.addRow("Default offset", default_offset)
 
+            cool_btn = QPushButton("Cool on connect")
+            cool_btn.setCheckable(True)
+            cool_btn.setToolTip(
+                "When on, this camera's cooler is switched on as soon as it connects, cooling to the Target "
+                "last set on the Imaging page. Press Save to keep the setting."
+            )
+
+            def _show_cool_state(on: bool, button=cool_btn) -> None:
+                button.setObjectName("AccentButton" if on else "")
+                button.style().unpolish(button)
+                button.style().polish(button)
+
+            cool_btn.toggled.connect(_show_cool_state)
+            form.addRow(cool_btn)
+
             download_btn = QPushButton("Download Info")
             download_btn.setToolTip(
                 "Live-query this device's pixel size and sensor dimensions "
@@ -227,6 +242,7 @@ class AppWindowCameraPageMixin:
                 "sensor_w": sensor_w, "sensor_h": sensor_h, "sensor_name": sensor_name,
                 "bayer": bayer_combo, "max_well_depth": max_well_depth,
                 "default_gain": default_gain, "default_offset": default_offset, "download": download_btn,
+                "cool_on_connect": cool_btn,
             }
 
         def _renumber_panels() -> None:
@@ -467,6 +483,7 @@ class AppWindowCameraPageMixin:
                     max_well_depth=panel["max_well_depth"].value() or None,
                     default_gain=panel["default_gain"].value() or None,
                     default_offset=panel["default_offset"].value() or None,
+                    cool_on_connect=panel["cool_on_connect"].isChecked(),
                 )
 
             # Prune slots from cameras that were since removed from the page.
@@ -511,6 +528,7 @@ class AppWindowCameraPageMixin:
             )
             panel["default_gain"].setValue(cfg.default_gain if cfg is not None and cfg.default_gain else 0)
             panel["default_offset"].setValue(cfg.default_offset if cfg is not None and cfg.default_offset else 0)
+            panel["cool_on_connect"].setChecked(bool(cfg is not None and cfg.cool_on_connect))
             # Filled by autoconnect (below) or when a device is next picked —
             # not looked up here, so a Pier switch never waits on the network.
             panel["apply_driver_info"](None)

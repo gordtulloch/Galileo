@@ -389,3 +389,24 @@ class AppWindowImagingSupportMixin:
         self._camera_backends[slot_label] = adapter
         self._refresh_camera_combo()      # the selector shows which cameras are connected
         self._window.statusBar().showMessage(f"Connected to {slot_label} {device_name!r}.", 4000)
+        self._start_cooling_on_connect(slot, adapter)
+
+    def _start_cooling_on_connect(self: AppWindowState, slot: str, adapter) -> None:
+        """EQP-CAM-050: start the cooler of a just-connected camera whose *Cool on connect* is saved on, and
+        tick the Imaging page's Cooler on box to match."""
+        import asyncio
+        from galileo.camera_cooling import cool_on_connect
+        try:
+            target = asyncio.run(cool_on_connect(self._current_pier, slot, adapter))
+        except Exception:
+            logger.exception("Could not start cooling the camera in slot %r", slot)
+            self._window.statusBar().showMessage("Camera connected, but cooling could not be started — see log.", 8000)
+            return
+        if target is None:
+            return
+        self._window.statusBar().showMessage(f"Camera connected; cooling to {target:g} °C.", 6000)
+        ui = self.__dict__.get("_imaging_ui")
+        if ui and slot == self._active_camera_slot:      # the box shows the selected camera's cooler
+            ui["cooler_check"].blockSignals(True)         # already sent; ticking must not send it again
+            ui["cooler_check"].setChecked(True)
+            ui["cooler_check"].blockSignals(False)

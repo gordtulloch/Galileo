@@ -523,3 +523,16 @@ def test_tc_skymap_120_find_plots_every_match_so_the_right_one_can_be_designated
     assert view._marked_objects() == []
     assert view.find_matches("nothing like this") == []
 
+
+@pytest.mark.requirement("TC-SKYMAP-120")
+@pytest.mark.priority("P2")
+def test_tc_skymap_120_find_reaches_an_object_with_no_magnitude_not_a_longer_number():
+    """SKYMAP-120: Find searches the whole catalog, so "NGC 281" (no magnitude) is not NGC 2810."""
+    from galileo.planning.sky_atlas import DeepSkyObject, ObjectType
+    view, _dsos = _mark_view()
+    view.set_catalogs(view._stars, [
+        DeepSkyObject("NGC 2810", ["NGC 2810"], 140.5, 71.8, ObjectType.GALAXY, 12.2, 1.7),
+        DeepSkyObject("NGC 281", ["NGC 281", "LBN 616"], 13.2, 56.6, ObjectType.NEBULA, 99.0, 35.0)])
+    for query in ("ngc 281", "NGC281", "lbn 616"):
+        assert [m["name"] for m in view.find_matches(query)] == ["NGC 281"]
+    assert [m["name"] for m in view.find_matches("ngc 28")] == ["NGC 2810", "NGC 281"]    # partial text: both

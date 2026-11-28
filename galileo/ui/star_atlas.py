@@ -16,6 +16,7 @@ import contextlib
 
 import datetime as _dt
 import logging
+import re
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -249,16 +250,13 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
         self._bounds = boundaries if boundaries is not None else sa.ConstellationBoundaries.empty()
         self._lines = lines if lines is not None else sa.ConstellationLines.empty()
         member_sets = [catalogs_of(d) for d in dsos]
-        # An object with no known magnitude is dropped, unless it is in a curated
-        # list (Messier / Caldwell — e.g. the Coalsack), where it is always shown.
-        keep = [i for i, d in enumerate(dsos)
-                if d.magnitude < 90.0 or d.user_added or member_sets[i] & {"Messier", "Caldwell"}]
-        self._dsos = [dsos[i] for i in keep]
+        self._dsos = list(dsos)
         self._dso_ra = np.array([d.ra_deg for d in self._dsos])
         self._dso_dec = np.array([d.dec_deg for d in self._dsos])
+        # An unknown magnitude can't be compared with the limit, so such an object always passes it.
         self._dso_mag = np.array([d.magnitude if d.magnitude < 90.0 else 0.0 for d in self._dsos])
-        self._dso_members = {cat: np.array([cat in member_sets[i] for i in keep], dtype=bool) for cat in DSO_CATALOGS}
-        self._dso_user = np.array([self._dsos[j].user_added for j in range(len(self._dsos))], dtype=bool)
+        self._dso_members = {cat: np.array([cat in m for m in member_sets], dtype=bool) for cat in DSO_CATALOGS}
+        self._dso_user = np.array([d.user_added for d in self._dsos], dtype=bool)
         self._recompute()
         self.update()
 
@@ -451,36 +449,51 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
                 best = i
         if best is not None:
             return self._star_object(best)
-        for i, dso in enumerate(self._dsos):
-            if q == dso.primary_name.lower() or q in (d.lower() for d in dso.designations):
-                return self._dso_object(i)
+        exact = self._exact_dso(q)
+        if exact is not None:
+            return self._dso_object(exact)
         for i, dso in enumerate(self._dsos):
             if q in dso.primary_name.lower():
                 return self._dso_object(i)
         return None
 
+    def _exact_dso(self, query: str) -> int | None:
+        """The index of the deep-sky object called exactly *query*, ignoring case and spaces ("ngc281" is "NGC 281")."""
+        wanted = "".join(query.split()).lower()
+        for i, dso in enumerate(self._dsos):
+            if any("".join(n.split()).lower() == wanted for n in (dso.primary_name, *dso.designations)):
+                return i
+        return None
+
     def find_matches(self, query: str, limit: int = 8) -> list[dict[str, Any]]:
         """Every object a Find for *query* could mean, best match first: the one :meth:`find_object` picks, then
         other deep-sky objects and named stars whose name or designation contains the text. The user plots them all
-        and designates the right one."""
+        and designates the right one. When *query* is an object's exact designation, a longer catalog number that
+        merely starts with it is a different object and is left out ("NGC 281" is not NGC 2810)."""
         q = query.strip().lower()
         best = self.find_object(query)
         if best is None:
             return []
         out = [best]
         seen = {best["name"].lower()}
+        pattern = re.escape(q)
+        if q[-1].isdigit() and self._exact_dso(q) is not None:
+            pattern += r"(?!\d)"
+        contains = re.compile(pattern).search
 
         def add(obj: dict[str, Any]) -> None:
             if obj["name"].lower() not in seen and len(out) < limit:
                 seen.add(obj["name"].lower())
                 out.append(obj)
         for i, dso in enumerate(self._dsos):
-            if q in dso.primary_name.lower() or any(q in d.lower() for d in dso.designations):
+            if len(out) >= limit:
+                break
+            if contains(dso.primary_name.lower()) or any(contains(d.lower()) for d in dso.designations):
                 add(self._dso_object(i))
         for i in range(len(self._stars)):
             if len(out) >= limit:
                 break
-            if self._stars.names[i] and q in self._stars.names[i].lower():
+            if self._stars.names[i] and contains(self._stars.names[i].lower()):
                 add(self._star_object(i))
         return out
 

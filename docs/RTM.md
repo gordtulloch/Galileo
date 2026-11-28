@@ -86,6 +86,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `EQP-CAM-020` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-020` |
 | `EQP-CAM-030` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-030` |
 | `EQP-CAM-040` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-040` |
+| `EQP-CAM-050` | P2 | SDD 4.2 `galileo.camera_cooling` | Test | `TC-EQP-CAM-050` |
 | `EQP-MNT-010` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-MNT-010` |
 | `EQP-MNT-020` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-MNT-020` |
 | `EQP-MNT-030` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-MNT-030` |

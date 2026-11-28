@@ -242,7 +242,7 @@ class AppWindowStarAtlasPageMixin:
             from galileo.planning.sky_atlas import constellation_for
             detail_values["name"].setText(obj["name"] + (f" ({obj['designation']})" if obj.get("designation") else ""))
             detail_values["type"].setText(obj["type"])
-            detail_values["mag"].setText(f"{obj['mag']:.1f}")
+            detail_values["mag"].setText(f"{obj['mag']:.1f}" if obj["mag"] < 90.0 else "—")
             try:
                 detail_values["const"].setText(constellation_for(obj["ra_deg"], obj["dec_deg"]))
             except Exception:

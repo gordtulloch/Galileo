@@ -47,11 +47,11 @@ The camera's current sensor temperature, refreshed every few seconds, with the c
 
 ## Target
 
-The sensor temperature to cool to, in °C. It is sent to the camera when you tick **Cooler on**, and again if you change it while the cooler is on.
+The sensor temperature to cool to, in °C. It is sent to the camera when you tick **Cooler on**, and again if you change it while the cooler is on. The value is remembered for each camera, and is what **Cool on connect** (Equipment › Camera) cools to.
 
 ## Cooler on
 
-Switches the camera's cooler on (cooling to **Target**) or off. The box follows the camera, so if the cooler is switched elsewhere it updates within a few seconds. Cooling and warming too fast can stress the sensor — step the target gradually.
+Switches the camera's cooler on (cooling to **Target**) or off. It is ticked for you when the camera has **Cool on connect** turned on (Equipment › Camera). The box follows the camera, so if the cooler is switched elsewhere it updates within a few seconds. Cooling and warming too fast can stress the sensor — step the target gradually.
 
 ## Capture
 

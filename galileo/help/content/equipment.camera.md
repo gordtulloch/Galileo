@@ -39,6 +39,10 @@ The gain the Imaging screen's Gain field is set to whenever this camera is selec
 
 The offset the Imaging screen's Offset field is set to, under the same conditions as Default gain. Leave at — to keep the Imaging screen's own default.
 
+## Cool on connect
+
+A toggle button; it is highlighted while on. When on, the camera's cooler is switched on as soon as the camera connects (with **Connect**, at start-up, on a Pier switch, or from a remote client), so it can be cooling while you set up everything else. It cools to the **Target** last set for this camera on the Imaging screen (-10 °C if you have never set one), and the Imaging screen's **Cooler on** box is ticked. Press **Save** to keep the setting; turning it on does not start the cooler of a camera that is already connected. Off by default. A camera without a cooler stays connected and the log says cooling could not be started.
+
 ## Download Info
 
 Asks the connected camera for its pixel size and sensor dimensions and fills in those fields. Works for Alpaca/ASCOM cameras; for INDI it depends on what the driver reports.
