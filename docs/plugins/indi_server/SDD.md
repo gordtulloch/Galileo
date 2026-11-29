@@ -1,0 +1,174 @@
+# INDI Server Plugin — SDD (Software Design Description)
+
+| | |
+|---|---|
+| **Document** | SDD, v0.4, draft |
+| **Date** | 2026-11-28 |
+| **Upstream** | [PSD](PSD.md), [SRS](SRS.md) |
+| **Downstream** | [RTM](RTM.md) |
+| **Parent** | [Galileo Core SDD](../../SDD.md) |
+
+**Implementation status:** Section 4 (build, signing and verification scripts, installer) is implemented in the Galileo repository. The build has not been run end to end on any release, and no signing key exists yet. Section 2 (the plugin) is design only.
+
+## 1. Design decisions
+
+### 1.1 A tarball with an installer, not wheels or a `.deb` (ADR-ISRV-001)
+
+**Decision:** the package is a `.tar.gz` with `install.sh`, run with `sudo`, installing under `/opt/galileo-indi`.
+
+**Rationale:** all 3rd-party drivers need udev rules and firmware, which need root, and their size and the Nightly channel rule out delivery through `PLUG-200`. A `.deb` was the alternative; the owner chose a tarball with an installer, which carries over to other distributions later.
+
+**Consequences:** the installer does what a package manager would: it records its files, replaces a previous install, saves files it overwrites, and ships an uninstaller. Runtime libraries are still installed with `apt-get`, from a list computed at build time.
+
+### 1.2 One installed channel at a time
+
+Stable and Nightly share `/opt/galileo-indi`, because udev rules and firmware are system-wide and two copies would collide. Changing channel means installing the other package, which replaces the first. The build record says which is installed.
+
+### 1.3 A private prefix
+
+`/opt/galileo-indi` keeps INDI apart from a distribution INDI in `/usr`. Binaries carry an RPATH to `/opt/galileo-indi/lib`. `indiserver` starts drivers with `execlp`, so its `PATH` must include `/opt/galileo-indi/bin`: the plugin sets it for the process it starts, and `/etc/profile.d/galileo-indi.sh` does so for login shells.
+
+### 1.4 Build on the astro-soft-build recipe (ADR-ISRV-002)
+
+[astro-soft-build](https://gitea.nouspiro.space/nou/astro-soft-build.git) (Dušan Poizl, permissive licence) supplies the sources, build order (libXISF → INDI → 3rd-party libraries → 3rd-party drivers), compiler flags and FX3 `fxload`. Differences:
+
+| astro-soft-build | Here | Why |
+|---|---|---|
+| `-march=native` | removed | The package runs on other machines (`ISRV-BLD-040`) |
+| Prefix `/usr` | `/opt/galileo-indi` | Coexists with a distribution INDI |
+| One combined 3rd-party build | each library and driver separately | One failure is isolated and recorded; off-by-default drivers are built |
+| Pinned versions edited by hand | release tags resolved at run time | Stable tracks the latest release |
+| KStars, StellarSolver, PHD2 | not built | Not INDI |
+| `sudo make install` only | staged `DESTDIR` install, then the real one | The stage is the package; CMake's manifests miss some symlinks |
+| `fxload` into `/usr` | into the prefix, udev rules rewritten | Does not overwrite the distribution's `fxload` |
+
+### 1.5 A signed index (ADR-ISRV-003)
+
+**Decision:** the website index, which holds every package's SHA-256, is signed with an Ed25519 key (`ssh-keygen -Y sign`, namespace `galileo-indi-index`, identity `galileo-indi`). The public key ships with the plugin and is in the repository as `scripts/indi_package/allowed_signers`.
+
+**Rationale:** a hash served beside the file does not protect against a compromised web server. Hashes built into the plugin would, but would need a plugin release and reinstall for every package, which Nightly rules out. `ssh-keygen` is present on Ubuntu and macOS, so there is no new Python dependency.
+
+**Consequences:**
+- The private key has a passphrase, is kept by the owner outside the repository and off the web server, and is not the server login key.
+- Each signed index has a rising `serial`; the plugin stores the highest accepted and refuses a lower one. A first-time user has nothing to compare with, so could still be served an old, validly signed index.
+- Replacing a lost or exposed key needs a new plugin release. `allowed_signers` may list several keys, so a spare can be shipped in advance.
+- A signature shows that a package is the one the owner signed. It says nothing about the build machine or the sources (1.6).
+
+### 1.6 Pinned sources
+
+`scripts/indi_package/sources.lock` lists the commit of each release the build may use: libXISF, astro-soft-build, both AHP libraries, INDI and `indi-3rdparty`. Adding a line is the owner's record of having reviewed it; the build script prints the line for an unlisted release. Nightly builds INDI and `indi-3rdparty` from `master` without review, and pins the rest. Ubuntu packages are verified by `apt`.
+
+### 1.7 What the user's machine must already have
+
+Two things are needed before the installer can bring in anything else, so neither can come from the package:
+
+- **`ssh-keygen`** (Debian and Ubuntu package `openssh-client`), to check the index signature. If `shutil.which("ssh-keygen")` finds nothing, the plugin shows `sudo apt install openssh-client` (in the `su` form below where there is no `sudo`) and does not download or unpack. There is no fallback to an unsigned check (1.5).
+- **A way to become root.** The command shown is `sudo <dir>/install.sh`. Where there is no `sudo`, or the user is not in the `sudo` group, the panel also shows `su -c '<dir>/install.sh'`, which asks for the root password; the path is quoted with `shlex`. Group membership is only a hint, since `sudoers` can grant access otherwise, so the `sudo` command stays shown whenever `sudo` exists. The same applies to uninstalling.
+
+Plain `su` keeps the user's `PATH`, which on Debian lacks the `sbin` directories, so `install.sh` and `uninstall.sh` add them.
+
+## 2. Plugin module design (`indi_server`, Galileo Plugins repository)
+
+The plugin attaches to core only through `galileo.plugins` (`PluginBase`, `PluginContext`, `PluginSettings`) and the event bus. All logic modules are Qt-free and testable on any OS with fakes.
+
+| Module | Responsibility | Satisfies |
+|---|---|---|
+| `plugin` | `PluginBase`: `panel_level = "equipment:aux"`, `options_label`; start-up probe and auto-start; inert when disabled or on Windows | ISRV-NFR-010, ISRV-NFR-040, ISRV-PROC-010 |
+| `settings` | Typed view of `PluginSettings`: channel, port, auto-start, lifetime, source, override path, drivers, last PID | ISRV-BIN-010, ISRV-NFR-020, ISRV-DRV-030 |
+| `packages` | Fetch the index and signature, verify the signature with `ssh-keygen -Y verify` and the shipped `allowed_signers`, reject a lower serial, then parse; select the entry for channel/OS/arch, download to the cache directory with size and SHA-256 checks, re-check before showing the command, check for `ssh-keygen` and `sudo` (1.7), safe extraction (`tarfile` `data` filter), installed-version detection from `/opt/galileo-indi/.galileo-indi/build-info.json`, install command string | ISRV-BIN-040, -050, -080, -090, -100, -110, -130, -140 |
+| `discovery` | Search list (`PATH`, `/usr/bin`, `/usr/local/bin`, Homebrew prefix, `/opt/galileo-indi/bin`), version from the program's usage text, source precedence and override | ISRV-DISC-010 … -030 |
+| `catalogue` | Parse `share/indi/*.xml` (`devGroup`/`device`/`driver`), tolerate bad files | ISRV-DRV-010, -040 |
+| `server` | Port probe (`getProperties`), `mkfifo`, spawn with `subprocess` (new session so a "leave running" server survives), stop with SIGTERM then SIGKILL, PID check through `/proc/<pid>/cmdline` or `ps`, FIFO discovery for an adopted server from its `-f` argument, `start`/`stop` lines | ISRV-PROC-010 … -060, ISRV-DRV-020 |
+| `supervisor` | State machine (below), restart back-off 1, 2, 5, 15, 30 s, at most 5 restarts in 5 minutes, bounded ring-buffer log, bus events | ISRV-SUP-010 … -040 |
+| `permissions` | Group membership (`dialout`, `plugdev`) and the advised command | ISRV-PERM-010 |
+| `ui` | Control Panel panel and Options page; work on a background thread, results by Qt signals; busy-device confirmation | ISRV-UI-010, -020, ISRV-PROC-070, ISRV-NFR-030 |
+| `help/` | `plugin.IndiServerPlugin.md` | ISRV-UI-030 |
+
+**Supervisor states**
+
+```
+stopped ──Start──▶ starting ──port answers──▶ running ──Stop──▶ stopped
+   │                   │                        │
+   │                   └─exit/timeout─▶ restarting ◀─unexpected exit
+   │                                        │ limit reached ─▶ failed
+   └──port already answers──▶ adopted ──port gone──▶ stopped
+```
+
+**Events:** `indi_server.up`, `.down`, `.adopted`, `.failed`, each with port and, where known, version.
+
+## 3. Data design
+
+### 3.1 Settings
+
+Namespace `plugin.indi_server` in Galileo's database. Defaults: `channel="stable"`, `port=7624`, `auto_start=false`, `lifetime="with_galileo"`, `source="auto"`, `override_path=""`, `drivers=[]`, `last_index_serial=0`. Runtime files: FIFO and log under Galileo's cache and log directories (`galileo.platform`); downloads under the cache directory.
+
+### 3.2 Package index (`/var/www/galileo/indi/index.json`)
+
+```json
+{
+  "schema": 1,
+  "serial": 1795824000,
+  "signed": "2026-11-28T00:00:00Z",
+  "bundles": [
+    {"channel": "stable", "version": "2.2.5", "build": "202611281807", "platform": "linux",
+     "os": "debian-13", "arch": "amd64", "glibc": "2.41",
+     "file": "galileo-indi-2.2.5-202611281807-debian13-amd64.tar.gz",
+     "size": 0, "sha256": "…", "path": "2.2.5/galileo-indi-…-amd64.tar.gz"}
+  ]
+}
+```
+
+`path` is relative to the index. The newest `build` for a channel/os/arch wins. The build script writes each entry (`*.index-entry.json`); the signing script adds it to the index and writes `index.json.sig` beside it. The signature covers the exact bytes of the file.
+
+### 3.3 Package layout
+
+```
+galileo-indi-<version>-<build>-<os><release>-<arch>/
+├── install.sh, uninstall.sh
+├── package.env          CHANNEL, VERSION, BUILD, OS_ID, OS_VERSION, ARCH
+├── apt-depends.txt      runtime system packages
+├── build-info.json      build record (ISRV-BLD-080)
+└── payload.tar          files and symlinks only, relative to /
+```
+
+The payload has no directory entries, so unpacking over `/` cannot change the ownership or mode of existing directories. Version strings: `2.2.5` (Stable), `2.2.6-nightly.g1a2b3c4d` (Nightly).
+
+Installed state is in `/opt/galileo-indi/.galileo-indi/` (manifest, build record, uninstaller); saved originals are in `/var/lib/galileo-indi/backup/`.
+
+## 4. Build script and installer
+
+**`scripts/build_indi_package.sh`**, in order:
+
+1. Parse options; check the release is Debian 12 or 13 or Ubuntu 26.04, non-root, `sudo` present, no distribution INDI, that `sources.lock` is present, and that `/opt/galileo-indi` is absent or a previous build tree (`ISRV-BLD-010`).
+2. Install build dependencies (required ones fatal, unavailable optional ones warned).
+3. Resolve refs: latest `vX.Y.Z[.W]` tag of INDI and the newest `indi-3rdparty` tag with the same `X.Y.Z`; or `master` (`ISRV-BLD-020`). Look up each pinned commit and stop if one is missing; after each fetch, stop if the commit differs (`ISRV-BLD-110`).
+4. Remove what the previous run installed on the build machine.
+5. Build with `-D_FILE_OFFSET_BITS=64 -w`, no `-march`, `CMAKE_POLICY_VERSION_MINIMUM=3.5` (`ISRV-BLD-040`). Each component: configure, compile, staged install, real install (`ISRV-BLD-030`). Libraries (including AHP's from their own repositories) before drivers; `indi-toupbase` omits brands whose SDK failed. Logs in `<build>/<channel>/logs/`.
+6. Finish the stage: `/usr` merge, `fxload` rules rewrite, licences, strip INDI binaries, drop static libraries, add `ld.so.conf.d` and `profile.d` files (`ISRV-BLD-050`).
+7. Stop if anything failed (unless `--allow-failures`); smoke test (`ISRV-BLD-070`).
+8. `ldd` every staged ELF file and map libraries to packages with `dpkg -S` (`ISRV-BLD-060`).
+9. Write build record, tarball, checksum and index entry (`ISRV-BLD-080`). Nothing is uploaded (`ISRV-BLD-090`).
+
+**Releases:** the same script serves Debian 12, Debian 13 and Ubuntu 26.04; the release it runs on is recorded in the package name, `package.env`, the build record and the index entry, and the installer accepts only that release. Raspberry Pi OS (64-bit) identifies itself as Debian.
+
+**Skipped on x86-64:** `indi-asi-power`, `indi-rpi-gpio`, `libpigpiod` (Raspberry Pi GPIO), `indi-libcamera` (Raspberry Pi cameras), `indi-bno-imu`, `indi-icm-imu` (libraries not packaged).
+
+**`scripts/indi_package/install.sh` / `uninstall.sh`** implement `ISRV-BIN-060`/`-070`, and add the `sbin` directories to `PATH` (`ISRV-BIN-140`). `--root DIR` installs into a sandbox directory without root, `apt-get` or udev, for testing.
+
+**`scripts/sign_indi_index.sh`** (`ISRV-BLD-100`): `keygen` makes the key and appends its public half to `allowed_signers`; `sign` verifies the existing index, adds entries whose packages still match them, raises the serial, signs a temporary copy, checks it against `allowed_signers` and only then replaces the files.
+
+**`scripts/verify_indi_package.sh`** (`ISRV-BIN-120`): checks the index signature, then the package's size and SHA-256 against its entry. A node needs it, `allowed_signers`, the package, `index.json` and `index.json.sig`.
+
+**Publishing** (`ISRV-BLD-090`) is not yet scripted: the owner signs, copies the tarball to `/var/www/galileo/indi/<version>/`, then copies `index.json` and `index.json.sig` to `/var/www/galileo/indi/`. The two cannot be replaced in one step, so a client that finds a bad signature fetches both once more before reporting it.
+
+## 5. Security
+
+- The installer runs as root, so nothing reaches the user's `sudo` command without a valid signature on the index and a matching size and hash (1.5). A compromised web server can withhold packages or serve an old signed index, but cannot substitute its own. The user still runs the command.
+- The installer rejects payload paths that are absolute, contain `..`, or would go through a `/usr` link.
+- `indiserver` listens on all interfaces; the panel states this. Core's `NFR-SEC-020` advice about trusted networks applies.
+
+## 6. Interfaces and testing
+
+- **Plugin boundary:** `galileo.plugins`, `galileo.bus`, `galileo.platform`. No core change.
+- **External:** the website index, signature and packages (HTTPS); `ssh-keygen`; `indiserver` (process, TCP port, FIFO).
+- **Testing:** plugin logic against a fake `indiserver` and a local HTTP server, in the plugin's own `tests/`. The build script needs a supported release; its helper functions can be exercised by sourcing it, and the installer with `--root`.

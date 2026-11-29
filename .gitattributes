@@ -1,2 +1,5 @@
 # Shell scripts must keep LF endings, even when checked out on Windows.
 *.sh text eol=lf
+# Signing key list and build pins are read by shell tools: LF as well.
+scripts/indi_package/allowed_signers text eol=lf
+scripts/indi_package/sources.lock text eol=lf
