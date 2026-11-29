@@ -11,7 +11,8 @@
 # (https://gitea.nouspiro.space/nou/astro-soft-build.git, permissive licence):
 # the same sources, build order, compiler workarounds and bundled FX3 fxload.
 #
-# Run on a dedicated Ubuntu 26.04 build machine or VM, as a normal user with sudo:
+# Run on a dedicated Debian 12 or 13, or Ubuntu 26.04, build machine or VM, as a
+# normal user with sudo. The package only suits the release it was built on.
 #
 #     bash scripts/build_indi_package.sh                    # latest stable release
 #     bash scripts/build_indi_package.sh --channel nightly  # today's master
@@ -29,7 +30,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEMPLATE_DIR="$SCRIPT_DIR/indi_package"
 
 PREFIX="/opt/galileo-indi"
-SUPPORTED_UBUNTU="26.04"
+SUPPORTED_RELEASES="debian-12 debian-13 ubuntu-26.04"
+OS_RELEASE_FILE="/etc/os-release"
 UDEV_DIR="/usr/lib/udev/rules.d"
 
 INDI_REPO="https://github.com/indilib/indi.git"
@@ -183,14 +185,24 @@ fetch_source() {
 
 # --- build machine ------------------------------------------------------------
 
+# Set OS_ID and OS_VERSION, or stop if the build is not supported on this release.
+detect_os() {
+    [ -r "$OS_RELEASE_FILE" ] || die "cannot tell which Linux this is ($OS_RELEASE_FILE)"
+    # shellcheck disable=SC1090
+    . "$OS_RELEASE_FILE"
+    OS_ID="${ID:-unknown}"
+    OS_VERSION="${VERSION_ID:-unknown}"
+    case " $SUPPORTED_RELEASES " in
+        *" $OS_ID-$OS_VERSION "*) ;;
+        *) die "cannot build on $OS_ID $OS_VERSION. Supported: $SUPPORTED_RELEASES" ;;
+    esac
+}
+
 check_host() {
     [ "$(id -u)" -ne 0 ] || die "run as a normal user; the script calls sudo itself"
-    [ -r /etc/os-release ] || die "this script builds on Ubuntu only"
-    # shellcheck disable=SC1091
-    . /etc/os-release
-    [ "${ID:-}" = "ubuntu" ] || die "this script builds on Ubuntu only (found ${ID:-unknown})"
-    [ "${VERSION_ID:-}" = "$SUPPORTED_UBUNTU" ] ||
-        die "build on Ubuntu $SUPPORTED_UBUNTU (found ${VERSION_ID:-unknown}): the package is tied to its libraries"
+    detect_os
+    command -v sudo >/dev/null ||
+        die "sudo is not installed. As root: apt-get install sudo && usermod -aG sudo <your user>, then log in again"
     ARCH="$(dpkg --print-architecture)"
     local pkg
     for pkg in indi-bin libindi-dev libindi1 libindidriver2; do
@@ -226,7 +238,7 @@ OPTIONAL_DEPS=(
     libtheora-dev libogg-dev liberfa-dev liblz4-dev libzstd-dev libpugixml-dev libhidapi-dev
     nlohmann-json3-dev libaravis-dev libglib2.0-dev qt6-base-dev libssl-dev libnutclient-dev
     libmosquitto-dev libgpiod-dev libexif-dev libltdl-dev libgd-dev libxml2-dev
-    libbluetooth-dev libdbus-1-dev libgpmg1-dev
+    libbluetooth-dev libdbus-1-dev libgpmg1-dev libcamera-dev
 )
 
 install_build_deps() {
@@ -333,8 +345,8 @@ skip_reason() {
             case "$arch" in arm64|armhf) ;; *) echo "Raspberry Pi GPIO only" ;; esac ;;
         indi-libcamera)
             case "$arch" in arm64|armhf) ;; *) echo "Raspberry Pi camera stack only" ;; esac ;;
-        indi-bno-imu) echo "needs the BNO08x library, which Ubuntu does not package" ;;
-        indi-icm-imu) echo "needs the ICM20948 library, which Ubuntu does not package" ;;
+        indi-bno-imu) echo "needs the BNO08x library, which is not packaged" ;;
+        indi-icm-imu) echo "needs the ICM20948 library, which is not packaged" ;;
     esac
 }
 
@@ -401,7 +413,7 @@ build_third_party() {
 
 # --- staging ------------------------------------------------------------------
 
-# Ubuntu's /bin, /sbin, /lib and /lib64 are symlinks into /usr. A package that
+# Debian's and Ubuntu's /bin, /sbin, /lib and /lib64 are symlinks into /usr. A package that
 # carried them as directories could replace the links, so move their contents.
 usr_merge_stage() {
     local stage="$1" d
@@ -457,7 +469,7 @@ finish_stage() {
 # Files and symlinks in a staging tree, relative to its root, sorted.
 stage_file_list() { (cd "$1" && find . \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort); }
 
-# The Ubuntu packages providing the shared libraries the staged binaries load.
+# The system packages providing the shared libraries the staged binaries load.
 write_runtime_depends() {
     local out="$1" f path real pkg missing=0 libs
     log "Working out runtime dependencies"
@@ -484,7 +496,7 @@ write_runtime_depends() {
         real="$(readlink -f "$path")"
         pkg="$( { dpkg -S "$path" || dpkg -S "$real" || dpkg -S "${real#/usr}"; } 2>/dev/null | head -n 1 | cut -d: -f1 || true )"
         if [ -z "$pkg" ]; then
-            warn "no Ubuntu package provides $path"
+            warn "no system package provides $path"
             missing=1
         else
             printf '%s\n' "$pkg" >>"$pkgs"
@@ -590,7 +602,7 @@ make_package() {
     version="$(package_version)"
     stamp="$(date -u +%Y%m%d%H%M)"
     # Every build gets its own file name, so a published file is never replaced.
-    name="galileo-indi-$version-$stamp-ubuntu$SUPPORTED_UBUNTU-$ARCH"
+    name="galileo-indi-$version-$stamp-$OS_ID$OS_VERSION-$ARCH"
     pkg_dir="$BASE_DIR/pack/$name"
     rm -rf "$BASE_DIR/pack"
     mkdir -p "$pkg_dir" "$OUTPUT_DIR"
@@ -602,7 +614,8 @@ make_package() {
         printf 'CHANNEL=%s\n' "$CHANNEL"
         printf 'VERSION=%s\n' "$version"
         printf 'BUILD=%s\n' "$stamp"
-        printf 'UBUNTU=%s\n' "$SUPPORTED_UBUNTU"
+        printf 'OS_ID=%s\n' "$OS_ID"
+        printf 'OS_VERSION=%s\n' "$OS_VERSION"
         printf 'ARCH=%s\n' "$ARCH"
     } >"$pkg_dir/package.env"
 
@@ -613,7 +626,7 @@ make_package() {
     missing_drivers >"$BASE_DIR/missing.txt"
     stage_file_list "$STAGE_DIR" >"$BASE_DIR/files.txt"
 
-    CHANNEL="$CHANNEL" VERSION="$version" BUILD="$stamp" UBUNTU="$SUPPORTED_UBUNTU" ARCH="$ARCH" \
+    CHANNEL="$CHANNEL" VERSION="$version" BUILD="$stamp" OS_ID="$OS_ID" OS_VERSION="$OS_VERSION" ARCH="$ARCH" \
     GLIBC="$glibc" COMPILER="$(gcc -dumpfullversion)" \
     python3 - "$BASE_DIR" "$STAGE_DIR" "$pkg_dir" <<'PY'
 import hashlib
@@ -625,7 +638,7 @@ import sys
 base, stage, pkg = (pathlib.Path(p) for p in sys.argv[1:])
 lines = lambda name: [x for x in (base / name).read_text().splitlines() if x]
 record = {key.lower(): os.environ[key]
-          for key in ("CHANNEL", "VERSION", "BUILD", "UBUNTU", "ARCH", "GLIBC", "COMPILER")}
+          for key in ("CHANNEL", "VERSION", "BUILD", "OS_ID", "OS_VERSION", "ARCH", "GLIBC", "COMPILER")}
 record["sources"] = [dict(zip(("name", "url", "ref", "commit"), x.split("|"))) for x in lines("sources.txt")]
 record["built"] = lines("built.txt")
 record["failed"] = lines("failed.txt")
@@ -656,7 +669,7 @@ PY
     cp "$pkg_dir/build-info.json" "$OUTPUT_DIR/$name.build-info.json"
 
     # The entry for this bundle in the website's index.json (SDD 3.2).
-    CHANNEL="$CHANNEL" VERSION="$version" BUILD="$stamp" UBUNTU="$SUPPORTED_UBUNTU" ARCH="$ARCH" GLIBC="$glibc" \
+    CHANNEL="$CHANNEL" VERSION="$version" BUILD="$stamp" OS_ID="$OS_ID" OS_VERSION="$OS_VERSION" ARCH="$ARCH" GLIBC="$glibc" \
     python3 - "$tarball" "$OUTPUT_DIR/$name.index-entry.json" <<'PY'
 import hashlib
 import json
@@ -670,7 +683,7 @@ with tarball.open("rb") as handle:
     for block in iter(lambda: handle.read(1 << 20), b""):
         digest.update(block)
 entry = {"channel": os.environ["CHANNEL"], "version": os.environ["VERSION"], "build": os.environ["BUILD"],
-         "platform": "linux", "os": f"ubuntu-{os.environ['UBUNTU']}", "arch": os.environ["ARCH"],
+         "platform": "linux", "os": f"{os.environ['OS_ID']}-{os.environ['OS_VERSION']}", "arch": os.environ["ARCH"],
          "glibc": os.environ["GLIBC"], "file": tarball.name, "size": tarball.stat().st_size,
          "sha256": digest.hexdigest(), "path": f"{os.environ['VERSION']}/{tarball.name}"}
 out.write_text(json.dumps(entry, indent=2) + "\n")

@@ -2,15 +2,15 @@
 
 | | |
 |---|---|
-| **Document** | SRS, v0.2, draft |
+| **Document** | SRS, v0.3, draft |
 | **Date** | 2026-11-28 |
-| **Upstream** | [PSD](PSD.md) v1.1 |
+| **Upstream** | [PSD](PSD.md) v1.2 |
 | **Downstream** | [SDD](SDD.md), [RTM](RTM.md) |
 | **Parent** | [Galileo Core SRS](../../SRS.md) |
 
 Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###>` in steps of 10; priorities are core's MVP/P2/P3.
 
-**Operating environment.** The plugin runs on core's platforms and is functional on Linux and macOS; on Windows it declares itself unsupported. The Galileo INDI package is built first for **Ubuntu 26.04 x86-64** (phase 1). Other platforms get discovery-only mode until their package exists.
+**Operating environment.** The plugin runs on core's platforms and is functional on Linux and macOS; on Windows it declares itself unsupported. The Galileo INDI package is built first for **Debian 12 and 13 and Ubuntu 26.04** (phase 1), x86-64 and ARM64, one package per release and architecture. Other platforms get discovery-only mode until their package exists.
 
 **Terms.** *Package*: the Galileo INDI tarball. *Channel*: Stable or Nightly. *Managed server*: one the plugin started. *Adopted server*: one already running when the plugin looked.
 
@@ -35,7 +35,7 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 
 | ID | Requirement | Priority |
 |---|---|---|
-| ISRV-BLD-010 | `scripts/build_indi_package.sh` shall build the package on Ubuntu 26.04, run by hand as a normal user, installing its own build dependencies; it shall refuse another operating system release, running as root, or a machine with the distribution's INDI packages installed. | MVP |
+| ISRV-BLD-010 | `scripts/build_indi_package.sh` shall build the package on Debian 12, Debian 13 or Ubuntu 26.04, for the release and architecture it runs on, run by hand as a normal user, installing its own build dependencies; it shall refuse another operating system release, running as root, or a machine with the distribution's INDI packages installed. | MVP |
 | ISRV-BLD-020 | The script shall build the Stable channel by default, from the latest INDI release tag (or one given) and the matching `indi-3rdparty` tag, and the Nightly channel from both repositories' `master`. A new release is built only once listed as required by `ISRV-BLD-110`. | MVP |
 | ISRV-BLD-030 | The script shall build libXISF, INDI core, `fxload`, the vendor libraries and each 3rd-party driver separately, including drivers that upstream leaves off by default. A component not buildable for the architecture shall be skipped with a recorded reason. A failed component shall not stop the others, but shall stop packaging unless the user allowed failures; a failure of libXISF, INDI core or `fxload` shall stop the run. | MVP |
 | ISRV-BLD-040 | Binaries shall be built to run on any machine of the target architecture (no build-host CPU tuning). | MVP |

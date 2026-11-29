@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| **Document** | SDD, v0.2, draft |
+| **Document** | SDD, v0.3, draft |
 | **Date** | 2026-11-28 |
 | **Upstream** | [PSD](PSD.md), [SRS](SRS.md) |
 | **Downstream** | [RTM](RTM.md) |
 | **Parent** | [Galileo Core SDD](../../SDD.md) |
 
-**Implementation status:** Section 4 (build, signing and verification scripts, installer) is implemented in the Galileo repository. The build has not been run end to end on Ubuntu 26.04, and no signing key exists yet. Section 2 (the plugin) is design only.
+**Implementation status:** Section 4 (build, signing and verification scripts, installer) is implemented in the Galileo repository. The build has not been run end to end on any release, and no signing key exists yet. Section 2 (the plugin) is design only.
 
 ## 1. Design decisions
 
@@ -102,8 +102,8 @@ Namespace `plugin.indi_server` in Galileo's database. Defaults: `channel="stable
   "signed": "2026-11-28T00:00:00Z",
   "bundles": [
     {"channel": "stable", "version": "2.2.5", "build": "202611281807", "platform": "linux",
-     "os": "ubuntu-26.04", "arch": "amd64", "glibc": "2.43",
-     "file": "galileo-indi-2.2.5-202611281807-ubuntu26.04-amd64.tar.gz",
+     "os": "debian-13", "arch": "amd64", "glibc": "2.41",
+     "file": "galileo-indi-2.2.5-202611281807-debian13-amd64.tar.gz",
      "size": 0, "sha256": "…", "path": "2.2.5/galileo-indi-…-amd64.tar.gz"}
   ]
 }
@@ -114,9 +114,9 @@ Namespace `plugin.indi_server` in Galileo's database. Defaults: `channel="stable
 ### 3.3 Package layout
 
 ```
-galileo-indi-<version>-<build>-ubuntu26.04-<arch>/
+galileo-indi-<version>-<build>-<os><release>-<arch>/
 ├── install.sh, uninstall.sh
-├── package.env          CHANNEL, VERSION, BUILD, UBUNTU, ARCH
+├── package.env          CHANNEL, VERSION, BUILD, OS_ID, OS_VERSION, ARCH
 ├── apt-depends.txt      runtime system packages
 ├── build-info.json      build record (ISRV-BLD-080)
 └── payload.tar          files and symlinks only, relative to /
@@ -130,7 +130,7 @@ Installed state is in `/opt/galileo-indi/.galileo-indi/` (manifest, build record
 
 **`scripts/build_indi_package.sh`**, in order:
 
-1. Parse options; check Ubuntu 26.04, non-root, no distribution INDI, that `sources.lock` is present, and that `/opt/galileo-indi` is absent or a previous build tree (`ISRV-BLD-010`).
+1. Parse options; check the release is Debian 12 or 13 or Ubuntu 26.04, non-root, `sudo` present, no distribution INDI, that `sources.lock` is present, and that `/opt/galileo-indi` is absent or a previous build tree (`ISRV-BLD-010`).
 2. Install build dependencies (required ones fatal, unavailable optional ones warned).
 3. Resolve refs: latest `vX.Y.Z[.W]` tag of INDI and the newest `indi-3rdparty` tag with the same `X.Y.Z`; or `master` (`ISRV-BLD-020`). Look up each pinned commit and stop if one is missing; after each fetch, stop if the commit differs (`ISRV-BLD-110`).
 4. Remove what the previous run installed on the build machine.
@@ -140,7 +140,9 @@ Installed state is in `/opt/galileo-indi/.galileo-indi/` (manifest, build record
 8. `ldd` every staged ELF file and map libraries to packages with `dpkg -S` (`ISRV-BLD-060`).
 9. Write build record, tarball, checksum and index entry (`ISRV-BLD-080`). Nothing is uploaded (`ISRV-BLD-090`).
 
-**Skipped on x86-64:** `indi-asi-power`, `indi-rpi-gpio`, `libpigpiod` (Raspberry Pi GPIO), `indi-libcamera` (Raspberry Pi cameras), `indi-bno-imu`, `indi-icm-imu` (libraries not in Ubuntu).
+**Releases:** the same script serves Debian 12, Debian 13 and Ubuntu 26.04; the release it runs on is recorded in the package name, `package.env`, the build record and the index entry, and the installer accepts only that release. Raspberry Pi OS (64-bit) identifies itself as Debian.
+
+**Skipped on x86-64:** `indi-asi-power`, `indi-rpi-gpio`, `libpigpiod` (Raspberry Pi GPIO), `indi-libcamera` (Raspberry Pi cameras), `indi-bno-imu`, `indi-icm-imu` (libraries not packaged).
 
 **`scripts/indi_package/install.sh` / `uninstall.sh`** implement `ISRV-BIN-060`/`-070`. `--root DIR` installs into a sandbox directory without root, `apt-get` or udev, for testing.
 
@@ -160,4 +162,4 @@ Installed state is in `/opt/galileo-indi/.galileo-indi/` (manifest, build record
 
 - **Plugin boundary:** `galileo.plugins`, `galileo.bus`, `galileo.platform`. No core change.
 - **External:** the website index, signature and packages (HTTPS); `ssh-keygen`; `indiserver` (process, TCP port, FIFO).
-- **Testing:** plugin logic against a fake `indiserver` and a local HTTP server, in the plugin's own `tests/`. The build script needs Ubuntu 26.04; its helper functions can be exercised by sourcing it, and the installer with `--root`.
+- **Testing:** plugin logic against a fake `indiserver` and a local HTTP server, in the plugin's own `tests/`. The build script needs a supported release; its helper functions can be exercised by sourcing it, and the installer with `--root`.

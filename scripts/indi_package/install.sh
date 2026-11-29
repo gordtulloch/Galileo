@@ -8,7 +8,7 @@
 #
 # Options:
 #   --no-deps   do not run apt-get for the runtime libraries
-#   --force     install even if the Ubuntu release or architecture does not match
+#   --force     install even if the Linux release or architecture does not match
 #   --root DIR  install under DIR instead of / (for testing: no root, no apt, no udev)
 
 set -euo pipefail
@@ -37,7 +37,8 @@ done
 env_value() { sed -n "s/^$1=//p" "$HERE/package.env"; }
 CHANNEL="$(env_value CHANNEL)"
 VERSION="$(env_value VERSION)"
-UBUNTU="$(env_value UBUNTU)"
+OS_ID="$(env_value OS_ID)"
+OS_VERSION="$(env_value OS_VERSION)"
 ARCH="$(env_value ARCH)"
 
 if [ -z "$ROOT" ]; then
@@ -45,8 +46,8 @@ if [ -z "$ROOT" ]; then
     # shellcheck disable=SC1091
     . /etc/os-release
     if [ "$FORCE" -eq 0 ]; then
-        [ "${ID:-}" = "ubuntu" ] && [ "${VERSION_ID:-}" = "$UBUNTU" ] ||
-            die "this package is for Ubuntu $UBUNTU (this is ${ID:-?} ${VERSION_ID:-?}); --force overrides"
+        [ "${ID:-}" = "$OS_ID" ] && [ "${VERSION_ID:-}" = "$OS_VERSION" ] ||
+            die "this package is for $OS_ID $OS_VERSION (this is ${ID:-?} ${VERSION_ID:-?}); --force overrides"
         [ "$(dpkg --print-architecture)" = "$ARCH" ] || die "this package is for $ARCH; --force overrides"
     fi
     if [ "$DEPS" -eq 1 ]; then

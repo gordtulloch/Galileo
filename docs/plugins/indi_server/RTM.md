@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| **Document** | RTM, v0.2, draft |
+| **Document** | RTM, v0.3, draft |
 | **Date** | 2026-11-28 |
 | **Upstream** | [PSD](PSD.md), [SRS](SRS.md), [SDD](SDD.md) |
 | **Parent** | [Galileo Core RTM](../../RTM.md) |
 
 Maps each [SRS](SRS.md) requirement to its SDD component and test case. Test IDs are `TC-<requirement-ID>`.
 
-**Status:** *no automated test exists yet; every test case ID below is reserved.* Plugin test cases will live in `indi_server/tests/` in the [Galileo Plugins repository](https://github.com/gordtulloch/Galileo-Plugins). `ISRV-BIN-020`–`070`, `ISRV-BIN-120` and `ISRV-BLD-*` are implemented by scripts in `scripts/`; building and installing need an Ubuntu 26.04 build machine. `ISRV-BIN-120`, `ISRV-BLD-100` and `ISRV-BLD-110` were checked by hand with a throwaway key.
+**Status:** *no automated test exists yet; every test case ID below is reserved.* Plugin test cases will live in `indi_server/tests/` in the [Galileo Plugins repository](https://github.com/gordtulloch/Galileo-Plugins). `ISRV-BIN-020`–`070`, `ISRV-BIN-120` and `ISRV-BLD-*` are implemented by scripts in `scripts/`; building and installing need a Debian 12 or 13 or Ubuntu 26.04 machine. `ISRV-BIN-120`, `ISRV-BLD-100` and `ISRV-BLD-110` were checked by hand with a throwaway key.
 
 **Coverage:** 49 requirements, 100% mapped to an SDD component.
 
