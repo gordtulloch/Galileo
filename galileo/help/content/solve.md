@@ -196,7 +196,19 @@ Saves the results to a CSV file.
 
 ## Polar Alignment
 
-Helps you point the mount's polar axis exactly at the celestial pole. The scope can be anywhere to begin with. Galileo first slews it to the zenith and solves there; if the solution is not at the zenith (the mount has never been synced, say) it syncs the mount to the solution and slews to the zenith again. It then solves three frames, starting at the zenith, turning the mount in RA between them, to find where the axis really points, then keeps solving so the error updates live as you turn the altitude and azimuth adjusters. The mount must be level and not near the meridian, where it would flip. It needs a camera, a mount, and the Observatory's latitude and longitude.
+Helps you point the mount's polar axis at the celestial pole, in three steps shown at the top of the tab: **Set up**, **Measure**, **Adjust**. You need a camera, a mount and the Observatory's latitude and longitude.
+
+1. **Set up** the mount as the checklist says, then press **Start Polar Alignment**.
+2. **Measure.** Galileo takes and solves three frames, turning the mount in RA between them. Wait; there is nothing to adjust yet.
+3. **Adjust.** Follow the two arrows, turning one adjuster at a time, until both show a tick. Then tighten the mount and press **End Alignment**.
+
+## Polar alignment steps
+
+Which step the run is on (in bold): **1. Set up**, **2. Measure** or **3. Adjust**.
+
+## Before you start
+
+The set-up checklist, shown until a run starts: level the tripod, set the mount's altitude scale to your latitude (shown for your site), point the polar axis roughly at true north (south in the southern hemisphere), and unpark the mount with tracking on and clear sky. See **Slew from Zenith** for where the telescope should point.
 
 ## Start Polar Alignment
 
@@ -238,13 +250,13 @@ Which reading the figures are and how old its frame is. The number goes up each 
 
 Shown when the measuring positions will end somewhere the live adjustment works badly: low in the east or west, where the altitude adjuster barely moves the picture; or near due east, due west or overhead, where altitude and azimuth movements are hard to tell apart and the figures can jump. The run carries on; to fix it, press **End Alignment** and start from a field further towards the south or north.
 
-## Altitude correction
+## Left / right
 
-Which way and how much to move the mount's altitude adjuster, in words (for example "Lower the polar axis by 12′00″").
+The azimuth adjuster: which way and how far to move the end of the polar axis that points at the pole, as you stand behind the mount facing the pole. **←** move it left, **→** move it right. The distance is in degrees to one decimal place, and it turns into a green **✓** once it reads 0.1° or less. Watch the next reading rather than the scale on the knob.
 
-## Azimuth correction
+## Up / down
 
-Which way and how much to move the mount's azimuth adjuster, in words.
+The altitude adjuster: **↑** raise the polar axis, **↓** lower it. Like **Left / right**, it turns into a green **✓** once it reads 0.1° or less. When both are ticked the status says **Polar alignment complete**; tightening the mount can move it, so check the ticks stay before you press **End Alignment**.
 
 ## Polar target
 

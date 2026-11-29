@@ -554,7 +554,7 @@ def test_star_atlas_deep_sky_catalog_parses_openngc_with_messier_and_caldwell():
 @pytest.mark.requirement("TC-SKYMAP-010")
 @pytest.mark.priority("MVP")
 def test_star_atlas_view_draws_only_the_selected_deep_sky_catalogs(view):
-    """SKYMAP-010: only deep-sky objects from the chosen catalogs are drawn; objects with no magnitude survive only in Messier/Caldwell."""
+    """SKYMAP-010: only deep-sky objects from the chosen catalogs are drawn; an object with no magnitude is drawn whatever the magnitude limit."""
     from galileo.planning.sky_atlas import DeepSkyObject, ObjectType
 
     def dso(name, designations, mag):
@@ -564,8 +564,8 @@ def test_star_atlas_view_draws_only_the_selected_deep_sky_catalogs(view):
             dso("NGC 500", ["NGC 500"], 10.0), dso("NGC 501", ["NGC 501"], 99.0)]
     view.set_catalogs(sa._fallback_catalog(), dsos)
     assert view.dso_catalogs == {"Messier"}                  # Messier is on by default
-    assert view.dso_catalog_counts() == {"Messier": 1, "Caldwell": 1, "NGC": 2, "IC": 0}
-    assert len(view._dsos) == 3                               # NGC 501 has no magnitude and is in no curated list
+    assert view.dso_catalog_counts() == {"Messier": 1, "Caldwell": 1, "NGC": 3, "IC": 0}
+    assert len(view._dsos) == 4
     view.dso_mag_limit = 16.0
     view.center_on_altaz(85.0, 0.0)
     view.set_fov(150.0)
@@ -579,7 +579,9 @@ def test_star_atlas_view_draws_only_the_selected_deep_sky_catalogs(view):
     view.set_dso_catalogs({"Messier", "Caldwell"})
     assert drawn() == {"M1", "C 9"}
     view.set_dso_catalogs({"NGC"})
-    assert drawn() == {"M1", "NGC 500"}                       # M1 is also NGC 1952
+    assert drawn() == {"M1", "NGC 500", "NGC 501"}            # M1 is also NGC 1952
+    view.dso_mag_limit = 5.0
+    assert drawn() == {"NGC 501"}                             # unknown magnitude: the limit cannot exclude it
     view.set_dso_catalogs(set())
     assert drawn() == set()
 

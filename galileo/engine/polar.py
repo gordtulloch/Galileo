@@ -66,7 +66,9 @@ def _error_dict(error: Any, trend: list[float]) -> dict[str, Any]:
     return {"total_arcsec": error.total_arcsec, "altitude_arcsec": error.altitude_arcsec,
             "azimuth_arcsec": error.azimuth_arcsec, "azimuth_rotation_arcsec": error.azimuth_rotation_arcsec,
             "altitude_advice": error.altitude_advice(), "azimuth_advice": error.azimuth_advice(),
-            "quality": quality(error.total_arcsec), "trend": list(trend)}
+            "quality": quality(error.total_arcsec), "trend": list(trend), "aligned": error.aligned,
+            "guides": [{"name": g.name, "direction": g.direction, "arcsec": g.arcsec, "done": g.done,
+                        "text": g.text()} for g in error.guides()]}
 
 
 def _blank_picture() -> dict[str, Any]:
@@ -205,7 +207,10 @@ class EnginePolar:
 
     def status(self, pier: str) -> dict[str, Any]:
         picture = self._picture.get(pier) or _blank_picture()
-        return {**picture, "running": pier in self._workflows, "why_not": self.why_not(pier) or ""}
+        from galileo.polaralign import setup_steps
+        site = site_of(self._devices, pier)
+        return {**picture, "running": pier in self._workflows, "why_not": self.why_not(pier) or "",
+                "setup": setup_steps(None if site is None else site[0])}
 
 
 __all__ = ["EnginePolar", "build_workflow", "site_of"]

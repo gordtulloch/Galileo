@@ -1948,3 +1948,84 @@ async def test_tc_eqp_cam_010_indi_offset_uses_ccd_controls_and_is_read_back():
     await cam.start_exposure(duration=1.0, gain=120, offset=30)
     assert ("CCD_CONTROLS", {"Gain": 120}) in sent and ("CCD_CONTROLS", {"Offset": 30}) in sent
     assert await cam.read_gain_offset() == {"gain": 50.0, "offset": 0.0}
+
+
+# ---------------------------------------------------------------------------
+# TC-EQP-CAM-050
+# ---------------------------------------------------------------------------
+
+def _cooled_pier(tmp_path, cool: bool):
+    from galileo.library.database import init_db
+    from galileo.observatory import create_observatory, create_pier, save_device_config
+    init_db(tmp_path / "cool.db")
+    pier = create_pier(create_observatory("Obs"), "Pier")
+    save_device_config(pier, "camera", driver="Alpaca", server="h", port=1, device_name="Cam", cool_on_connect=cool)
+    return pier
+
+
+@pytest.mark.requirement("TC-EQP-CAM-050")
+@pytest.mark.priority("P2")
+async def test_tc_eqp_cam_050_cool_on_connect(tmp_path):
+    """EQP-CAM-050: only a camera set to cool on connect is cooled, to the target last set for it."""
+    from unittest.mock import AsyncMock, MagicMock
+    from galileo.camera_cooling import cool_on_connect
+    from galileo.observatory import get_device_config, save_device_config, set_camera_cool_target
+    pier = _cooled_pier(tmp_path, cool=False)
+    camera = MagicMock(set_temperature=AsyncMock(), set_cooler=AsyncMock())
+
+    assert await cool_on_connect(pier, "primary", camera) is None
+    camera.set_cooler.assert_not_awaited()
+
+    save_device_config(pier, "camera", driver="Alpaca", server="h", port=1, cool_on_connect=True)
+    assert await cool_on_connect(pier, "primary", camera) == -10.0          # no target ever set
+
+    set_camera_cool_target(pier, "primary", -5.0)
+    save_device_config(pier, "camera", driver="Alpaca", server="h", port=1)  # a later Save keeps both
+    assert get_device_config(pier, "camera").cool_on_connect
+    assert await cool_on_connect(pier, "primary", camera) == -5.0
+    camera.set_temperature.assert_awaited_with(-5.0)
+    camera.set_cooler.assert_awaited_with(True)
+
+
+@pytest.mark.requirement("TC-EQP-CAM-050")
+@pytest.mark.priority("P2")
+async def test_tc_eqp_cam_050_engine_connect_cools_and_survives_a_refusal(tmp_path):
+    """EQP-CAM-050: the device service cools a saved camera as it connects; a refusal leaves it connected."""
+    from unittest.mock import AsyncMock, MagicMock
+    from galileo.engine.devices import DeviceService, pier_id
+    pier = _cooled_pier(tmp_path, cool=True)
+    camera = MagicMock(connect=AsyncMock(), set_temperature=AsyncMock(), set_cooler=AsyncMock(), is_connected=True)
+    del camera.push_context
+    service = DeviceService(bus=MagicMock(), factory=lambda *args: camera)
+    service.load_piers()
+    assert await service.connect_category(pier_id(pier), "camera")
+    camera.set_cooler.assert_awaited_once_with(True)
+
+    camera.set_cooler.side_effect = RuntimeError("no cooler")
+    other = DeviceService(bus=MagicMock(), factory=lambda *args: camera)
+    other.load_piers()
+    assert await other.connect_category(pier_id(pier), "camera")
+
+
+@pytest.mark.requirement("TC-EQP-CAM-050")
+@pytest.mark.priority("P2")
+def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
+    """EQP-CAM-050: the Camera page's toggle is saved, and connecting ticks the Imaging page's Cooler on box."""
+    from unittest.mock import AsyncMock, MagicMock
+    from PySide6.QtWidgets import QCheckBox, QPushButton
+    from galileo.observatory import get_device_config, save_device_config
+    pier = window._current_pier
+    save_device_config(pier, "camera", driver="Alpaca", server="", port=1)
+
+    page = window._build_camera_page()
+    toggle = next(b for b in page.findChildren(QPushButton) if b.text() == "Cool on connect")
+    assert toggle.isCheckable() and not toggle.isChecked()
+    toggle.setChecked(True)
+    next(b for b in page.findChildren(QPushButton) if b.text() == "Save").click()
+    assert get_device_config(pier, "camera").cool_on_connect
+
+    camera = MagicMock(set_temperature=AsyncMock(), set_cooler=AsyncMock())
+    window._start_cooling_on_connect("primary", camera)
+    camera.set_cooler.assert_awaited_once_with(True)
+    box = window._imaging_ui["cooler_check"]
+    assert isinstance(box, QCheckBox) and box.isChecked()

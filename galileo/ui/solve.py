@@ -51,7 +51,7 @@ from galileo.platesolve import (
     mount_frame_to_j2000,
     nearest_object_name,
 )
-from galileo.polaralign import POLAR_SETTLE_S, PolarAlignProgress, PolarAlignSettings, PolarAlignWorkflow, format_angle
+from galileo.polaralign import POLAR_SETTLE_S, PolarAlignProgress, PolarAlignSettings, PolarAlignWorkflow, format_angle, setup_steps
 from galileo.ui.dark_label import show_dark_availability
 from galileo.ui.solve_library_picker import LibraryFrameDialog
 from galileo.ui.solve_widgets import (  # noqa: F401  (re-exported: these used to live in this module)
@@ -190,6 +190,7 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         self.refresh_target()
         self._select_saved_backend()
         self.refresh_filters()
+        self.show_polar_stage()
 
         self.solve_started.connect(self._on_solve_started)
         self.solve_finished.connect(self._on_solve_finished)
@@ -230,6 +231,8 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         super().showEvent(event)
         self._in_focus = True
         self.refresh_target()
+        if not self._running.get(self._pier_key()):
+            self.show_polar_stage()                  # the site or the Pier may have changed
         self.refresh_filters()
         self.refresh_view()
         self.refresh_dark_available()
@@ -900,11 +903,24 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         self.polar_azimuth.clear()
         self.polar_target_hint.clear()
         self.polar_target.set_offset(None)
+        self.show_polar_stage("measuring")
         self._begin(lambda workflow: workflow.align(settings), make_workflow=make)
+
+    def show_polar_stage(self, phase: str | None = None) -> None:
+        """Which of the three steps the run is on, with the set-up checklist while it has not started."""
+        current = {None: 0, "measuring": 1, "adjusting": 2}[phase]
+        names = ("1. Set up", "2. Measure", "3. Adjust")
+        self.polar_stage.setText("   ›   ".join(f"<b>{n}</b>" if i == current else n for i, n in enumerate(names)))
+        self.polar_setup.setVisible(phase is None)
+        if phase is None:
+            site = self._site()
+            steps = setup_steps(None if site is None else site[0])
+            self.polar_setup.setText("\n".join(f"• {s}" for s in steps) + "\nThen press Start Polar Alignment.")
 
     def _on_polar_progress(self, key, progress: PolarAlignProgress) -> None:
         if key != self._pier_key():
             return
+        self.show_polar_stage(progress.phase)
         if progress.phase == "measuring" and progress.step:
             self.polar_status.setText(f"Measuring ({progress.step} of {progress.steps}): {progress.message}")
         else:
@@ -922,9 +938,13 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
                           else ("Fair", "#e0c030") if error.total_arcsec < _POLAR_FAIR_ARCSEC else ("Poor", "#d63a3a"))
         self.polar_total.setText(f"{format_angle(error.total_arcsec)}  {quality}")
         self.polar_total.setStyleSheet(f"color: {color};")
-        self.polar_altitude.setText(error.altitude_advice())
-        self.polar_azimuth.setText(error.azimuth_advice())
+        for label, guide in zip((self.polar_azimuth, self.polar_altitude), error.guides(), strict=True):
+            label.setText(guide.text())
+            label.setStyleSheet(f"color: {'#31c24a' if guide.done else '#e0c030'};")
         self.polar_target.set_offset(progress.target_offset)
+        if error.aligned and not progress.stale:
+            self.polar_status.setText("✓ Polar alignment complete. Tighten the mount, check both stay ticked, "
+                                      "then press End Alignment.")
         self.polar_target_hint.setText(
             "Turn the altitude and azimuth adjusters to bring the X (the pole) into the circle (where the axis points)."
             if progress.target_offset is not None else

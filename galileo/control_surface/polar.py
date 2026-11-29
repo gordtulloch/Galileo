@@ -13,7 +13,10 @@ feed needs no polling) and the same dictionary from ``polar.status``:
 * ``running`` and ``phase`` (``idle``, ``measuring``, ``adjusting``, ``finished``), ``message``, ``step`` of ``steps``;
 * ``error``: ``total_arcsec``, ``altitude_arcsec`` (positive = axis too high), ``azimuth_arcsec`` (positive = move the
   axis west), ``azimuth_rotation_arcsec``, the two plain-English instructions, ``quality`` (``good``/``fair``/``poor``)
-  and a ``trend`` of the last few totals so a client can show whether the knobs are helping;
+  a ``trend`` of the last few totals so a client can show whether the knobs are helping, ``guides`` (left/right then
+  up/down, each with ``direction`` as seen from behind the mount facing the pole, ``arcsec``, ``done`` and ``text``)
+  and ``aligned`` (both done);
+* ``setup`` (``polar.status`` only): what to do before starting, for the site's latitude;
 * ``reading`` (counts up each time the error is updated; 0 before there is one), ``measured_at`` (when its frame was
   taken, seconds since 1970 UTC), ``stale`` and ``problem`` (the latest attempt did not update the error, and why) and
   ``warnings`` (poor-pointing warnings for the run);

@@ -456,6 +456,7 @@ def save_device_config(
     default_offset: int | None = None,
     panel_type: str | None = None,
     mount_limits: MountLimits | None = None,
+    cool_on_connect: bool | None = None,
 ) -> DeviceConfigRecord:
     """Create or update the saved device configuration for *category*/*slot*
     on *pier* (the Equipment page's per-device Save button). *bayer_pattern*
@@ -463,7 +464,8 @@ def save_device_config(
     *max_well_depth* (cameras only, electrons) feeds the Flat Assistant. *default_gain* and
     *default_offset* (cameras only) initialise the Imaging page when the camera is selected.
     *panel_type* (flat panel only) is left as it was when omitted, and starts
-    as ``"Flat Panel"``. *mount_limits* (mount only) is left as it was when omitted."""
+    as ``"Flat Panel"``. *mount_limits* (mount only) is left as it was when omitted, as is
+    *cool_on_connect* (cameras only, EQP-CAM-050)."""
     from galileo.library.models.device_config import DeviceConfigRecord
     record = DeviceConfigRecord.get_or_none(
         (DeviceConfigRecord.pier == pier)
@@ -482,6 +484,8 @@ def save_device_config(
     fields["max_well_depth"] = max_well_depth
     fields["default_gain"] = default_gain
     fields["default_offset"] = default_offset
+    if cool_on_connect is not None:
+        fields["cool_on_connect"] = cool_on_connect
     if mount_limits is not None:
         fields.update(dataclasses.asdict(mount_limits))
     if record is None:
@@ -490,6 +494,15 @@ def save_device_config(
         setattr(record, key, value)
     record.save()
     return record
+
+
+def set_camera_cool_target(pier: PierRecord, slot: str, target_c: float) -> None:
+    """Remember the cooling Target of the camera in *slot* (EQP-CAM-050); nothing to do for a camera never saved."""
+    record = get_device_config(pier, "camera", slot=slot)
+    if record is None:
+        return
+    record.cool_target_c = float(target_c)
+    record.save()
 
 
 def mount_limits_from_config(record: DeviceConfigRecord | None) -> MountLimits:

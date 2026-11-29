@@ -410,14 +410,13 @@ class SolveBuildMixin(_MixinBase):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(6, 6, 6, 6)
-        intro = QLabel(
-            "Point the scope at a clear field away from the pole and the meridian (or tick Slew from Zenith), then "
-            "start. Galileo solves where the mount points, then solves two more frames while "
-            "turning the mount in RA to find where the axis really points, then keeps solving. Turn the altitude and "
-            "azimuth adjusters to bring the X (the celestial pole) into the circle (where the axis points now). The "
-            "mount must be level, and should not be near the meridian, where it would flip.")
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
+        self.polar_stage = QLabel("")
+        self.polar_stage.setProperty("helpKey", "polar alignment steps")
+        layout.addWidget(self.polar_stage)
+        self.polar_setup = QLabel("")
+        self.polar_setup.setWordWrap(True)
+        self.polar_setup.setProperty("helpKey", "before you start")
+        layout.addWidget(self.polar_setup)
 
         controls = QHBoxLayout()
         self.polar_start_btn = QPushButton("Start Polar Alignment")
@@ -479,12 +478,15 @@ class SolveBuildMixin(_MixinBase):
         self.polar_warning.setStyleSheet("color: #e0c030;")
         self.polar_warning.setVisible(False)
         layout.addWidget(self.polar_warning)
-        self.polar_altitude = QLabel("")
         self.polar_azimuth = QLabel("")
-        self.polar_altitude.setProperty("helpKey", "altitude correction")
-        self.polar_azimuth.setProperty("helpKey", "azimuth correction")
-        layout.addWidget(self.polar_altitude)
-        layout.addWidget(self.polar_azimuth)
+        self.polar_altitude = QLabel("")
+        self.polar_azimuth.setProperty("helpKey", "left / right")
+        self.polar_altitude.setProperty("helpKey", "up / down")
+        for label in (self.polar_azimuth, self.polar_altitude):
+            big = label.font()
+            big.setPointSize(big.pointSize() + 5)
+            label.setFont(big)
+            layout.addWidget(label)
         self.polar_target_hint = QLabel("")
         self.polar_target_hint.setWordWrap(True)
         self.polar_target_hint.setProperty("helpKey", "polar target")

@@ -841,8 +841,9 @@ def test_tc_plt_080_polar_alignment_run_shows_the_error_and_advice(window, page,
     assert _pump(window, lambda: page.polar_total.text() != "—"), page.polar_status.text()
 
     assert page.polar_total.text().startswith("16′")        # 12′ high and 0.3°·cos(51°) east: 16.5′ from the pole
-    assert re.match(r"Lower the polar axis by 1[123]′", page.polar_altitude.text())
-    assert page.polar_azimuth.text().startswith("Move the polar axis west by")
+    assert re.match(r"↓ Up / down: move down 0\.2°", page.polar_altitude.text())
+    assert page.polar_azimuth.text().startswith("← Left / right: move left")
+    assert "<b>3. Adjust</b>" in page.polar_stage.text() and page.polar_setup.isHidden()
     slews = [call[1:] for call in devices.calls if call[0] == "slew"]
     assert slews[0][0] == pytest.approx(_lst_now(), abs=0.5) and slews[0][1] == pytest.approx(_POLAR_LAT, abs=0.01)  # zenith first
     assert [round((slews[0][0] - ra) % 360.0) for ra, _ in slews] == [0, 30, 60]         # measured at the zenith, then turned

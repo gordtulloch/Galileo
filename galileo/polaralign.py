@@ -74,6 +74,10 @@ POLAR_SETTLE_S = 5.0                  # default pause after a slew; the screens 
 _ARRIVAL_TOLERANCE_DEG = 1.0         # how close to its target the mount must report being before a frame is taken
 
 
+ALIGNED_DEG = 0.1                     # an adjuster showing this or less (to 1 decimal) needs no further turning
+_ARROWS = {"left": "←", "right": "→", "up": "↑", "down": "↓"}
+
+
 class PolarAlignError(Exception):
     """The measurements cannot give an axis (points too close together, too few of them)."""
 
@@ -132,6 +136,40 @@ def format_angle(arcsec: float) -> str:
 
 
 @dataclass(frozen=True)
+class AxisGuide:
+    """What to do with one adjuster, as an arrow and a distance. Directions are as seen standing behind the mount
+    facing the pole, and say where the pole end of the polar axis must go."""
+    name: str                             # "Left / right" or "Up / down"
+    direction: str | None                 # "left", "right", "up", "down"; None once aligned
+    arcsec: float                         # how far, without sign
+    done: bool
+
+    @property
+    def amount(self) -> str:
+        """The distance as shown: degrees to one decimal place."""
+        return f"{self.arcsec / 3600.0:.1f}°"
+
+    @property
+    def arrow(self) -> str:
+        return _ARROWS.get(self.direction or "", "✓")
+
+    def text(self) -> str:
+        if self.done:
+            return f"{self.arrow} {self.name}: aligned ({self.amount})"
+        return f"{self.arrow} {self.name}: move {self.direction} {self.amount}"
+
+
+def setup_steps(latitude_deg: float | None) -> list[str]:
+    """What to do before starting, for the site's hemisphere and latitude."""
+    pole = "north" if latitude_deg is None or latitude_deg >= 0 else "south"
+    latitude = "your latitude" if latitude_deg is None else f"your latitude, {abs(latitude_deg):.1f}°"
+    return ["Level the tripod.",
+            f"Set the mount's altitude scale to {latitude}.",
+            f"Point the polar axis roughly true {pole}.",
+            "Unpark the mount, turn tracking on and give the telescope a clear patch of sky."]
+
+
+@dataclass(frozen=True)
 class PolarError:
     """How far the mount's RA axis is from the celestial pole."""
     axis: tuple[float, float, float]      # unit vector of the axis, horizon frame (x north, y east, z up)
@@ -139,6 +177,23 @@ class PolarError:
     altitude_arcsec: float                # axis altitude minus pole altitude; positive = axis too high
     azimuth_arcsec: float                 # how far east of the pole the axis points, along the sky (negative = west)
     azimuth_rotation_arcsec: float        # the same as the angle the mount is turned through in azimuth
+
+    def guides(self) -> tuple[AxisGuide, AxisGuide]:
+        """The left/right and up/down adjustments, in that order."""
+        northern = self.axis[0] >= 0                                  # x is north
+        sideways = "left" if (self.azimuth_arcsec > 0) == northern else "right"   # facing north, east is on the right
+        vertical = "down" if self.altitude_arcsec > 0 else "up"
+
+        def guide(name: str, value: float, direction: str) -> AxisGuide:
+            done = round(abs(value) / 3600.0, 1) <= ALIGNED_DEG      # judged on what is shown
+            return AxisGuide(name, None if done else direction, abs(value), done)
+
+        return (guide("Left / right", self.azimuth_arcsec, sideways),
+                guide("Up / down", self.altitude_arcsec, vertical))
+
+    @property
+    def aligned(self) -> bool:
+        return all(g.done for g in self.guides())
 
     def altitude_advice(self) -> str:
         if round(abs(self.altitude_arcsec)) == 0:

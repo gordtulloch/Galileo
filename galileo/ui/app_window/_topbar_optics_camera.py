@@ -256,6 +256,10 @@ class AppWindowTopbarOpticsCameraMixin:
         except Exception:
             logger.exception("Could not load camera defaults for Pier %r", self._current_pier.name)
             return
+        from galileo.camera_cooling import cooling_target
+        ui["target_temp"].blockSignals(True)             # showing a saved Target is not setting one
+        ui["target_temp"].setValue(cooling_target(cfg))
+        ui["target_temp"].blockSignals(False)
         if cfg is None:
             return
         if cfg.default_gain is not None:

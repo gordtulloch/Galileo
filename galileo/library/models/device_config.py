@@ -57,6 +57,10 @@ class DeviceConfigRecord(BaseModel):
     # them when this camera (or its Pier) is selected. NULL = not set.
     default_gain = pw.IntegerField(null=True)
     default_offset = pw.IntegerField(null=True)
+    # Camera-only (EQP-CAM-050): switch the cooler on as the camera connects (Camera page), and the
+    # Target last set for it on the Imaging page (NULL = never set).
+    cool_on_connect = pw.BooleanField(default=False)
+    cool_target_c = pw.FloatField(null=True)
     # Flat-panel-only: "Flat Panel" (motorized cover + light, Alnitak
     # Flip-Flat style) or "Observatory Panel" (a fixed, light-only panel with
     # no motorized cover) -- the same two names galileo.calibration's

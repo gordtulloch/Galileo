@@ -30,6 +30,7 @@ from galileo.bus import (
     EventBus,
     get_bus,
 )
+from galileo.camera_cooling import cool_on_connect
 from galileo.core.devices import DeviceCategory
 
 logger = logging.getLogger(__name__)
@@ -240,6 +241,11 @@ class DeviceService:
             self._manual.pop(pier, None)
         logger.info("Pier %s: connected %s", pier, label)
         self._bus.publish(DeviceConnectedEvent(source=key[1], pier=pier, slot=key[2]))
+        if category is DeviceCategory.CAMERA:
+            try:
+                await cool_on_connect(self._piers.get(pier), key[2], adapter)
+            except Exception:                                       # the camera is connected all the same
+                logger.exception("Pier %s: could not start cooling the %s", pier, label)
         return True
 
     async def connect_device(self, pier: str, category: str, slot: str, driver: str, server: str, port: int,

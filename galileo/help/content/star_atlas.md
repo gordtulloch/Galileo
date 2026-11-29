@@ -19,7 +19,7 @@ The sky as seen from the site at the chosen time. Click to select, double-click 
 
 ## Find
 
-Type the name of a star, planet or deep-sky object (for example Vega, Jupiter or M31) and press Enter. Every object the text could mean is plotted on the map as an object of its type, in yellow with its name, however faint it is and whatever catalogs are switched on, so you can see which is which. The best match is centred and selected; click any other yellow object to select it instead, and use its buttons (Add to Session, Save, set as the current object) to designate the one you meant. Searching again replaces them, and pressing Enter on an empty box clears them. If nothing matches, the status bar says so; if the best match is below the horizon at the chosen time and place, it tells you that too.
+Type the name of a star, planet or deep-sky object (for example Vega, Jupiter or M31) and press Enter. The whole catalog is searched, whatever catalogs are switched on, and spaces don't matter (ngc281 is NGC 281). If you type an object's exact number, longer numbers that start with it (NGC 2810 for NGC 281) are not matched. Every object the text could mean is plotted on the map as an object of its type, in yellow with its name, however faint it is and whatever catalogs are switched on, so you can see which is which. The best match is centred and selected; click any other yellow object to select it instead, and use its buttons (Add to Session, Save, set as the current object) to designate the one you meant. Searching again replaces them, and pressing Enter on an empty box clears them. If nothing matches, the status bar says so; if the best match is below the horizon at the chosen time and place, it tells you that too.
 
 ## Time (Local)
 
@@ -47,7 +47,7 @@ How faint the stars drawn can be. Lower numbers show only the brightest stars; h
 
 ## Deep-sky magnitude limit
 
-How faint the deep-sky objects (galaxies, nebulae, clusters) drawn can be.
+How faint the deep-sky objects (galaxies, nebulae, clusters) drawn can be. Objects with no listed magnitude, such as NGC 281 (the Pacman Nebula), are always drawn when their catalog is switched on.
 
 ## Sky survey
 

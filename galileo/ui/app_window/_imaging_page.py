@@ -138,8 +138,9 @@ class AppWindowImagingPageMixin:
         target_temp_spin.setDecimals(1)
         target_temp_spin.setValue(-10.0)
         target_temp_spin.setSuffix(" °C")
+        target_temp_spin.setKeyboardTracking(False)     # a typed value counts once, not digit by digit
         target_temp_spin.setToolTip("The sensor temperature to cool to. Applied when Cooler on is ticked, "
-                                    "and again if you change it while the cooler is on.")
+                                    "and again if you change it while the cooler is on. Remembered for this camera.")
         cooling_form.addRow("Target", target_temp_spin)
         cooler_check = QCheckBox("Cooler on")
         cooler_check.setToolTip("Switch the camera's cooler on (cooling to Target) or off.")
@@ -1106,6 +1107,7 @@ class AppWindowImagingPageMixin:
             "orientation_check": orientation_check, "orientation_combo": orientation_combo,
             "apply_orientation": lambda: _apply_orientation(_current_service()), "layout_state": layout_state,
             "quantity": quantity_spin, "gain": gain_spin, "offset": offset_spin, "auto_save": auto_save_check,
+            "target_temp": target_temp_spin, "cooler_check": cooler_check,
             "more_button": more_btn, "more_menu": more_menu, "capture_button": capture_btn, "loop_button": loop_btn, "stop_button": stop_capture_btn, "status": status_label,
             "annotate_button": annotate_btn, "annotate_status": annotate_status,
             "object_edit": object_edit, "nudge_group": nudge_group, "nudge_dialog": nudge_dialog, "mount_actions": mount_action_buttons, "emergency_stop": emergency_stop_btn, "mount_ops": mount_ops, "mount_control_btn": mount_control_btn, "nudge_buttons": nudge_dir_buttons, "nudge_stop": nudge_stop_btn,
@@ -1578,6 +1580,18 @@ class AppWindowImagingPageMixin:
                 _apply_cooler(True)
 
         target_temp_spin.editingFinished.connect(_retarget)
+
+        def _remember_target(value: float) -> None:     # EQP-CAM-050: what Cool on connect cools to
+            if self._current_pier is None:
+                return
+            from galileo.observatory import set_camera_cool_target
+            try:
+                set_camera_cool_target(self._current_pier, self._active_camera_slot, value)
+            except Exception:
+                logger.exception("Could not save the camera's cooling target")
+
+        target_temp_spin.valueChanged.connect(_remember_target)
+        self._apply_camera_imaging_defaults()           # show the selected camera's saved Target
 
         cooling_timer = QTimer(page)
         cooling_timer.timeout.connect(lambda: _cooling_call())

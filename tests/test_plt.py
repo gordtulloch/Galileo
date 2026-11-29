@@ -1776,6 +1776,40 @@ class _DeadProcess:
 
 @pytest.mark.requirement("TC-PLT-080")
 @pytest.mark.priority("P2")
+@pytest.mark.parametrize("latitude, east, high, sideways, vertical", [
+    (51.0, 600.0, 600.0, "left", "down"), (51.0, -600.0, -600.0, "right", "up"),
+    (-34.0, 600.0, -600.0, "right", "up"), (-34.0, -600.0, 600.0, "left", "down")])
+def test_tc_plt_080_guides_give_arrows_as_seen_facing_the_pole(latitude, east, high, sideways, vertical):
+    """PLT-080: Each adjuster is shown as a direction and distance, as seen from behind the mount facing the pole."""
+    from galileo.polaralign import PolarError, pole_vector
+    pole = tuple(float(v) for v in pole_vector(latitude))
+    error = PolarError(axis=pole, total_arcsec=850.0, altitude_arcsec=high, azimuth_arcsec=east,
+                       azimuth_rotation_arcsec=east)
+    assert [g.direction for g in error.guides()] == [sideways, vertical]
+    assert not error.aligned and error.guides()[0].text().endswith(f"move {sideways} 0.2°")
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+def test_tc_plt_080_aligned_within_two_arcminutes_and_setup_names_the_latitude():
+    """PLT-080: An adjuster showing 0.1° or less is ticked, both ticked is complete; the set-up checklist is for the site."""
+    from galileo.polaralign import PolarError, pole_vector, setup_steps
+    pole = tuple(float(v) for v in pole_vector(51.0))
+    near = PolarError(axis=pole, total_arcsec=130.0, altitude_arcsec=-119.0, azimuth_arcsec=60.0,
+                      azimuth_rotation_arcsec=95.0)
+    assert near.aligned and all(g.arrow == "✓" and g.direction is None for g in near.guides())
+    # The tick follows the figure shown to one decimal place: 0.14° reads 0.1° (ticked), 0.16° reads 0.2° (not).
+    edge = PolarError(axis=pole, total_arcsec=800.0, altitude_arcsec=0.14 * 3600, azimuth_arcsec=0.16 * 3600,
+                      azimuth_rotation_arcsec=900.0)
+    sideways, vertical = edge.guides()
+    assert vertical.done and vertical.amount == "0.1°"
+    assert not sideways.done and sideways.amount == "0.2°" and not edge.aligned
+    assert "49.9°" in setup_steps(49.9)[1] and "north" in setup_steps(49.9)[2]
+    assert "34.0°" in setup_steps(-34.0)[1] and "south" in setup_steps(-34.0)[2]
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
 def test_tc_plt_080_target_offset_is_nil_on_the_pole_and_points_toward_it_otherwise():
     """PLT-080: The aiming view puts the pole (X) on the axis point (circle) when the error is nil, and offset by about the error otherwise."""
     import datetime as dt
