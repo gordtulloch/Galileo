@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The INDI package signing public key** (`scripts/indi_package/allowed_signers`). The verify script and the plugin accept only packages listed in an index signed by it. No wiki or help change.
+
+- **The INDI Server plugin (`ISRV`), version 0.1.0, is written.** It lives in the Galileo Plugins repository (`indi_server`): on Linux and macOS it downloads the Galileo INDI package, checks its signature and checksum and shows the install command, runs and watches a local `indiserver`, and manages its drivers. It has not yet run on a real server. The design documents are updated to match what was built, and the wiki has a new article.
+
 - **A script that builds a complete INDI install package (`ISRV-BLD`).** [`scripts/build_indi_package.sh`](scripts/build_indi_package.sh), run by hand on a Debian 12, Debian 13 or Ubuntu 26.04 build machine (x86-64 or ARM64; the package suits only that release), builds the latest stable INDI release (or nightly with `--channel nightly`) with every 3rd-party driver that can be built there, and writes a tarball with an installer and uninstaller, a checksum, a build record and the website index entry. The package installs under `/opt/galileo-indi` with `sudo ./install.sh`, on a telescope node with or without Galileo. It is based on Dušan Poizl's astro-soft-build scripts. Nothing is uploaded. **Not yet run on any of those releases:** version selection, packaging, install, upgrade and uninstall were exercised with a stand-in build; compiling INDI, dependency detection and the smoke test were not.
 
 - **INDI packages can be verified before they are installed (`ISRV-BIN-110`/`120`, `ISRV-BLD-100`/`110`).** [`scripts/sign_indi_index.sh`](scripts/sign_indi_index.sh) creates the owner's signing key and signs the website index holding each package's SHA-256; [`scripts/verify_indi_package.sh`](scripts/verify_indi_package.sh) checks a download on a machine without Galileo. The build now uses only the source commits listed in [`sources.lock`](scripts/indi_package/sources.lock) and stops if one has changed or a new INDI release is not yet listed; Nightly INDI itself cannot be pinned. **Still to do:** the owner has to create the key and review the first listed commits, and the plugin's own check is designed but not written. No wiki or inline-help change.
@@ -25,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Feasibility study: INDI on Windows in Docker** ([`docs/INDI on Windows.md`](<docs/INDI on Windows.md>)). Evaluates running INDI in a container, with USB devices forwarded by usbipd-win, instead of an Alpaca bridge to ASCOM drivers. Conclusion: feasible but not ready to recommend; nothing was tested with hardware. It includes step-by-step setup instructions, also untested, for running INDI in WSL 2 without Docker. Documentation only, so no help, wiki, requirement or README changes.
 
 ### Fixed
+
+- **A plugin panel for Equipment > Control Panel now appears (`PLUG-070`).** The page ignored plugins that asked to be there. Such panels are now tabs beside **Devices**, which holds the INDI property browser; restart Galileo after installing the plugin.
 
 - **The INDI package build skipped its optional build libraries, so many drivers failed to configure (`ISRV-BLD-010`).** The script's check for whether a package was available wrongly said no, so libraries such as libftdi, Qt, LibRaw and GPhoto were never installed. After updating, delete `~/galileo-indi-build/stable/build` and run the build again. No help or wiki change.
 

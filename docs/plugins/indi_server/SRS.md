@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Document** | SRS, v0.4, draft |
-| **Date** | 2026-11-28 |
+| **Document** | SRS, v0.5, draft |
+| **Date** | 2026-11-29 |
 | **Upstream** | [PSD](PSD.md) v1.2 |
 | **Downstream** | [SDD](SDD.md), [RTM](RTM.md) |
 | **Parent** | [Galileo Core SRS](../../SRS.md) |
@@ -67,7 +67,7 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 | ISRV-PROC-040 | The user shall choose whether a managed server stops with Galileo or is left running; a server left running shall be adopted at the next start. | MVP |
 | ISRV-PROC-050 | The plugin shall never stop, restart or reconfigure an adopted server, other than adding or removing drivers the user asks for. | MVP |
 | ISRV-PROC-060 | A recorded process ID shall be verified against the running process before it is trusted, and the user shall be able to stop a server the plugin started earlier. | P2 |
-| ISRV-PROC-070 | Stopping a server or removing a driver while core reports a connected, busy INDI device shall require confirmation. | MVP |
+| ISRV-PROC-070 | Stopping a server or removing a driver while the server reports a connected, busy device shall require confirmation. | MVP |
 
 ## 5. `ISRV-DRV` — Drivers
 
@@ -92,7 +92,7 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 | ID | Requirement | Priority |
 |---|---|---|
 | ISRV-UI-010 | A panel on Equipment > Control Panel (`panel_level = "equipment:aux"`) shall show state, source, Start/Stop, the driver list and the log. | MVP |
-| ISRV-UI-020 | An Options page shall set the channel, port, auto-start, lifetime, source and location override, and offer package download, update check and the install command. It shall say that Nightly INDI sources are not reviewed before they are built. | MVP |
+| ISRV-UI-020 | An Options page shall set the channel, port, auto-start, lifetime, source, location override and package web address (HTTPS), and offer package download, update check and the install command. It shall say that Nightly INDI sources are not reviewed before they are built. | MVP |
 | ISRV-UI-030 | Every control shall have inline help, and the wiki shall describe the feature. | MVP |
 
 ## 8. `ISRV-PERM` — Permissions and first run

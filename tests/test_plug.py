@@ -751,6 +751,30 @@ def test_tc_plug_070_plugin_declares_its_menu_location(plugin_manager):
     assert registry.get_equipment_panels("camera") == []
 
 
+@pytest.mark.requirement("TC-PLUG-070")
+@pytest.mark.priority("MVP")
+def test_tc_plug_070_control_panel_page_shows_plugin_panels_as_tabs(tmp_path, monkeypatch):
+    """PLUG-070: an "equipment:aux" panel appears on the Control Panel, beside its property browser."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6 import QtWidgets
+    plugins = pytest.importorskip("galileo.plugins")
+    from galileo.library.database import db
+
+    class AuxPlugin(_panel_plugin(plugins, "AuxPlugin", "equipment:aux", "INDI Server")):
+        def build_page(self):
+            return QtWidgets.QLabel("aux plugin panel")
+
+    window = _make_window(tmp_path, monkeypatch, [AuxPlugin])
+    try:
+        tabs = window._window.findChild(QtWidgets.QTabWidget, "AuxPageTabs")
+        assert [tabs.tabText(i) for i in range(tabs.count())] == ["Devices", "INDI Server"]
+        assert tabs.widget(1).widget().text() == "aux plugin panel"
+        assert tabs.widget(0).findChild(QtWidgets.QPushButton) is not None
+    finally:
+        window._window.close()
+        db.close()
+
+
 def _make_window(tmp_path, monkeypatch, plugin_classes):
     """An offscreen AppWindow whose plugin manager loads *plugin_classes* instead of scanning disk."""
     import os

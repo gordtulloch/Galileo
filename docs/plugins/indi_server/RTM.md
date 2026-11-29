@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| **Document** | RTM, v0.4, draft |
-| **Date** | 2026-11-28 |
+| **Document** | RTM, v0.5, draft |
+| **Date** | 2026-11-29 |
 | **Upstream** | [PSD](PSD.md), [SRS](SRS.md), [SDD](SDD.md) |
 | **Parent** | [Galileo Core RTM](../../RTM.md) |
 
 Maps each [SRS](SRS.md) requirement to its SDD component and test case. Test IDs are `TC-<requirement-ID>`.
 
-**Status:** *no automated test exists yet; every test case ID below is reserved.* Plugin test cases will live in `indi_server/tests/` in the [Galileo Plugins repository](https://github.com/gordtulloch/Galileo-Plugins). `ISRV-BIN-020`–`070`, `ISRV-BIN-120` and `ISRV-BLD-*` are implemented by scripts in `scripts/`; building and installing need a Debian 12 or 13 or Ubuntu 26.04 machine. `ISRV-BIN-120`, `ISRV-BLD-100` and `ISRV-BLD-110` were checked by hand with a throwaway key.
+**Status:** plugin test cases are in `indi_server/tests/` in the [Galileo Plugins repository](https://github.com/gordtulloch/Galileo-Plugins) (`test_packages.py`, `test_server.py`, `test_ui.py`). They use stand-ins for the operating system and a throwaway signing key; none runs a real `indiserver`. Automated: `ISRV-BIN-010`, `-040`, `-050`, `-080`, `-090`, `-100`, `-110`, `-130`, `-140`; `ISRV-DISC-010`, `-020`; `ISRV-PROC-010`–`070`; `ISRV-DRV-010`, `-020`, `-040`; `ISRV-SUP-020`–`040`; `ISRV-UI-010`–`030`; `ISRV-PERM-010`; `ISRV-NFR-010`–`040`. `ISRV-DRV-030`, `ISRV-SUP-010` and `ISRV-DISC-030` are exercised by those tests without a test ID of their own. `ISRV-BIN-020`–`070`, `ISRV-BIN-120` and `ISRV-BLD-*` are implemented by scripts in `scripts/`; building and installing need a Debian 12 or 13 or Ubuntu 26.04 machine. `ISRV-BIN-120`, `ISRV-BLD-100` and `ISRV-BLD-110` were checked by hand with a throwaway key.
 
 **Coverage:** 51 requirements, 100% mapped to an SDD component.
 

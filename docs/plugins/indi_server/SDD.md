@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| **Document** | SDD, v0.4, draft |
-| **Date** | 2026-11-28 |
+| **Document** | SDD, v0.5, draft |
+| **Date** | 2026-11-29 |
 | **Upstream** | [PSD](PSD.md), [SRS](SRS.md) |
 | **Downstream** | [RTM](RTM.md) |
 | **Parent** | [Galileo Core SDD](../../SDD.md) |
 
-**Implementation status:** Section 4 (build, signing and verification scripts, installer) is implemented in the Galileo repository. The build has not been run end to end on any release, and no signing key exists yet. Section 2 (the plugin) is design only.
+**Implementation status:** Section 4 (build, signing and verification scripts, installer) is implemented in the Galileo repository and has produced a Nightly package for Ubuntu 26.04, which has been installed on a Linux server. Section 2 (the plugin, 0.1.0) is implemented in the Galileo Plugins repository; it has not yet run on a real Linux server or on macOS. The public signing key is in both repositories and verifies the published index.
 
 ## 1. Design decisions
 
@@ -69,18 +69,19 @@ Plain `su` keeps the user's `PATH`, which on Debian lacks the `sbin` directories
 
 ## 2. Plugin module design (`indi_server`, Galileo Plugins repository)
 
-The plugin attaches to core only through `galileo.plugins` (`PluginBase`, `PluginContext`, `PluginSettings`) and the event bus. All logic modules are Qt-free and testable on any OS with fakes.
+The plugin attaches to core only through `galileo.plugins` (`PluginBase`, `PluginContext`, `PluginSettings`) and the event bus. All logic modules are Qt-free and testable on any OS with fakes. The one core change it needs: the Control Panel page shows `equipment:aux` plugin panels, as tabs (core SDD, `PLUG-070`).
 
 | Module | Responsibility | Satisfies |
 |---|---|---|
-| `plugin` | `PluginBase`: `panel_level = "equipment:aux"`, `options_label`; start-up probe and auto-start; inert when disabled or on Windows | ISRV-NFR-010, ISRV-NFR-040, ISRV-PROC-010 |
-| `settings` | Typed view of `PluginSettings`: channel, port, auto-start, lifetime, source, override path, drivers, last PID | ISRV-BIN-010, ISRV-NFR-020, ISRV-DRV-030 |
+| `plugin` (`__init__`) | `PluginBase`: `panel_level = "equipment:aux"`, `options_label`; starts the service; stops it on disable, removal and Galileo exit (`atexit`); inert on Windows | ISRV-NFR-010, ISRV-NFR-040, ISRV-PROC-010 |
+| `settings` | Typed, checked view of `PluginSettings`: channel, port, auto-start, lifetime, source, override path, drivers, package web address, highest index serial, last PID | ISRV-BIN-010, ISRV-NFR-020, ISRV-DRV-030 |
 | `packages` | Fetch the index and signature, verify the signature with `ssh-keygen -Y verify` and the shipped `allowed_signers`, reject a lower serial, then parse; select the entry for channel/OS/arch, download to the cache directory with size and SHA-256 checks, re-check before showing the command, check for `ssh-keygen` and `sudo` (1.7), safe extraction (`tarfile` `data` filter), installed-version detection from `/opt/galileo-indi/.galileo-indi/build-info.json`, install command string | ISRV-BIN-040, -050, -080, -090, -100, -110, -130, -140 |
 | `discovery` | Search list (`PATH`, `/usr/bin`, `/usr/local/bin`, Homebrew prefix, `/opt/galileo-indi/bin`), version from the program's usage text, source precedence and override | ISRV-DISC-010 … -030 |
 | `catalogue` | Parse `share/indi/*.xml` (`devGroup`/`device`/`driver`), tolerate bad files | ISRV-DRV-010, -040 |
-| `server` | Port probe (`getProperties`), `mkfifo`, spawn with `subprocess` (new session so a "leave running" server survives), stop with SIGTERM then SIGKILL, PID check through `/proc/<pid>/cmdline` or `ps`, FIFO discovery for an adopted server from its `-f` argument, `start`/`stop` lines | ISRV-PROC-010 … -060, ISRV-DRV-020 |
+| `server` | Everything that touches the operating system: port probe (`getProperties`; a server with no drivers answers nothing, so a silent port counts only with a matching `indiserver` process), `/proc` or `ps` process listing, `mkfifo` and FIFO writes, spawn in a new session writing to a log file, stop with SIGTERM then SIGKILL and then the server's process group (its drivers), busy-device query | ISRV-PROC-010 … -070, ISRV-DRV-020 |
 | `supervisor` | State machine (below), restart back-off 1, 2, 5, 15, 30 s, at most 5 restarts in 5 minutes, bounded ring-buffer log, bus events | ISRV-SUP-010 … -040 |
 | `permissions` | Group membership (`dialout`, `plugdev`) and the advised command | ISRV-PERM-010 |
+| `service` | One thread owns the supervisor; UI actions are queued to it and return futures; it publishes plain snapshots. Package work runs on a separate daemon thread, so a download never delays Galileo closing | ISRV-NFR-030 |
 | `ui` | Control Panel panel and Options page; work on a background thread, results by Qt signals; busy-device confirmation | ISRV-UI-010, -020, ISRV-PROC-070, ISRV-NFR-030 |
 | `help/` | `plugin.IndiServerPlugin.md` | ISRV-UI-030 |
 
@@ -94,13 +95,15 @@ stopped ──Start──▶ starting ──port answers──▶ running ──
    └──port already answers──▶ adopted ──port gone──▶ stopped
 ```
 
-**Events:** `indi_server.up`, `.down`, `.adopted`, `.failed`, each with port and, where known, version.
+**Events:** `IndiServerUp`, `IndiServerDown`, `IndiServerAdopted`, `IndiServerFailed` on `galileo.bus` (`source="indi_server"`), each with `port` and `version`; `failed` adds `reason`.
+
+**Busy devices** (`ISRV-PROC-070`) are read from the server itself (connected devices with any property `Busy`), which needs nothing from core's INDI adapters and also covers other clients' activity.
 
 ## 3. Data design
 
 ### 3.1 Settings
 
-Namespace `plugin.indi_server` in Galileo's database. Defaults: `channel="stable"`, `port=7624`, `auto_start=false`, `lifetime="with_galileo"`, `source="auto"`, `override_path=""`, `drivers=[]`, `last_index_serial=0`. Runtime files: FIFO and log under Galileo's cache and log directories (`galileo.platform`); downloads under the cache directory.
+Namespace `plugin.IndiServerPlugin` in Galileo's database (`PluginContext.settings()`). Defaults: `channel="stable"`, `port=7624`, `auto_start=false`, `lifetime="with_galileo"`, `source="auto"`, `override_path=""`, `drivers=[]`, `index_url="https://www.galileo-imaging.com/indi/index.json"`, `last_index_serial=0`, `last_pid=0`. The FIFO and downloaded packages are under Galileo's cache directory, the server log under its log directory (`galileo.platform`); the log is truncated above 2 MB.
 
 ### 3.2 Package index (`/var/www/galileo/indi/index.json`)
 
@@ -169,6 +172,7 @@ Installed state is in `/opt/galileo-indi/.galileo-indi/` (manifest, build record
 
 ## 6. Interfaces and testing
 
-- **Plugin boundary:** `galileo.plugins`, `galileo.bus`, `galileo.platform`. No core change.
+- **Plugin boundary:** `galileo.plugins`, `galileo.bus`, `galileo.platform`. The public key is shipped as `indi_server/allowed_signers`, which `build_plugins.py` includes in the zip and warns about when missing.
+- **Package address:** HTTPS only, plain HTTP accepted from this computer for testing; the signature is checked whatever the address.
 - **External:** the website index, signature and packages (HTTPS); `ssh-keygen`; `indiserver` (process, TCP port, FIFO).
 - **Testing:** plugin logic against a fake `indiserver` and a local HTTP server, in the plugin's own `tests/`. The build script needs a supported release; its helper functions can be exercised by sourcing it, and the installer with `--root`.

@@ -9,6 +9,10 @@ Set-up: enter the **Server** and **Port** (7624 unless you changed it), press **
 
 This page is for INDI only. ASCOM Alpaca Switch devices are controlled from the Switches page.
 
+## Plugin tabs
+
+A plugin that adds to this page, such as **INDI Server**, appears as its own tab beside **Devices**, which holds the property browser described here. Restart Galileo after installing such a plugin to see its tab.
+
 ## Device panel
 
 Each tab holds the driver's own controls. A coloured dot beside a property shows the driver's state for it: grey idle, green OK, yellow busy, red alert. Buttons are switches — click to turn one on or off; some properties allow only one choice at a time. Read-only items cannot be changed. The panel refreshes every two seconds without losing the tab you have open or a value you are typing.

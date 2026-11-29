@@ -36,6 +36,38 @@ _PROP_SLIDER_WIDTH = 220
 
 
 class AppWindowAuxPageMixin:
+    def _aux_page_body(self: AppWindowState, page: Any, layout: Any) -> Any:
+        """The layout the INDI property browser is built in: *layout* itself when no plugin adds a panel
+        here, otherwise a "Devices" tab, followed by one tab for each plugin panel."""
+        pm = getattr(self, "_plugin_manager", None)
+        panels = pm.get_ui_registry().get_equipment_panels("aux") if pm is not None else []
+        if not panels:
+            return layout
+        from PySide6.QtWidgets import QFrame, QScrollArea, QTabWidget, QVBoxLayout, QWidget
+
+        from galileo import help as help_content
+        from galileo.ui.help import SCREEN_PROPERTY
+
+        tabs = QTabWidget(page)
+        tabs.setObjectName("AuxPageTabs")
+        layout.addWidget(tabs, 1)
+        devices = QWidget()
+        body = QVBoxLayout(devices)
+        body.setContentsMargins(0, 8, 0, 0)
+        body.setSpacing(10)
+        tabs.addTab(devices, "Devices")
+        for panel in panels:
+            panel_page = self._build_plugin_page(panel.plugin, panel.label)
+            screen = f"plugin.{panel.plugin.name}"
+            if help_content.load(screen) is not None:
+                panel_page.setProperty(SCREEN_PROPERTY, screen)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setWidget(panel_page)
+            tabs.addTab(scroll, panel.label)
+        return body
+
     def _build_aux_page(self: AppWindowState) -> QWidget:
         """Control Panel page (the "aux" Equipment category): connect to an INDI server and browse and edit
         every property of every device it reports - one tab per device, one sub-tab per INDI property
@@ -59,6 +91,9 @@ class AppWindowAuxPageMixin:
         heading = QLabel("Control Panel")
         heading.setObjectName("PageTitle")
         layout.addWidget(heading)
+        # Plugins that declared panel_level = "equipment:aux" (PLUG-070) get a tab each beside the
+        # property browser, which needs the page's full height and so cannot share it with them.
+        layout = self._aux_page_body(page, layout)
         subtitle = QLabel(
             "Connect to an INDI server to browse and edit every property of every device it reports — "
             "one tab per device, one sub-tab per property group, like the EKOS INDI Control Panel."
