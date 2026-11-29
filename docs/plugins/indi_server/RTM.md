@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Document** | RTM, v0.3, draft |
+| **Document** | RTM, v0.4, draft |
 | **Date** | 2026-11-28 |
 | **Upstream** | [PSD](PSD.md), [SRS](SRS.md), [SDD](SDD.md) |
 | **Parent** | [Galileo Core RTM](../../RTM.md) |
@@ -11,7 +11,7 @@ Maps each [SRS](SRS.md) requirement to its SDD component and test case. Test IDs
 
 **Status:** *no automated test exists yet; every test case ID below is reserved.* Plugin test cases will live in `indi_server/tests/` in the [Galileo Plugins repository](https://github.com/gordtulloch/Galileo-Plugins). `ISRV-BIN-020`–`070`, `ISRV-BIN-120` and `ISRV-BLD-*` are implemented by scripts in `scripts/`; building and installing need a Debian 12 or 13 or Ubuntu 26.04 machine. `ISRV-BIN-120`, `ISRV-BLD-100` and `ISRV-BLD-110` were checked by hand with a throwaway key.
 
-**Coverage:** 49 requirements, 100% mapped to an SDD component.
+**Coverage:** 51 requirements, 100% mapped to an SDD component.
 
 | SRS ID | Priority | SDD Component | Verification | Test Case |
 |---|---|---|---|---|
@@ -27,6 +27,8 @@ Maps each [SRS](SRS.md) requirement to its SDD component and test case. Test IDs
 | `ISRV-BIN-100` | P2 | SDD 2 `packages`, `ui` | Test | `TC-ISRV-BIN-100` |
 | `ISRV-BIN-110` | MVP | SDD 1.5, 2 `packages`, 5 | Test | `TC-ISRV-BIN-110` |
 | `ISRV-BIN-120` | MVP | SDD 1.5, 4 `verify_indi_package.sh` | Test | `TC-ISRV-BIN-120` |
+| `ISRV-BIN-130` | MVP | SDD 1.7, 2 `packages`, `ui` | Test | `TC-ISRV-BIN-130` |
+| `ISRV-BIN-140` | MVP | SDD 1.7, 2 `packages`, 4 `install.sh` | Test | `TC-ISRV-BIN-140` |
 | `ISRV-BLD-010` | MVP | SDD 4 step 1–2 | Demonstration | `TC-ISRV-BLD-010` |
 | `ISRV-BLD-020` | MVP | SDD 4 step 3 | Test | `TC-ISRV-BLD-020` |
 | `ISRV-BLD-030` | MVP | SDD 4 step 5 | Demonstration | `TC-ISRV-BLD-030` |
@@ -67,7 +69,7 @@ Maps each [SRS](SRS.md) requirement to its SDD component and test case. Test IDs
 
 | Domain | Requirements | MVP | P2 | P3 |
 |---|---|---|---|---|
-| `ISRV-BIN` | 12 | 11 | 1 | 0 |
+| `ISRV-BIN` | 14 | 13 | 1 | 0 |
 | `ISRV-BLD` | 11 | 10 | 1 | 0 |
 | `ISRV-DISC` | 3 | 3 | 0 | 0 |
 | `ISRV-PROC` | 7 | 6 | 1 | 0 |
@@ -76,6 +78,6 @@ Maps each [SRS](SRS.md) requirement to its SDD component and test case. Test IDs
 | `ISRV-UI` | 3 | 3 | 0 | 0 |
 | `ISRV-PERM` | 1 | 0 | 1 | 0 |
 | `ISRV-NFR` | 4 | 4 | 0 | 0 |
-| **Total** | **49** | **45** | **4** | **0** |
+| **Total** | **51** | **47** | **4** | **0** |
 
 **Cross-reference to core:** `PLUG-010`–`PLUG-060`, `PLUG-070` (panel placement), `PLUG-120`, `PLUG-150`, `PLUG-170`, `EXT-020`/`EXT-030`, `NFR-PORT-010`, `NFR-SEC-020`.

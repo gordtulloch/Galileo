@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Document** | SDD, v0.3, draft |
+| **Document** | SDD, v0.4, draft |
 | **Date** | 2026-11-28 |
 | **Upstream** | [PSD](PSD.md), [SRS](SRS.md) |
 | **Downstream** | [RTM](RTM.md) |
@@ -58,6 +58,15 @@ Stable and Nightly share `/opt/galileo-indi`, because udev rules and firmware ar
 
 `scripts/indi_package/sources.lock` lists the commit of each release the build may use: libXISF, astro-soft-build, both AHP libraries, INDI and `indi-3rdparty`. Adding a line is the owner's record of having reviewed it; the build script prints the line for an unlisted release. Nightly builds INDI and `indi-3rdparty` from `master` without review, and pins the rest. Ubuntu packages are verified by `apt`.
 
+### 1.7 What the user's machine must already have
+
+Two things are needed before the installer can bring in anything else, so neither can come from the package:
+
+- **`ssh-keygen`** (Debian and Ubuntu package `openssh-client`), to check the index signature. If `shutil.which("ssh-keygen")` finds nothing, the plugin shows `sudo apt install openssh-client` (in the `su` form below where there is no `sudo`) and does not download or unpack. There is no fallback to an unsigned check (1.5).
+- **A way to become root.** The command shown is `sudo <dir>/install.sh`. Where there is no `sudo`, or the user is not in the `sudo` group, the panel also shows `su -c '<dir>/install.sh'`, which asks for the root password; the path is quoted with `shlex`. Group membership is only a hint, since `sudoers` can grant access otherwise, so the `sudo` command stays shown whenever `sudo` exists. The same applies to uninstalling.
+
+Plain `su` keeps the user's `PATH`, which on Debian lacks the `sbin` directories, so `install.sh` and `uninstall.sh` add them.
+
 ## 2. Plugin module design (`indi_server`, Galileo Plugins repository)
 
 The plugin attaches to core only through `galileo.plugins` (`PluginBase`, `PluginContext`, `PluginSettings`) and the event bus. All logic modules are Qt-free and testable on any OS with fakes.
@@ -66,7 +75,7 @@ The plugin attaches to core only through `galileo.plugins` (`PluginBase`, `Plugi
 |---|---|---|
 | `plugin` | `PluginBase`: `panel_level = "equipment:aux"`, `options_label`; start-up probe and auto-start; inert when disabled or on Windows | ISRV-NFR-010, ISRV-NFR-040, ISRV-PROC-010 |
 | `settings` | Typed view of `PluginSettings`: channel, port, auto-start, lifetime, source, override path, drivers, last PID | ISRV-BIN-010, ISRV-NFR-020, ISRV-DRV-030 |
-| `packages` | Fetch the index and signature, verify the signature with `ssh-keygen -Y verify` and the shipped `allowed_signers`, reject a lower serial, then parse; select the entry for channel/OS/arch, download to the cache directory with size and SHA-256 checks, re-check before showing the command, safe extraction (`tarfile` `data` filter), installed-version detection from `/opt/galileo-indi/.galileo-indi/build-info.json`, install command string | ISRV-BIN-040, -050, -080, -090, -100, -110 |
+| `packages` | Fetch the index and signature, verify the signature with `ssh-keygen -Y verify` and the shipped `allowed_signers`, reject a lower serial, then parse; select the entry for channel/OS/arch, download to the cache directory with size and SHA-256 checks, re-check before showing the command, check for `ssh-keygen` and `sudo` (1.7), safe extraction (`tarfile` `data` filter), installed-version detection from `/opt/galileo-indi/.galileo-indi/build-info.json`, install command string | ISRV-BIN-040, -050, -080, -090, -100, -110, -130, -140 |
 | `discovery` | Search list (`PATH`, `/usr/bin`, `/usr/local/bin`, Homebrew prefix, `/opt/galileo-indi/bin`), version from the program's usage text, source precedence and override | ISRV-DISC-010 … -030 |
 | `catalogue` | Parse `share/indi/*.xml` (`devGroup`/`device`/`driver`), tolerate bad files | ISRV-DRV-010, -040 |
 | `server` | Port probe (`getProperties`), `mkfifo`, spawn with `subprocess` (new session so a "leave running" server survives), stop with SIGTERM then SIGKILL, PID check through `/proc/<pid>/cmdline` or `ps`, FIFO discovery for an adopted server from its `-f` argument, `start`/`stop` lines | ISRV-PROC-010 … -060, ISRV-DRV-020 |
@@ -144,7 +153,7 @@ Installed state is in `/opt/galileo-indi/.galileo-indi/` (manifest, build record
 
 **Skipped on x86-64:** `indi-asi-power`, `indi-rpi-gpio`, `libpigpiod` (Raspberry Pi GPIO), `indi-libcamera` (Raspberry Pi cameras), `indi-bno-imu`, `indi-icm-imu` (libraries not packaged).
 
-**`scripts/indi_package/install.sh` / `uninstall.sh`** implement `ISRV-BIN-060`/`-070`. `--root DIR` installs into a sandbox directory without root, `apt-get` or udev, for testing.
+**`scripts/indi_package/install.sh` / `uninstall.sh`** implement `ISRV-BIN-060`/`-070`, and add the `sbin` directories to `PATH` (`ISRV-BIN-140`). `--root DIR` installs into a sandbox directory without root, `apt-get` or udev, for testing.
 
 **`scripts/sign_indi_index.sh`** (`ISRV-BLD-100`): `keygen` makes the key and appends its public half to `allowed_signers`; `sign` verifies the existing index, adds entries whose packages still match them, raises the serial, signs a temporary copy, checks it against `allowed_signers` and only then replaces the files.
 

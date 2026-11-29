@@ -4,7 +4,7 @@
 #
 # Install the Galileo INDI package unpacked beside this script (ISRV-BIN-050/060).
 #
-#     sudo ./install.sh
+#     sudo ./install.sh          (without sudo:  su -c "$PWD/install.sh")
 #
 # Options:
 #   --no-deps   do not run apt-get for the runtime libraries
@@ -12,6 +12,9 @@
 #   --root DIR  install under DIR instead of / (for testing: no root, no apt, no udev)
 
 set -euo pipefail
+
+# Root reached with plain "su" keeps the user's PATH, without ldconfig and udevadm.
+export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX_REL="opt/galileo-indi"
@@ -42,7 +45,7 @@ OS_VERSION="$(env_value OS_VERSION)"
 ARCH="$(env_value ARCH)"
 
 if [ -z "$ROOT" ]; then
-    [ "$(id -u)" -eq 0 ] || die "run with sudo: sudo $0"
+    [ "$(id -u)" -eq 0 ] || die "run as root: sudo $0   (without sudo: su -c $0)"
     # shellcheck disable=SC1091
     . /etc/os-release
     if [ "$FORCE" -eq 0 ]; then

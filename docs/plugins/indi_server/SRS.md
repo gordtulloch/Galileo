@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Document** | SRS, v0.3, draft |
+| **Document** | SRS, v0.4, draft |
 | **Date** | 2026-11-28 |
 | **Upstream** | [PSD](PSD.md) v1.2 |
 | **Downstream** | [SDD](SDD.md), [RTM](RTM.md) |
@@ -22,7 +22,7 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 | ISRV-BIN-020 | A package shall be a single `.tar.gz` holding an installer, an uninstaller, the files to install, the list of runtime system packages, and a build record. All INDI files shall install under `/opt/galileo-indi`, except udev rules, device firmware, and the library-path and `PATH` configuration files. | MVP |
 | ISRV-BIN-030 | A package shall contain `indiserver`, the INDI core drivers, and every `indi-3rdparty` driver and vendor library that can be built for its platform, with their udev rules, firmware, driver description XML and licence files, and an `fxload` able to load FX3 devices. | MVP |
 | ISRV-BIN-040 | The plugin shall download the website's package index and its signature over HTTPS, offer only the entry matching the chosen channel, the operating system release and the architecture, and download that package over HTTPS. It shall verify the size and SHA-256 against the signed index before using it, discard a file that does not match, refuse archive members that would unpack outside the destination, and not block the UI thread. | MVP |
-| ISRV-BIN-050 | The plugin shall unpack a verified package and show the exact `sudo` command that installs it, with a copy button. The plugin shall never run that command or any other with elevated privileges, and shall show it only for a package that has passed `ISRV-BIN-110` and `ISRV-BIN-040`, including one downloaded earlier. | MVP |
+| ISRV-BIN-050 | The plugin shall unpack a verified package and show the exact command that installs it (`sudo`, or as in `ISRV-BIN-140`), with a copy button. The plugin shall never run that command or any other with elevated privileges, and shall show it only for a package that has passed `ISRV-BIN-110` and `ISRV-BIN-040`, including one downloaded earlier. | MVP |
 | ISRV-BIN-060 | The installer shall check the operating system release and architecture (overridable), install the runtime system packages, remove a previously installed Galileo package before installing, save any pre-existing file outside `/opt/galileo-indi` that it overwrites, never write through the `/bin`, `/sbin`, `/lib` or `/lib64` links, and reload the library cache and udev rules. It shall work without Galileo, for use on a telescope node. | MVP |
 | ISRV-BIN-070 | The uninstaller shall remove exactly the files the installer installed and restore the files it saved. | MVP |
 | ISRV-BIN-080 | The plugin shall report the installed package's channel, version and build date, and say when the index holds a newer build of the chosen channel, or when the installed channel differs from the chosen one. It shall not install an update without the user running the command. | MVP |
@@ -30,6 +30,8 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 | ISRV-BIN-100 | Before showing an install or uninstall command, the plugin shall tell the user if a managed server is running and offer to stop it. | P2 |
 | ISRV-BIN-110 | No package shall be used unless the index listing it carries a valid signature made by a key whose public half ships with the plugin. The signature shall be checked before the index is read. The plugin shall refuse an index older than the newest it has accepted. There shall be no option to skip or override these checks. | MVP |
 | ISRV-BIN-120 | A machine without Galileo shall be able to verify a downloaded package, by the same signature and hash, before unpacking it or running its installer, using a script and public key obtained from the Galileo repository. | MVP |
+| ISRV-BIN-130 | Where `ssh-keygen`, needed to check signatures, is not available, the plugin shall say so, show the command that installs it, and use no package until it is present. The verification script shall likewise report it as missing, not as a failed signature. | MVP |
+| ISRV-BIN-140 | Where `sudo` is not installed, or the user does not appear to be allowed to use it, the plugin shall show how to run the installer and uninstaller as root instead. Both scripts shall work when run that way. | MVP |
 
 ## 2. `ISRV-BLD` — Build and publication
 
@@ -112,7 +114,7 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 
 | Domain | Requirements | MVP | P2 | P3 |
 |---|---|---|---|---|
-| ISRV-BIN | 12 | 11 | 1 | 0 |
+| ISRV-BIN | 14 | 13 | 1 | 0 |
 | ISRV-BLD | 11 | 10 | 1 | 0 |
 | ISRV-DISC | 3 | 3 | 0 | 0 |
 | ISRV-PROC | 7 | 6 | 1 | 0 |
@@ -121,4 +123,4 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 | ISRV-UI | 3 | 3 | 0 | 0 |
 | ISRV-PERM | 1 | 0 | 1 | 0 |
 | ISRV-NFR | 4 | 4 | 0 | 0 |
-| **Total** | **49** | **45** | **4** | **0** |
+| **Total** | **51** | **47** | **4** | **0** |

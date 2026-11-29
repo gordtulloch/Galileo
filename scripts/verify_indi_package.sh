@@ -47,6 +47,8 @@ main() {
     [ -f "$index" ] || die "no index: $index"
     [ -f "$signature" ] || die "no signature: $signature"
     [ -f "$signers" ] || die "no public key file: $signers"
+    command -v ssh-keygen >/dev/null ||
+        die "ssh-keygen is not installed, so the signature cannot be checked: install openssh-client"
 
     ssh-keygen -Y verify -f "$signers" -I "$IDENTITY" -n "$NAMESPACE" -s "$signature" <"$index" >/dev/null 2>&1 ||
         die "the index is not signed by the Galileo key"

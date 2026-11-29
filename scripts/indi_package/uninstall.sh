@@ -12,12 +12,15 @@
 
 set -euo pipefail
 
+# Root reached with plain "su" keeps the user's PATH, without ldconfig and udevadm.
+export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
+
 main() {
     local root="" path
     if [ "${1:-}" = "--root" ]; then
         root="${2:?--root needs a directory}"
     elif [ "$(id -u)" -ne 0 ]; then
-        echo "ERROR: run with sudo" >&2
+        echo "ERROR: run as root (sudo, or su -c)" >&2
         exit 1
     fi
 
