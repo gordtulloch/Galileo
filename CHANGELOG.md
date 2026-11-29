@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The INDI package build skipped its optional build libraries, so many drivers failed to configure (`ISRV-BLD-010`).** The script's check for whether a package was available wrongly said no, so libraries such as libftdi, Qt, LibRaw and GPhoto were never installed. After updating, delete `~/galileo-indi-build/stable/build` and run the build again. No help or wiki change.
 - **Star Atlas Find now finds objects that have no catalogued magnitude (`SKYMAP-120`).** Searching for "NGC 281" (the Pacman Nebula) went to the galaxy NGC 2810 across the sky, because the map dropped objects of unknown magnitude and Find only searched what was left. Find now reaches them, accepts a name with or without spaces, no longer offers NGC 2810 when NGC 281 exists, and shows an unknown magnitude as a dash instead of 99.0. If you saved a target from the wrong result, remove it from Planning > Targets.
 
 ### Removed

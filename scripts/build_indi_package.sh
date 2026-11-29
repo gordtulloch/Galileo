@@ -246,9 +246,12 @@ install_build_deps() {
     log "Installing build dependencies"
     sudo apt-get update
     sudo apt-get install -y "${REQUIRED_DEPS[@]}"
-    local pkg available=()
+    local pkg policy available=()
     for pkg in "${OPTIONAL_DEPS[@]}"; do
-        if apt-cache policy "$pkg" 2>/dev/null | grep -q 'Candidate: [^(]'; then
+        # Not a pipe into grep -q: it exits at the match, apt-cache is then killed
+        # while still writing, and pipefail reports the package as missing.
+        policy="$(LC_ALL=C apt-cache policy "$pkg" 2>/dev/null || true)"
+        if grep -q 'Candidate: [^(]' <<<"$policy"; then
             available+=("$pkg")
         else
             warn "build dependency not available on this release: $pkg"
