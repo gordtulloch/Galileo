@@ -24,8 +24,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Feasibility study: INDI on Windows in Docker** ([`docs/INDI on Windows.md`](<docs/INDI on Windows.md>)). Evaluates running INDI in a container, with USB devices forwarded by usbipd-win, instead of an Alpaca bridge to ASCOM drivers. Conclusion: feasible but not ready to recommend; nothing was tested with hardware. It includes step-by-step setup instructions, also untested, for running INDI in WSL 2 without Docker. Documentation only, so no help, wiki, requirement or README changes.
 
-- **Article: running INDI on Windows with Docker or WSL 2** (`docs/INDI on Windows - Substack.md`). A reader-friendly summary of the pros and cons from the feasibility study, for posting publicly. Documentation only.
-
 ### Fixed
 
 - **The INDI package build skipped its optional build libraries, so many drivers failed to configure (`ISRV-BLD-010`).** The script's check for whether a package was available wrongly said no, so libraries such as libftdi, Qt, LibRaw and GPhoto were never installed. After updating, delete `~/galileo-indi-build/stable/build` and run the build again. No help or wiki change.
