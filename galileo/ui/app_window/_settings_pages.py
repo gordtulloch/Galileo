@@ -253,6 +253,38 @@ class AppWindowSettingsPagesMixin:
         astro_save.clicked.connect(save_key)
         astro_key.returnPressed.connect(save_key)
 
+        dss_heading = QLabel("DarkSkySites")
+        dss_heading.setObjectName("PageSubtitle")
+        layout.addWidget(dss_heading)
+        dss_row = QHBoxLayout()
+        dss_row.addWidget(QLabel("DarkSkySites API key"))
+        dss_key = QLineEdit(settings["darkskysites_api_key"])
+        dss_key.setEchoMode(QLineEdit.EchoMode.Password)
+        dss_key.setPlaceholderText("DarkSkySites API key")
+        dss_key.setToolTip("Your darkskysites.com API key (a free key is enough). Leave empty to turn the "
+                           "Bortle / SQM line off in What's Up Tonight.")
+        dss_row.addWidget(dss_key, 1)
+        dss_save = QPushButton("Save DarkSkySites Key")
+        dss_save.setToolTip("Save the DarkSkySites API key.")
+        dss_row.addWidget(dss_save)
+        layout.addLayout(dss_row)
+        dss_hint = QLabel("With a key, What's Up Tonight shows the selected Observatory's modelled Bortle class "
+                          "and zenith sky brightness (SQM) from darkskysites.com. Create a free key in your "
+                          "account on that site; one lookup is made per Observatory per day.")
+        dss_hint.setObjectName("StatusHint")
+        dss_hint.setWordWrap(True)
+        layout.addWidget(dss_hint)
+
+        def save_dss_key() -> None:
+            settings["darkskysites_api_key"] = dss_key.text().strip()
+            save_planning_settings(settings)
+            self._window.statusBar().showMessage(
+                "DarkSkySites API key saved." if settings["darkskysites_api_key"]
+                else "DarkSkySites API key cleared.", 5000)
+
+        dss_save.clicked.connect(save_dss_key)
+        dss_key.returnPressed.connect(save_dss_key)
+
         images_heading = QLabel("Catalog images")
         images_heading.setObjectName("PageSubtitle")
         layout.addWidget(images_heading)

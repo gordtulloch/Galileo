@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Competitive analysis of Astrolarius's planning functions, with 14 screen captures from its demo, at `docs/competitive/Astrolarius.md`. It lists ten gaps in Galileo's Planning module (a night go/no-go verdict, a multi-night outlook, imaging projects with hour goals, derived seeing and rain watch, exposure and filter advisors, smarter multi-rig planning and others), with proposed priorities and sequencing, as input to future core enhancements. Documentation only; no code or requirements changed.
+- What's Up Tonight now shows the selected Observatory's modelled Bortle class and estimated zenith SQM (sky brightness) under the day/night band, looked up from the darkskysites.com API (`WUT-130`). Enter a free DarkSkySites API key under Options > Planning; with no key the line is hidden. The lookup is cached for a day per Observatory, the key is stored in the database and sent only as a header, and an explicit "Data: DarkSkySites.com" credit, linked to https://darkskysites.com as the service requires, is shown beside the values. Informational only; ranking is unchanged. Documented in the inline help, the Planning wiki article, SRS/SDD/RTM.
+
 ## Releases
 
 | Version | Date | Notes |

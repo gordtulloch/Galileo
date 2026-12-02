@@ -262,6 +262,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `WUT-100` | P3 | SDD 4.8a `galileo.planning.recommend`; SDD 4.8b `galileo.ui.whats_up`; SDD 4.16 `galileo.safety` | Test | `TC-WUT-100` |
 | `WUT-110` | MVP | SDD 4.8b `galileo.ui.whats_up` (`galileo.planning.visibility.day_night_bands`) | Test | `TC-WUT-110` |
 | `WUT-120` | P3 | SDD 4.8b `galileo.ui.whats_up` (`galileo.planning.astrospheric`, `galileo.planning.settings`) | Test | `TC-WUT-120` |
+| `WUT-130` | P3 | SDD 4.8b `galileo.ui.whats_up` (`galileo.planning.darksky`, `galileo.planning.settings`) | Test | `TC-WUT-130` |
 
 ### `FRAME` — Framing Assistant
 

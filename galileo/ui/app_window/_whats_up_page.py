@@ -463,7 +463,61 @@ class AppWindowWhatsUpPageMixin:
         legend_widget.setLayout(legend_grid)
         band_col.addWidget(legend_widget)
 
+        sky_label = QLabel("")
+        sky_label.setObjectName("StatusHint")
+        sky_label.setWordWrap(True)
+        sky_label.setTextFormat(Qt.TextFormat.RichText)
+        sky_label.setOpenExternalLinks(True)
+        sky_label.setProperty("helpKey", "sky brightness")
+        sky_label.setVisible(False)
+        band_col.addWidget(sky_label)
+
         content_layout.addLayout(band_col)
+
+        sky_state = {"generation": 0}
+
+        def _refresh_sky_brightness(location) -> None:
+            """Bortle class and zenith SQM for the active Observatory from darkskysites.com, fetched off the UI
+            thread. Hidden with no key or no location; shows the reason on failure. Carries the "DarkSkySites.com"
+            credit the free tier requires."""
+            from html import escape
+            from PySide6.QtCore import QThread, Signal
+            from galileo.planning import darksky
+            from galileo.planning.settings import load_planning_settings
+
+            sky_state["generation"] += 1
+            generation = sky_state["generation"]
+            key = load_planning_settings()["darkskysites_api_key"]
+            if location is None or not key:
+                sky_label.setVisible(False)
+                return
+            credit = f' &nbsp;<i>Data: <a href="{darksky.SITE_URL}">DarkSkySites.com</a></i>'
+            sky_label.setText("Loading sky brightness…" + credit)
+            sky_label.setVisible(True)
+
+            class _SkyFetch(QThread):
+                done = Signal(object, str)
+
+                def run(self) -> None:
+                    value, error = darksky.fetch_sky_brightness(key, location.latitude, location.longitude)
+                    self.done.emit(value, error)
+
+            def on_done(value, error) -> None:
+                if generation != sky_state["generation"]:
+                    return   # the location changed while this was in flight
+                if value is None:
+                    sky_label.setText(f"Sky brightness: {escape(error)}." + credit)
+                    return
+                name = escape(getattr(location, "name", "") or "this Observatory")
+                detail = f" ({escape(value.description)})" if value.description else ""
+                sky_label.setText(
+                    f"Sky at {name}: <b>Bortle {value.bortle}</b>{detail}, estimated SQM "
+                    f"<b>{value.sqm:.2f}</b> mag/arcsec² (modelled).{credit}")
+
+            thread = _SkyFetch(page)
+            thread.done.connect(on_done, Qt.ConnectionType.QueuedConnection)
+            self._sky_brightness_thread = thread   # keep a reference until it finishes
+            thread.start()
 
         astro_state = {"generation": 0}
 
@@ -546,6 +600,7 @@ class AppWindowWhatsUpPageMixin:
                 astro_state["generation"] += 1
                 astro_strip.setVisible(False)
                 astro_status.setVisible(False)
+                _refresh_sky_brightness(None)
                 placeholder = QLabel("Set the active Observatory's latitude/longitude (top bar) "
                                       "to show day/night for this date.")
                 placeholder.setObjectName("StatusHint")
@@ -557,6 +612,7 @@ class AppWindowWhatsUpPageMixin:
             day_data = day_night_bands(location, night_date)
             day_night_chart.set_data(day_data)
             _refresh_astrospheric(location, day_night_chart._window_start, day_night_chart._window_end)
+            _refresh_sky_brightness(location)
 
             def _fmt(iso: str) -> str:
                 import datetime as _dt

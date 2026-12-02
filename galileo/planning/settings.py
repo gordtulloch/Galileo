@@ -15,6 +15,8 @@ DEFAULTS: dict[str, Any] = {
     "block_obstructed_slews": False,
     # Astrospheric Professional API key (What's Up Tonight cloud/seeing/transparency); empty = off.
     "astrospheric_api_key": "",
+    # DarkSkySites API key (What's Up Tonight Bortle / SQM line); empty = off.
+    "darkskysites_api_key": "",
 }
 
 

@@ -767,3 +767,47 @@ def test_tc_wut_110_day_night_band_is_centred_on_solar_midnight(visibility_mod, 
     mid = start + (end - start) / 2
     midnight = _dt.datetime.fromisoformat(result["solar_midnight"])
     assert abs((midnight - mid).total_seconds()) < 45 * 60
+
+
+# ---------------------------------------------------------------------------
+# TC-WUT-130
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-WUT-130")
+@pytest.mark.priority("P3")
+def test_tc_wut_130_sky_brightness_lookup_uses_header_key_and_reports_failures(monkeypatch):
+    """WUT-130: Bortle/SQM come from darkskysites.com /api/sqm with the key in x-api-key (not the URL);
+    an empty key or a failure yields a reason, never an exception."""
+    import io
+    import json
+    from galileo.planning import darksky
+
+    darksky._cache.clear()
+    seen = {}
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_open(req, timeout=0):
+        seen["url"] = req.full_url
+        seen["key"] = req.get_header("X-api-key")
+        return _Resp(json.dumps({"sqm": 21.77, "bortleClass": 2,
+                                 "bortleDescription": "Typical truly dark site"}).encode())
+
+    monkeypatch.setattr(darksky.urllib.request, "urlopen", fake_open)
+    value, error = darksky.fetch_sky_brightness("SECRET", 35.2401, 14.4378)
+    assert error == ""
+    assert (value.sqm, value.bortle) == (21.77, 2)
+    assert seen["key"] == "SECRET"
+    assert "SECRET" not in seen["url"] and "lat=35.24010" in seen["url"] and "lng=14.43780" in seen["url"]
+
+    assert darksky.fetch_sky_brightness("", 1.0, 1.0)[0] is None
+
+    darksky._cache.clear()
+    monkeypatch.setattr(darksky.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
+    value, error = darksky.fetch_sky_brightness("SECRET", 1.0, 1.0)
+    assert value is None and "down" in error
