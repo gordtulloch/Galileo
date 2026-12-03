@@ -20,6 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The INDI package is now relocatable and installs in `~/.indiserver` without root.** `scripts/build_indi_package.sh` gives every program and library a RUNPATH relative to itself (needs `patchelf`, installed with the build dependencies), checks that nothing still loads the build machine's `/opt/galileo-indi`, smoke-tests the staged copy, and writes two archives: the user's files and the root-only files (USB rules, firmware). `install.sh` installs the first as the user and, with `--system --user NAME`, the second as root; `uninstall.sh` mirrors both. The next package must be built again and published; the earlier one, made for `/opt`, is refused by plugin 0.1.1. Not yet built or run on Linux; data files whose path INDI compiled in may still point at the build prefix.
 - **INDI Server plugin 0.1.1 (design documents and wiki): only the Galileo INDI package is used.** The "Server program" and "Location" settings are removed, because someone with their own INDI has no need of the plugin, and the plugin no longer shows where the package is installed. Also fixed in the plugin: choosing Nightly and pressing **Download package** fetched Stable, because the channel only took effect after **Save**.
 
+### Fixed
+
+- **`build_indi_package.sh` stopped at "Preparing the staging tree" with a `sed` error.** The new `@GALILEO_INDI_PREFIX@` placeholder in the USB rules clashed with the `@` that `sed` used as its delimiter. Introduced and fixed within this unreleased work.
+- **Source installs on Linux, macOS and Windows no longer crash at start-up with `No module named 'aiohttp'`.** `requirements.txt`, which every installer and upgrade script installs from, had drifted from `pyproject.toml` and lacked `aiohttp`, `cryptography`, `segno`, `psutil`, `keyring` and `tzdata`, and the `PySide6<6.12` cap. Re-run `install/upgrade.sh` (or the installer) to pick them up. A new test fails if the two lists diverge again.
+
+
 ## Releases
 
 | Version | Date | Notes |

@@ -437,7 +437,7 @@ rewrite_fxload_rules() {
     local stage="$1" rules
     for rules in "$stage"/usr/lib/udev/rules.d/*.rules; do
         [ -f "$rules" ] || continue
-        sed -i -E "s@(\"| )(/usr)?/sbin/fxload@\1@GALILEO_INDI_PREFIX@/sbin/fxload@g" "$rules"
+        sed -i -E "s#(\"| )(/usr)?/sbin/fxload#\1@GALILEO_INDI_PREFIX@/sbin/fxload#g" "$rules"
     done
 }
 
