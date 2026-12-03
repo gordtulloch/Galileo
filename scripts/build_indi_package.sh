@@ -20,6 +20,8 @@
 #
 # The build installs into /opt/galileo-indi (and udev rules / firmware into the
 # system) on the build machine, so do not use a machine whose INDI you care about.
+# The package itself does not need /opt: its programs find their libraries relative to
+# themselves, and the plugin installs it in the user's ~/.indiserver without root.
 # Only the source commits listed in indi_package/sources.lock are built (nightly
 # INDI itself excepted). Nothing is uploaded: publishing is a separate, manual
 # step, and the website index is signed with sign_indi_index.sh.
@@ -227,7 +229,7 @@ start_sudo_keepalive() {
 # Build dependencies: nou's install-dependencies.sh minus KStars/PHD2, plus what
 # the drivers that nou leaves off need (aravis, Qt, NUT, MQTT, gpiod, ...).
 REQUIRED_DEPS=(
-    build-essential cmake git pkg-config python3 file libcap2-bin
+    build-essential cmake git pkg-config python3 file libcap2-bin patchelf
     libnova-dev libcfitsio-dev libusb-1.0-0-dev zlib1g-dev libgsl-dev libjpeg-dev
     libcurl4-gnutls-dev libtiff-dev libfftw3-dev libev-dev libudev-dev
 )
@@ -429,12 +431,13 @@ usr_merge_stage() {
     done
 }
 
-# Point the udev rules at the packaged fxload instead of /sbin/fxload.
+# Point the udev rules at the packaged fxload instead of /sbin/fxload. The package is installed
+# in the user's own folder, so the installer fills in the real place (placeholder below).
 rewrite_fxload_rules() {
     local stage="$1" rules
     for rules in "$stage"/usr/lib/udev/rules.d/*.rules; do
         [ -f "$rules" ] || continue
-        sed -i -E "s@(\"| )(/usr)?/sbin/fxload@\1$PREFIX/sbin/fxload@g" "$rules"
+        sed -i -E "s@(\"| )(/usr)?/sbin/fxload@\1@GALILEO_INDI_PREFIX@/sbin/fxload@g" "$rules"
     done
 }
 
@@ -463,10 +466,42 @@ finish_stage() {
             strip --strip-unneeded "$f" 2>/dev/null || true
         fi
     done
-    # Library path and PATH for a node used without the Galileo plugin.
-    mkdir -p "$STAGE_DIR/etc/ld.so.conf.d" "$STAGE_DIR/etc/profile.d"
-    printf '%s\n' "$PREFIX/lib" > "$STAGE_DIR/etc/ld.so.conf.d/galileo-indi.conf"
-    printf 'export PATH="%s/bin:$PATH"\n' "$PREFIX" > "$STAGE_DIR/etc/profile.d/galileo-indi.sh"
+    relocate_rpaths
+    check_relocatable
+}
+
+# Every program and library finds its libraries next to itself, so the package works from any
+# folder (the build machine's copy in /opt/galileo-indi is only for compiling against).
+relocate_rpaths() {
+    local root="$STAGE_DIR$PREFIX" f dir rel origin count=0
+    log "Making the package relocatable"
+    while IFS= read -r -d '' f; do
+        file -b "$f" | grep -q '^ELF' || continue
+        file -b "$f" | grep -q 'dynamically linked\|shared object' || continue
+        dir="$(dirname "$f")"
+        rel="$(realpath --relative-to="$dir" "$root/lib")"
+        if [ "$rel" = "." ]; then origin='$ORIGIN'; else origin="\$ORIGIN/$rel"; fi
+        chmod u+w "$f"
+        patchelf --set-rpath "$origin" "$f" || die "patchelf failed on ${f#"$STAGE_DIR"}"
+        count=$((count + 1))
+    done < <(find "$root" -type f -print0)
+    echo "$count files"
+}
+
+# Prove it: with no library path set, nothing may resolve to the build machine's /opt copy,
+# which would hide a missing library until the package ran somewhere else.
+check_relocatable() {
+    local root="$STAGE_DIR$PREFIX" f out bad=0
+    log "Checking the package finds its own libraries"
+    while IFS= read -r -d '' f; do
+        file -b "$f" | grep -q '^ELF .*dynamically linked' || continue
+        out="$(env -u LD_LIBRARY_PATH ldd "$f" 2>/dev/null || true)"
+        if grep -q "=> $PREFIX/" <<<"$out"; then
+            warn "${f#"$STAGE_DIR"} would load a library from $PREFIX: $(grep "=> $PREFIX/" <<<"$out" | tr -d '\t' | head -n 2 | tr '\n' ' ')"
+            bad=1
+        fi
+    done < <(find "$root" -type f -print0)
+    [ "$bad" -eq 0 ] || die "the package is not relocatable (see warnings above)"
 }
 
 # Files and symlinks in a staging tree, relative to its root, sorted.
@@ -482,7 +517,7 @@ write_runtime_depends() {
         [ -f "$f" ] && [ ! -L "$f" ] || continue
         file -b "$f" | grep -qE '^ELF .*(executable|shared object).*dynamically linked' || continue
         local ldd_out
-        ldd_out="$(LD_LIBRARY_PATH="$STAGE_DIR$PREFIX/lib" ldd "$f" 2>/dev/null || true)"
+        ldd_out="$(env -u LD_LIBRARY_PATH ldd "$f" 2>/dev/null || true)"
         if grep -q 'not found' <<<"$ldd_out"; then
             warn "unresolved library in ${f#"$STAGE_DIR"}: $(grep 'not found' <<<"$ldd_out" | tr -d '\t' | tr '\n' ' ')"
             missing=1
@@ -492,7 +527,7 @@ write_runtime_depends() {
 
     local pkgs
     pkgs="$(mktemp)"
-    # udev loads firmware, libcap2-bin gives install.sh its setcap.
+    # udev loads firmware, libcap2-bin gives the system step its setcap.
     printf '%s\n' udev libcap2-bin >"$pkgs"
     while IFS= read -r path; do
         case "$path" in "$STAGE_DIR"/*|"$PREFIX"/*) continue ;; esac
@@ -517,11 +552,12 @@ write_runtime_depends() {
 # Start the built indiserver with the telescope simulator, add the CCD simulator
 # through the FIFO and check that both devices answer.
 smoke_test() {
-    log "Smoke test: indiserver with simulators"
+    local server_dir="${1:-$PREFIX}"
+    log "Smoke test: indiserver with simulators ($server_dir)"
     local tmp
     tmp="$(mktemp -d)"
     mkfifo "$tmp/fifo"
-    HOME="$tmp" PATH="$PREFIX/bin:$PATH" python3 - "$PREFIX/bin/indiserver" "$tmp/fifo" <<'PY'
+    env -u LD_LIBRARY_PATH HOME="$tmp" PATH="$server_dir/bin:$PATH" python3 - "$server_dir/bin/indiserver" "$tmp/fifo" <<'PY'
 import socket
 import subprocess
 import sys
@@ -628,6 +664,10 @@ make_package() {
     printf '%s\n' "${SOURCES[@]}" >"$BASE_DIR/sources.txt"
     missing_drivers >"$BASE_DIR/missing.txt"
     stage_file_list "$STAGE_DIR" >"$BASE_DIR/files.txt"
+    # The user's copy (relative to its folder) and the files that need root, each its own archive.
+    local prefix_rel="${PREFIX#/}"
+    sed -n "s#^$prefix_rel/##p" "$BASE_DIR/files.txt" >"$BASE_DIR/payload-files.txt"
+    grep -v "^$prefix_rel/" "$BASE_DIR/files.txt" >"$BASE_DIR/system-files.txt" || true
 
     CHANNEL="$CHANNEL" VERSION="$version" BUILD="$stamp" OS_ID="$OS_ID" OS_VERSION="$OS_VERSION" ARCH="$ARCH" \
     GLIBC="$glibc" COMPILER="$(gcc -dumpfullversion)" \
@@ -661,9 +701,11 @@ PY
     sed -i 's/\r$//' "$pkg_dir/install.sh" "$pkg_dir/uninstall.sh"
     chmod +x "$pkg_dir/install.sh" "$pkg_dir/uninstall.sh"
 
-    # Files and links only: extraction must not change the owner or mode of /usr, /etc, ...
+    # Files and links only: extraction must not change the owner or mode of any folder.
+    tar -C "$STAGE_DIR$PREFIX" --owner=0 --group=0 --numeric-owner --no-recursion \
+        -cf "$pkg_dir/payload.tar" -T "$BASE_DIR/payload-files.txt"
     tar -C "$STAGE_DIR" --owner=0 --group=0 --numeric-owner --no-recursion \
-        -cf "$pkg_dir/payload.tar" -T "$BASE_DIR/files.txt"
+        -cf "$pkg_dir/system.tar" -T "$BASE_DIR/system-files.txt"
 
     local tarball="$OUTPUT_DIR/$name.tar.gz"
     [ ! -e "$tarball" ] || die "$tarball already exists"
@@ -738,6 +780,7 @@ main() {
         die "not packaging an incomplete build; fix the above or re-run with --allow-failures"
     fi
     smoke_test
+    smoke_test "$STAGE_DIR$PREFIX"
     make_package
 }
 

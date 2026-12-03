@@ -44,7 +44,7 @@ Three behaviours distinguish a desktop-friendly server manager from a service-st
 | # | Goal |
 |---|---|
 | G1 | Deliver the feature as a first-party plugin, distributed as a downloadable ZIP from the Galileo Plugins repository (`PLUG-090`/`PLUG-110`), independently enabled and disabled (`PLUG-060`) and not bundled in the Galileo installer |
-| G2 | **Work with nothing preinstalled.** A complete INDI install package (server, core drivers and 3rd-party drivers, udev rules and firmware) is published per platform; installing it takes one `sudo` command, and its installer fetches the system libraries it needs. No compiler and no hand-resolved dependencies |
+| G2 | **Work with nothing preinstalled.** A complete INDI install package (server, core drivers and 3rd-party drivers, udev rules and firmware) is published per platform; the plugin installs it in the user's own folder with no password, and one `sudo` command adds the system libraries, USB rules and firmware. No compiler and no hand-resolved dependencies |
 | G3 | **Detect and adopt on start-up.** When Galileo starts (and on demand), check whether a server already answers on the configured port. If so, adopt it and say so — Galileo does not start a second one — and, where the server has a control FIFO the plugin can find and write to, manage its drivers like a server the plugin started (G4); if not, start one when the user has chosen auto-start or presses Start |
 | G4 | Let the user choose drivers from a list built from INDI's own driver description files, **add and remove drivers while the server runs** (via `indiserver`'s FIFO) — on a server the plugin started or one it adopted — and remember the choice in Galileo's database |
 | G5 | **Supervise** the server it started: show state and log output, restart it after an unexpected exit with bounded back-off, and stop it cleanly when the plugin is disabled or removed |
@@ -54,7 +54,7 @@ Three behaviours distinguish a desktop-friendly server manager from a service-st
 | G9 | Use only Galileo's existing extension points and require **no change to core's INDI adapters** |
 | G11 | Provide **build scripts, one per platform, run on a machine of that platform**, that compile INDI (stable release or nightly) with all drivers, package the result, record exactly what went into it, and produce what is needed to publish it on the project website |
 | G12 | Let the user choose the **Stable** or **Nightly** INDI release, see which is installed, and move between them |
-| G10 | Prefer an INDI install the user already has when one is found, and fall back to the Galileo package; the user can override the choice. On macOS the only system source detected is **Homebrew** |
+| G10 | Use only the Galileo INDI package. A user with their own INDI has no need of the plugin, so there is no option to use another program or location |
 
 ## 5. Scope
 
@@ -62,12 +62,12 @@ Three behaviours distinguish a desktop-friendly server manager from a service-st
 
 | # | Item |
 |---|---|
-| S1 | **INDI install package**: server, core and 3rd-party drivers, udev rules, firmware and installer/uninstaller, published per platform and per channel (Stable, Nightly); downloaded by the plugin, verified against a signed index, installed by the user with `sudo` (G2, G12). A node without Galileo can verify it the same way |
+| S1 | **INDI install package**: server, core and 3rd-party drivers, udev rules, firmware and installer/uninstaller, published per platform and per channel (Stable, Nightly); downloaded by the plugin, verified against a signed index, installed by the plugin in `~/.indiserver`, plus one `sudo` step for system parts (G2, G12). A node without Galileo can verify it the same way |
 | S2 | **Discovery** of an existing INDI install — on `PATH` and standard Linux locations, and Homebrew on macOS — and a version report; the Galileo package is used when none is found or the user chooses it (G10) |
 | S3 | **Detect/adopt/start**: probe the port on start-up, adopt a running server, otherwise spawn `indiserver` as a child process with a configured port, a FIFO control channel and captured output (G3–G5) |
 | S4 | **Driver management** from INDI's driver description XML, live add/remove, persisted selection (G4); on an adopted server, the control FIFO is located from the server process's own command line and used if the plugin may write to it (A6) |
 | S5 | **Supervision** with bounded restart and clean shutdown (G5, G7) |
-| S6 | **A panel on Equipment > Control Panel** (state, Start/Stop, driver list, log) and an **Options page** (port, auto-start, lifetime, binary source and location override) |
+| S6 | **A panel on Equipment > Control Panel** (state, Start/Stop, driver list, log) and an **Options page** (port, auto-start, lifetime, release channel and package web address) |
 | S7 | **First-run helpers**: simulator drivers, Linux group-membership check (G6) |
 | S8 | **Per-platform build scripts** (G11) in the Galileo repository's `scripts/` folder, run by hand. First: `scripts/build_indi_package.sh` for Debian 12 and 13 and Ubuntu 26.04, based on the [astro-soft-build](https://gitea.nouspiro.space/nou/astro-soft-build.git) scripts. It (a) resolves the stable release tag or nightly `master`; (b) builds libXISF, INDI, an FX3-capable `fxload`, the vendor SDK libraries and **every 3rd-party driver**; (c) records any component skipped (with reason) or failed, and refuses to package after a failure unless told to; (d) works out the runtime libraries; (e) smoke-tests the server with the simulators; (f) writes the package, its SHA-256, a build record and the website index entry. **Publishing** is a separate step the owner runs: upload to the website's Ubuntu server by rsync over SSH (or sftp), check the SHA-256 there, then update the index (C5) |
 
@@ -77,7 +77,7 @@ Three behaviours distinguish a desktop-friendly server manager from a service-st
 |---|---|
 | N1 | **Windows.** INDI is not buildable there (core SDD §2.3) and the plugin is for Linux and macOS. The plugin declares itself unsupported on Windows and does nothing |
 | N2 | **Compiling INDI on the user's machine.** The user installs a prebuilt package. The package's installer does use `apt-get` for the system libraries it needs; the plugin itself never runs a package manager |
-| N3 | **The plugin escalating privileges.** The plugin never runs `sudo`; it shows the command and the user runs it. The package's installer, run by the user, installs udev rules and firmware |
+| N3 | **The plugin escalating privileges.** The plugin never runs `sudo`; it shows the command and the user runs it. Only that step, run by the user, installs udev rules, firmware and runtime libraries |
 | N4 | **Managing a remote server.** A server on another host (StellarMate, Astroberry) is already reachable through the normal INDI pickers. Adopting a server (G3) covers a server on `localhost` only |
 | N5 | **Replacing KStars/Ekos as an INDI control surface**, or the Control Panel's property browser. This plugin adds a server-management panel beside it; driver *property* browsing stays where it is |
 | N6 | **Reconnecting devices after a server restart.** The plugin restarts the server and says so; the user reconnects their devices (accepted). Automatic reconnect would be a separate core item |
@@ -114,7 +114,7 @@ This plugin is expected to require **no new core requirement**.
 |---|---|---|---|
 | `ISRV-BIN` | Install package | Platform matrix, channels, package contents, installer and uninstaller, download and verification, version reporting, behaviour on an unsupported platform | MVP |
 | `ISRV-BLD` | Build and publication | The per-platform build scripts: prerequisites, sources, all drivers, staging, runtime dependencies, smoke test, build record, index entry, publish step | MVP |
-| `ISRV-DISC` | Discovery | Locating an existing `indiserver` and drivers (PATH, standard Linux locations, Homebrew on macOS); source precedence and override; clear "not found" state | MVP |
+| `ISRV-DISC` | Discovery | Locating the installed Galileo package's `indiserver` and drivers; clear "not installed" state | MVP |
 | `ISRV-PROC` | Process control | Detect-and-adopt on start-up, port conflict handling, FIFO channel, clean stop, lifetime option, orphan handling | MVP |
 | `ISRV-DRV` | Drivers | Driver catalogue from INDI's XML, live add/remove, persisted selection, simulators | MVP |
 | `ISRV-SUP` | Supervision | State machine, bounded restart with back-off, log capture, failure notices, events on the bus | MVP |
@@ -167,7 +167,7 @@ This plugin is expected to require **no new core requirement**.
 | # | Risk | Impact | Notes |
 |---|---|---|---|
 | R1 | `indiserver` option and FIFO behaviour, and driver XML layout, differ between INDI versions | Medium | The behaviour is read from source (A2) and smoke-tested at each build; an adopted or Homebrew server may differ — where the FIFO is unavailable, fall back to a fixed driver list and restart on change |
-| R2 | An existing install keeps its driver XML and executables in different places per packaging (distribution packages, source builds, Homebrew) | Medium | Discovery is a search list plus a user override (Options); a missing XML degrades to "type the driver name". The Galileo package's layout is fixed and known |
+| R2 | An existing install keeps its driver XML and executables in different places per packaging (distribution packages, source builds, Homebrew) | Medium | Only the Galileo package is used; a missing XML degrades to "type the driver name". The Galileo package's layout is fixed and known |
 | R3 | **No Linux or macOS machine in the development setup** (Galileo is developed on Windows) | High | Supervisor logic is tested against a fake `indiserver` process and the existing [`tests/indi_fake_server.py`](../../../tests/indi_fake_server.py); real-install checks are `hardware`/`integration`-marked and need a Linux and a Mac tester. **The build scripts cannot be run or verified here at all:** each is written and reviewed here and then proved by the owner on its own platform, so expect a fix-and-rerun cycle per platform |
 | R4 | Orphaned servers: Galileo killed while a child or detached `indiserver` is running leaves the port held | Medium | Detect-and-adopt on the next start-up (G3); an explicit "stop the server I started earlier" action; a recorded PID is verified against the running process before it is trusted |
 | R5 | A crash loop (bad driver, missing device) consumes CPU and floods the log | Low | Bounded restart count and back-off, then stop with a visible notice (G5); rate-limited log |
@@ -205,7 +205,7 @@ Terms not already defined in [Galileo core PSD's Glossary](../../PSD.md#15-gloss
 | Driver | An `indi_*` executable that `indiserver` runs to expose one or more devices |
 | Driver description XML | The files INDI installs describing each driver's label, group, executable and version, used here to build the driver list |
 | FIFO | A named pipe given to `indiserver` with `-f`; writing `start <driver>` or `stop <driver>` to it loads or unloads a driver at run time |
-| Galileo INDI package | The tarball (server, drivers, udev rules, firmware, installer) built for one platform and channel, installed under `/opt/galileo-indi` |
+| Galileo INDI package | The tarball (server, drivers, udev rules, firmware, installer) built for one platform and channel, installed in the user's `~/.indiserver` |
 | Channel | **Stable** (the latest INDI release tag) or **Nightly** (the current `master` of INDI and indi-3rdparty at build time) |
 | Adopt | Use a server that was already running when the plugin looked, without starting, stopping or reconfiguring the server itself. The plugin may add and remove drivers on it through its FIFO (N11) |
 | Managed server | A server the plugin itself started and therefore supervises |
