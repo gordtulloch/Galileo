@@ -461,6 +461,30 @@ success "Using $("$PYTHON_CMD" --version) ($PYTHON_CMD)"
 echo
 
 # ---------------------------------------------------------------------------
+# Build tools for dependencies with no prebuilt wheel
+# ---------------------------------------------------------------------------
+# On a Python newer than PyPI's wheels cover (e.g. Ubuntu 26.04's 3.14),
+# pip compiles packages such as `sep` from source, which needs the Python
+# headers (Python.h) of the chosen interpreter and a C compiler. Debian
+# splits the headers into python3.X-dev; Arch's python already has them.
+ensure_build_tools() {
+    local py_ver
+    py_ver="$("$PYTHON_CMD" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
+    info "Checking build tools for Python $py_ver..."
+    if [[ "$PKG_MGR" == "pacman" ]]; then
+        pacman_install base-devel
+    elif [[ "$PKG_MGR" == "apt" ]]; then
+        apt_install build-essential "python${py_ver}-dev"
+    fi
+    if ! "$PYTHON_CMD" -c 'import os, sysconfig, sys; sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_paths()["include"], "Python.h")) else 1)'; then
+        warn "Python.h for Python $py_ver was not found. Packages without a prebuilt"
+        warn "wheel for this Python (such as sep) will fail to build."
+    fi
+}
+ensure_build_tools
+echo
+
+# ---------------------------------------------------------------------------
 # Virtual environment
 # ---------------------------------------------------------------------------
 VENV_DIR="$REPO_ROOT/.venv"
@@ -486,9 +510,9 @@ VENV_PYTHON="$VENV_DIR/bin/python"
 info "Upgrading pip..."
 "$VENV_PYTHON" -m pip install --upgrade pip
 
-info "Installing dependencies from requirements.txt (allow a few minutes for scientific packages)..."
-"$VENV_PYTHON" -m pip install -r "$REPO_ROOT/requirements.txt"
-success "Dependencies installed."
+info "Installing Galileo and dependencies from pyproject.toml (allow a few minutes for scientific packages)..."
+"$VENV_PYTHON" -m pip install --editable "$REPO_ROOT"
+success "Galileo and dependencies installed."
 echo
 
 # ---------------------------------------------------------------------------

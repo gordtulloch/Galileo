@@ -57,12 +57,26 @@ if [[ ! -x "$VENV_PYTHON" ]]; then
     exit 1
 fi
 
+# Packages with no prebuilt wheel for this Python (e.g. `sep` on 3.14) are
+# compiled from source and need the interpreter's headers and a C compiler.
+PY_VER="$("$VENV_PYTHON" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
+BUILD_HINT="sudo apt-get install build-essential python${PY_VER}-dev   (Arch: sudo pacman -S base-devel)"
+if ! "$VENV_PYTHON" -c 'import os, sysconfig, sys; sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_paths()["include"], "Python.h")) else 1)' \
+    || ! command -v cc >/dev/null 2>&1; then
+    warn "The Python $PY_VER headers or a C compiler are missing. Dependencies without a"
+    warn "prebuilt wheel for this Python will fail to build. Install them with:"
+    warn "  $BUILD_HINT"
+    echo
+fi
+
 info "Upgrading pip..."
 "$VENV_PYTHON" -m pip install --upgrade pip
 
-info "Refreshing dependencies from requirements.txt..."
-if ! "$VENV_PYTHON" -m pip install -r "$REPO_ROOT/requirements.txt"; then
-    error "Dependency installation failed. See the output above for details."
+info "Refreshing Galileo and dependencies from pyproject.toml..."
+if ! "$VENV_PYTHON" -m pip install --editable "$REPO_ROOT"; then
+    error "Galileo or dependency installation failed. See the output above for details."
+    error "If it reports 'Python.h: No such file or directory', run:"
+    error "  $BUILD_HINT"
     exit 1
 fi
 

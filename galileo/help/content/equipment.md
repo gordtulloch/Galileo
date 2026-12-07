@@ -8,4 +8,6 @@ Equipment is where you tell Galileo what hardware you have: one page for each ki
 3. Pick the device in **Device** and press **Connect**.
 4. Press **Save** so Galileo remembers it for this Pier.
 
+You only need to type a server once per session: the Driver, Server and Port you enter on one page are filled in on every other page that has no saved device, so with all your devices on one INDI or Alpaca server you just press **Scan** on each page. A page with a saved device keeps its own settings, and you can change any filled-in value; nothing is stored until you press **Save**.
+
 After that, the **Connect** button in the top bar connects every saved device at once, and "Connect on startup" does so when Galileo starts.

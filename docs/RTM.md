@@ -144,6 +144,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PROF-110` | MVP | SDD 4.4 `galileo.equipment.profiles` | Test | `TC-PROF-110` |
 | `PROF-120` | MVP | SDD 4.4 `galileo.equipment.profiles`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-PROF-120` |
 | `PROF-130` | MVP | SDD 4.4 `galileo.equipment.profiles`; SDD 4.32 `replication.LoopbackGuard` | Test | `TC-PROF-130` |
+| `PROF-140` | P2 | SDD 4.4 `galileo.equipment.profiles`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-PROF-140` |
 
 ### `OBS` — Multi-Mount Observatory Management (exceeds EKOS, Section 6.6)
 

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from galileo.ui.qt_helpers import take_widget
 
-from ._common import _DEFAULT_PORTS, QWidget, _when_visible, guard_loopback_edit
+from ._common import _DEFAULT_PORTS, QWidget, _when_visible, guard_loopback_edit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
 from galileo.device_ops import NOT_CONNECTED, UNSUPPORTED, disconnect_all, scan_devices
 from galileo.imaging_switches import can_show, set_shown, shown_ids
@@ -97,6 +97,7 @@ class AppWindowSwitchPageMixin:
         port_spin.setValue(_DEFAULT_PORTS["Alpaca"])
         driver_combo.currentTextChanged.connect(
             lambda name: port_spin.setValue(_DEFAULT_PORTS.get(name, _DEFAULT_PORTS["Alpaca"])))
+        share_session_connection(self, driver_combo, server_edit, port_spin)
         table.setCellWidget(0, 2, port_spin)
         scan_btn = QPushButton("Scan")
         scan_btn.setObjectName("AccentButton")
@@ -609,9 +610,7 @@ class AppWindowSwitchPageMixin:
                         device_combo.addItem(cfg.device_name)
                         device_combo.setCurrentText(cfg.device_name)
                 else:
-                    driver_combo.setCurrentIndex(0)
-                    server_edit.clear()
-                    port_spin.setValue(_DEFAULT_PORTS.get(driver_combo.currentText(), _DEFAULT_PORTS["Alpaca"]))
+                    apply_session_connection(self, driver_combo, server_edit, port_spin)
             finally:
                 for w in widgets:
                     w.blockSignals(False)

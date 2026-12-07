@@ -2010,7 +2010,7 @@ async def test_tc_eqp_cam_050_engine_connect_cools_and_survives_a_refusal(tmp_pa
 @pytest.mark.requirement("TC-EQP-CAM-050")
 @pytest.mark.priority("P2")
 def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
-    """EQP-CAM-050: the Camera page's toggle is saved, and connecting ticks the Imaging page's Cooler on box."""
+    """EQP-CAM-050: the Camera page's checkbox is saved, and connecting ticks the Imaging page's Cooler on box."""
     from unittest.mock import AsyncMock, MagicMock
     from PySide6.QtWidgets import QCheckBox, QPushButton
     from galileo.observatory import get_device_config, save_device_config
@@ -2018,8 +2018,8 @@ def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
     save_device_config(pier, "camera", driver="Alpaca", server="", port=1)
 
     page = window._build_camera_page()
-    toggle = next(b for b in page.findChildren(QPushButton) if b.text() == "Cool on connect")
-    assert toggle.isCheckable() and not toggle.isChecked()
+    toggle = next(b for b in page.findChildren(QCheckBox) if b.text() == "Cool on connect")
+    assert not toggle.isChecked()
     toggle.setChecked(True)
     next(b for b in page.findChildren(QPushButton) if b.text() == "Save").click()
     assert get_device_config(pier, "camera").cool_on_connect

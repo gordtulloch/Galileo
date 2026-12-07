@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
-from ._common import _CATEGORY_ENUM, _DEFAULT_PORTS, QWidget, guard_loopback_edit
+from ._common import _CATEGORY_ENUM, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +98,7 @@ class AppWindowDeviceConfigMixin:
             port_spin.setValue(_DEFAULT_PORTS.get(driver_name, _DEFAULT_PORTS["Alpaca"]))
 
         driver_combo.currentTextChanged.connect(_apply_default_port)
+        share_session_connection(self, driver_combo, server_edit, port_spin)
         table.setCellWidget(0, 2, port_spin)
 
         refresh_btn = QPushButton("Connect")
@@ -270,9 +271,7 @@ class AppWindowDeviceConfigMixin:
                     item.setData(Qt.ItemDataRole.UserRole, True)
                     results.addItem(item)
             else:
-                driver_combo.setCurrentIndex(0)
-                server_edit.clear()
-                port_spin.setValue(_DEFAULT_PORTS.get(driver_combo.currentText(), _DEFAULT_PORTS["Alpaca"]))
+                apply_session_connection(self, driver_combo, server_edit, port_spin)
                 state["selected_device"] = None
         finally:
             driver_combo.blockSignals(False)

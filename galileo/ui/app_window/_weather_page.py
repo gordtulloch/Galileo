@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import logging
 import time
 
-from ._common import _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit
+from ._common import _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 from galileo.device_ops import disconnect_all, scan_devices
 from galileo.weather_ops import banner_text, format_value, read_device, run_blocking, violations
 
@@ -137,6 +137,7 @@ class AppWindowWeatherPageMixin:
             port_spin.setValue(_DEFAULT_PORTS.get(driver_name, _DEFAULT_PORTS["Alpaca"]))
 
         driver_combo.currentTextChanged.connect(_apply_default_port)
+        share_session_connection(self, driver_combo, server_edit, port_spin)
         table.setCellWidget(0, 2, port_spin)
 
         poll_spin = QSpinBox()
@@ -455,9 +456,7 @@ class AppWindowWeatherPageMixin:
                         device_combo.addItem(cfg.device_name)
                         device_combo.setCurrentText(cfg.device_name)
                 else:
-                    driver_combo.setCurrentIndex(0)
-                    server_edit.clear()
-                    port_spin.setValue(_DEFAULT_PORTS.get(driver_combo.currentText(), _DEFAULT_PORTS["Alpaca"]))
+                    apply_session_connection(self, driver_combo, server_edit, port_spin)
             finally:
                 driver_combo.blockSignals(False)
                 server_edit.blockSignals(False)

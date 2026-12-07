@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 import logging
 
-from ._common import _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit
+from ._common import _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 from galileo.device_ops import NOT_CONNECTED
 from galileo.ui.help import KEY_PROPERTY
 from galileo.simple_device_ops import AuxServerOps, aux_needs_rebuild
@@ -121,6 +121,7 @@ class AppWindowAuxPageMixin:
         port_spin.setValue(_DEFAULT_PORTS["INDI"])
         port_spin.setToolTip("The INDI server's port - 7624 unless you started it on another one.")
         _captioned("Port", port_spin)
+        share_session_connection(self, None, server_edit, port_spin)
 
         connect_btn = QPushButton("Connect")
         connect_btn.setObjectName("AccentButton")
@@ -585,8 +586,7 @@ class AppWindowAuxPageMixin:
                     server_edit.setText(cfg.server)
                     port_spin.setValue(cfg.port)
                 else:
-                    server_edit.clear()
-                    port_spin.setValue(_DEFAULT_PORTS["INDI"])
+                    apply_session_connection(self, None, server_edit, port_spin)
             finally:
                 server_edit.blockSignals(False)
                 port_spin.blockSignals(False)

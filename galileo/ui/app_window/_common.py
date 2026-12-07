@@ -259,6 +259,80 @@ def guard_loopback_edit(edit) -> None:
     edit.editingFinished.connect(check)
 
 
+def _session_connection_fields(window) -> list:
+    fields = getattr(window, "_session_connection_fields", None)
+    if fields is None:
+        fields = []
+        window._session_connection_fields = fields
+    return fields
+
+
+def apply_session_connection(window, driver_combo, server_edit, port_spin) -> None:
+    """Fill an equipment page's connection fields for a device with nothing saved (PROF-140): the Driver,
+    Server and Port last entered on any equipment page this session, or the page's defaults if none has been.
+    *driver_combo* is ``None`` on a page that has no Driver choice (the INDI-only Aux page), which takes the
+    shared server only when it is an INDI one. Leaves the signals as the caller set them."""
+    remembered = getattr(window, "_session_connection", None)
+    drivers = ([driver_combo.itemText(i) for i in range(driver_combo.count())] if driver_combo is not None
+               else ["INDI"])
+    if remembered is not None and remembered[0] in drivers:
+        driver, server, port = remembered
+        if driver_combo is not None:
+            driver_combo.setCurrentIndex(drivers.index(driver))
+        server_edit.setText(server)
+        port_spin.setValue(port)
+        return
+    if driver_combo is not None:
+        driver_combo.setCurrentIndex(0)
+    server_edit.clear()
+    port_spin.setValue(_DEFAULT_PORTS.get(drivers[0], _DEFAULT_PORTS["Alpaca"]))
+
+
+def share_session_connection(window, driver_combo, server_edit, port_spin) -> None:
+    """Make an equipment page's Driver/Server/Port the session's shared connection (PROF-140). When the user
+    enters a server (or changes the Driver or Port next to one), that connection is remembered for the rest of
+    the session and copied straight into every other equipment page whose Server is still empty; pages
+    loaded later get it through :func:`apply_session_connection`. Pages with a saved device are not touched.
+    Nothing is written to the database: it lasts until Galileo closes."""
+    from galileo.net import loopback_message
+
+    fields = _session_connection_fields(window)
+    entry = (driver_combo, server_edit, port_spin)
+    fields.append(entry)
+
+    def record(*_args) -> None:
+        if getattr(window, "_applying_session_connection", False):
+            return
+        server = server_edit.text().strip()
+        if not server or loopback_message(server):
+            return
+        driver = driver_combo.currentText() if driver_combo is not None else "INDI"
+        window._session_connection = (driver, server, port_spin.value())
+        _fill_empty_pages(window, entry)
+
+    server_edit.editingFinished.connect(record)
+    port_spin.valueChanged.connect(record)
+    if driver_combo is not None:
+        driver_combo.currentTextChanged.connect(record)
+
+
+def _fill_empty_pages(window, source) -> None:
+    from shiboken6 import isValid   # ships with PySide6; drops the fields of pages that have been deleted
+
+    fields = _session_connection_fields(window)
+    fields[:] = [f for f in fields if all(w is None or isValid(w) for w in f)]
+    window._applying_session_connection = True
+    try:
+        driver = window._session_connection[0]
+        for entry in fields:
+            combo = entry[0]
+            compatible = combo.findText(driver) >= 0 if combo is not None else driver == "INDI"
+            if entry is not source and compatible and not entry[1].text().strip():
+                apply_session_connection(window, *entry)
+    finally:
+        window._applying_session_connection = False
+
+
 def _new_form_layout(parent: QWidget | None = None) -> QFormLayout:
     """QFormLayout with its field growth policy pinned to
     ``AllNonFixedFieldsGrow``. Qt's own default for this policy is
