@@ -302,20 +302,7 @@ class SolveBuildMixin(_MixinBase):
         self.astap_radio.setChecked(True)
         self.astap_radio.setToolTip("The local ASTAP solver; works with no internet connection.")
         mode_row.addWidget(self.astap_radio)
-        self.astrometry_radio = QRadioButton("Astrometry.net")
-        self.astrometry_radio.setToolTip("A local astrometry.net installation (solve-field) with its index files; "
-                                         "works with no internet connection.")
-        mode_row.addWidget(self.astrometry_radio)
-        self.nova_radio = QRadioButton("Nova (web)")
-        self.nova_radio.setToolTip("The nova.astrometry.net web service. Needs an internet connection and an API key "
-                                   "(Options > Solve); the frame is uploaded to the service.")
-        mode_row.addWidget(self.nova_radio)
-        self.tetra3_radio = QRadioButton("Tetra3")
-        self.tetra3_radio.setToolTip("ESA's tetra3 solver, run inside Galileo; works with no internet connection. "
-                                     "Needs the tetra3 package (Options > Solve).")
-        mode_row.addWidget(self.tetra3_radio)
-        self._mode_backends = {self.astap_radio: "astap", self.astrometry_radio: "astrometry_local",
-                               self.nova_radio: "astrometry_web", self.tetra3_radio: "tetra3"}
+        self._mode_backends = {self.astap_radio: "astap"}
         self._mode_row = mode_row
         self._plugin_radios: dict[str, QRadioButton] = {}
         self._add_plugin_modes()

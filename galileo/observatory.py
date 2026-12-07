@@ -834,58 +834,30 @@ def save_solver_settings(pier: PierRecord, executable: str, params: SolverParams
 
 def make_pier_solver(pier: PierRecord | None, pier_key=None, backend: str | None = None):
     """A ``PlateSolver`` built from *pier*'s saved Options > Solve settings (PLT-060): the chosen
-    backend (or *backend* to override it for one run), its executable or API key, and the search
-    parameters."""
+    backend (or *backend* to override it for one run), ASTAP's executable, and the search
+    parameters. Solvers added by plugins keep their own settings."""
     from galileo.platesolve import PlateSolver
     executable, params = get_solver_settings(pier)
-    saved_backend, astrometry_executable, api_key = get_solver_backend(pier)
-    backend = backend or saved_backend
-    executables = {"astrometry_local": astrometry_executable, "tetra3": get_tetra3_database(pier)}
-    return PlateSolver(
-        backend=backend, executable=executables.get(backend, executable),
-        params=params, pier_key=pier_key, api_key=api_key)
+    return PlateSolver(backend=backend or get_solver_backend(pier), executable=executable,
+                       params=params, pier_key=pier_key)
 
 
-def get_tetra3_database(pier: PierRecord | None) -> str:
-    """*pier*'s saved tetra3 database path (Options > Solve); ``""`` for tetra3's own database."""
+def get_solver_backend(pier: PierRecord | None) -> str:
+    """*pier*'s saved solver backend key (Options > Solve, PLT-060); ``"astap"`` when nothing is saved."""
     if pier is None:
-        return ""
+        return "astap"
     from galileo.library.models.solver_settings import SolverSettingsRecord
     record = SolverSettingsRecord.get_or_none(SolverSettingsRecord.pier == pier)
-    return (record.tetra3_database or "") if record is not None else ""
+    return (record.backend if record is not None else None) or "astap"
 
 
-def save_tetra3_database(pier: PierRecord, database: str) -> None:
-    """Save *pier*'s tetra3 database path, creating its solver settings row if need be."""
-    from galileo.library.models.solver_settings import SolverSettingsRecord
-    record = SolverSettingsRecord.get_or_none(SolverSettingsRecord.pier == pier)
-    if record is None:
-        record = SolverSettingsRecord(pier=pier)
-    record.tetra3_database = database or None
-    record.save()
-
-
-def get_solver_backend(pier: PierRecord | None) -> tuple[str, str, str]:
-    """Return *pier*'s saved ``(backend, astrometry_executable, nova_api_key)`` (Options > Solve,
-    PLT-060); ``("astap", "", "")`` when nothing is saved."""
-    if pier is None:
-        return "astap", "", ""
-    from galileo.library.models.solver_settings import SolverSettingsRecord
-    record = SolverSettingsRecord.get_or_none(SolverSettingsRecord.pier == pier)
-    if record is None:
-        return "astap", "", ""
-    return record.backend or "astap", record.astrometry_executable or "", record.nova_api_key or ""
-
-
-def save_solver_backend(pier: PierRecord, backend: str, astrometry_executable: str = "", api_key: str = "") -> None:
+def save_solver_backend(pier: PierRecord, backend: str) -> None:
     """Save *pier*'s solver backend choice, creating its solver settings row if need be."""
     from galileo.library.models.solver_settings import SolverSettingsRecord
     record = SolverSettingsRecord.get_or_none(SolverSettingsRecord.pier == pier)
     if record is None:
         record = SolverSettingsRecord(pier=pier)
     record.backend = backend
-    record.astrometry_executable = astrometry_executable or None
-    record.nova_api_key = api_key or None
     record.save()
 
 

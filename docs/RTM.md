@@ -366,7 +366,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PLT-060` | P2 | SDD 4.12 `galileo.platesolve` | Test | `TC-PLT-060` |
 | `PLT-070` | MVP | SDD 4.12 `galileo.platesolve`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-PLT-070` |
 | `PLT-100` | P2 | SDD 4.12 `galileo.platesolve`; `galileo.ui.solve` | Test | `TC-PLT-100` |
-| `PLT-090` | P2 | SDD 4.12 `galileo.tetra3_db`; `galileo.ui.app_window` | Test | `TC-PLT-090` |
+| `PLT-090` | — | Retired; moved to the `tetra3_solver` plugin as `T3S-050` | — | — |
 | `PLT-080` | P2 | SDD 4.12 `galileo.polaralign`; `galileo.ui.solve` | Test | `TC-PLT-080` |
 
 ### `MFLIP` — Meridian Flip

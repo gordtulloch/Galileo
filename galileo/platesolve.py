@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""Plate-solving service — ASTAP, astrometry.net and tetra3 integration (PLT-010 … PLT-060)
+"""Plate-solving service — ASTAP integration and the solver-plugin interface (PLT-010 … PLT-060)
 and the capture-solve-correct workflow behind the Solve screen (PLT-070)."""
 
 from __future__ import annotations
@@ -26,17 +26,12 @@ from galileo.platesolve_solvers import (  # noqa: F401  (re-exported: these used
     _ASTAP_EXIT_REASONS,
     _ASTAP_UNREADABLE,
     _KNOWN_LOCATIONS,
-    _NOVA_POLL_S,
-    _NOVA_TIMEOUT_S,
-    _NOVA_URL,
     _OFFLINE_BACKENDS,
     _describe_fits,
     _image_hdu,
     _read_astap_ini,
     _result_from_astap_ini,
-    _result_from_wcs,
     _write_temp_fits,
-    tetra3_installed,
     angular_offset_arcsec,
 )
 
@@ -45,14 +40,11 @@ logger = logging.getLogger(__name__)
 
 BACKENDS = {
     "astap": "ASTAP",
-    "astrometry_local": "astrometry.net (local solve-field)",
-    "astrometry_web": "nova.astrometry.net (web)",
-    "tetra3": "tetra3 (ESA, local)",
 }
 
 
 def all_backends() -> dict[str, str]:
-    """``{key: label}`` of the built-in solvers plus those enabled plugins have added (PLUG-220)."""
+    """``{key: label}`` of the built-in solver (ASTAP) plus those enabled plugins have added (PLUG-220)."""
     return {**BACKENDS, **SolverBackendRegistry.offered()}
 
 

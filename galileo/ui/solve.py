@@ -313,7 +313,7 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         """Preselect the Solver Mode saved for the current Pier in Options > Solve."""
         from galileo.observatory import get_solver_backend
         try:
-            backend = get_solver_backend(self._window._current_pier)[0]
+            backend = get_solver_backend(self._window._current_pier)
         except Exception:
             logger.exception("Could not read the saved solver backend")
             return
@@ -331,11 +331,10 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         pier = self._window._current_pier
         if not checked or pier is None or getattr(self, "_restoring_backend", False):
             return
-        from galileo.observatory import get_solver_backend, save_solver_backend
+        from galileo.observatory import save_solver_backend
         try:
             backend = self._selected_backend()
-            _, astrometry_exe, api_key = get_solver_backend(pier)
-            save_solver_backend(pier, backend, astrometry_exe, api_key)
+            save_solver_backend(pier, backend)
         except Exception:
             logger.exception("Could not save the chosen solver backend")
 
@@ -636,9 +635,7 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         backend = self._selected_backend()
         solver = make_pier_solver(self._window._current_pier, pier_key=self._pier_key(), backend=backend)
         if not solver.is_available():
-            title = {"astap": "ASTAP not found", "astrometry_local": "solve-field not found",
-                     "tetra3": "tetra3 not installed"}.get(
-                backend, "nova.astrometry.net API key needed")
+            title = "ASTAP not found" if backend == "astap" else "Solver not ready"
             QMessageBox.information(self._window._window, title, solver.missing_message())
             return None
         return solver

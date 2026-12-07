@@ -1,15 +1,16 @@
 # Third-party notices
 
-Galileo is licensed GPL-3.0-or-later (see [`LICENSE`](LICENSE)). The prebuilt installers also contain the
-following components under their own licences.
+Galileo is licensed GPL-3.0-or-later (see [`LICENSE`](LICENSE)). The prebuilt installers contain, and optional
+plugins install, the following components under their own licences.
 
-## tetra3
+## tetra3 (optional plugin; not bundled)
 
 - Source: <https://github.com/esa/tetra3>
 - Copyright the European Space Agency; licensed under the Apache License 2.0
   ([`licenses/tetra3-LICENSE.txt`](licenses/tetra3-LICENSE.txt)).
-- Used unmodified, as an optional plate-solving backend (Options > Solve). The installers include its default
-  star-pattern database, which is built from the Hipparcos and Tycho catalogues.
+- Used unmodified by the optional **tetra3_solver** plugin, which installs it into its own folder when the plugin
+  is installed; Galileo's installers no longer include it. Its default star-pattern database is built from the
+  Hipparcos and Tycho catalogues.
 
 ## Skyshot Solver (optional plugin; not bundled)
 

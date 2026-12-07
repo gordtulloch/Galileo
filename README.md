@@ -46,7 +46,7 @@ Two things motivate this project:
 | **Imaging** | Live preview with histogram and statistics, single and multi-frame capture, live stacking, mosaics, and Flats and Darks assistants. Frames are saved as FITS and filed into the Library. |
 | **Guiding** | Control and monitor PHD2. |
 | **Focus** | Autofocus with a live V-curve, and manual focus. |
-| **Solve** | Plate solving (ASTAP, astrometry.net, tetra3), slew-and-centre, and polar alignment. |
+| **Solve** | Plate solving (ASTAP built in; tetra3, astrometry.net and Skyshot as plugins), slew-and-centre, and polar alignment. |
 | **Star Atlas** | Planetarium with deep-sky catalogs, planets, comets, asteroids, satellites, constellations, horizon obstructions and live telescope position. |
 | **Planning** | What's Up Tonight recommendations, target search, block-based Sessions, and a multi-night Schedule with Autoschedule and weather-gated execution. |
 | **Framing Assistant** | Field-of-view, rotation and mosaic planning on a survey image. |

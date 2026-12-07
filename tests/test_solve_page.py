@@ -233,7 +233,7 @@ def test_tc_plt_070_screen_has_the_reference_elements(page):
         assert label in buttons
     assert "Manual" not in buttons and "Mount Model" not in buttons        # not offered
     assert buttons.count("Clear") == 1                                     # the results' Clear only; the log has none
-    assert _texts(page, QW.QRadioButton) == ["Sync", "Slew to Target", "Nothing", "ASTAP", "Astrometry.net", "Nova (web)", "Tetra3"]
+    assert _texts(page, QW.QRadioButton) == ["Sync", "Slew to Target", "Nothing", "ASTAP"]
     tabs = page.findChild(QW.QTabWidget)
     assert [tabs.tabText(i) for i in range(tabs.count())] == ["Solution Results", "Polar Alignment"]
     assert [page.table.horizontalHeaderItem(i).text() for i in range(page.table.columnCount())] == \
@@ -855,33 +855,36 @@ def test_tc_plt_080_polar_alignment_run_shows_the_error_and_advice(window, page,
 
 @pytest.mark.requirement("TC-PLT-060")
 @pytest.mark.priority("P2")
-def test_tc_plt_060_backend_choice_is_saved_per_pier_and_preselects_solver_mode(window, page, monkeypatch):
-    """PLT-060: Options > Solve saves the solver backend, solve-field path and nova API key per Pier;
-    the Solve screen's Solver Mode starts on the saved backend and the solver is built from it."""
-    from PySide6.QtWidgets import QComboBox, QLineEdit, QPushButton
+def test_tc_plt_060_backend_choice_is_saved_per_pier_and_preselects_solver_mode(window, page):
+    """PLT-060: Options > Solve saves the solver backend per Pier (here a plugin's, since only ASTAP is
+    built in); the Solve screen's Solver Mode starts on it and the solver is built from it."""
+    from PySide6.QtWidgets import QComboBox, QPushButton
 
     from galileo.observatory import get_solver_backend
+    from galileo.platesolve import SolverBackend, SolverBackendRegistry
 
-    window._on_pier_changed()
-    options = window._options_page
-    backend_combo = next(w for w in options.findChildren(QComboBox) if w.toolTip().startswith("Which solver"))
-    page_w = backend_combo.parentWidget()
-    path_edit = next(w for w in page_w.findChildren(QLineEdit) if w.toolTip().startswith("Path to astrometry.net"))
-    key_edit = next(w for w in page_w.findChildren(QLineEdit) if w.toolTip().startswith("Your nova"))
-    save_btn = next(b for b in page_w.findChildren(QPushButton) if b.text() == "Save")
-    backend_combo.setCurrentIndex(backend_combo.findData("astrometry_web"))
-    path_edit.setText("/usr/bin/solve-field")
-    key_edit.setText("SECRET")
-    save_btn.click()
-    assert get_solver_backend(window.pier) == ("astrometry_web", "/usr/bin/solve-field", "SECRET")
-    assert page.nova_radio.isChecked()
-    solver = page._default_solver()
-    assert solver.backend == "astrometry_web" and solver.api_key == "SECRET"
+    class _Fake(SolverBackend):
+        key, label = "fake_solver", "Fake solver"
 
-    page.astrometry_radio.setChecked(True)             # a one-off override on the Solve screen
-    monkeypatch.setattr(PlateSolver, "_find_executable", staticmethod(lambda backend: ""))
-    solver = page._default_solver()
-    assert solver.backend == "astrometry_local" and solver.executable == "/usr/bin/solve-field"
+        async def solve(self, fits_path, hint, params):
+            raise NotImplementedError
+
+    SolverBackendRegistry.register(_Fake(), owner="test")
+    try:
+        window._on_pier_changed()
+        window._solve_choices_refresh()
+        options = window._options_page
+        backend_combo = next(w for w in options.findChildren(QComboBox) if w.toolTip().startswith("Which solver"))
+        save_btn = next(b for b in backend_combo.parentWidget().findChildren(QPushButton) if b.text() == "Save")
+        backend_combo.setCurrentIndex(backend_combo.findData("fake_solver"))
+        save_btn.click()
+        assert get_solver_backend(window.pier) == "fake_solver"
+        page._add_plugin_modes()
+        page._select_saved_backend()
+        assert page._selected_backend() == "fake_solver"
+        assert page._default_solver().backend == "fake_solver"
+    finally:
+        SolverBackendRegistry.unregister_owner("test")
 
 
 @pytest.mark.requirement("TC-PLT-070")
