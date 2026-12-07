@@ -113,19 +113,43 @@ def _cache_path():
     return get_cache_dir() / _CATALOG_FILENAME
 
 
+# VizieR servers in the order tried: CDS (Strasbourg) first, then its mirrors. CDS has been seen answering
+# every query with a "Page unavailable" 404 for hours while the Harvard mirror worked, and without a
+# fallback the Star Atlas then had no constellation boundaries (or names) until CDS came back.
+_VIZIER_SERVERS = ("vizier.cds.unistra.fr", "vizier.cfa.harvard.edu", "vizier.iucaa.in")
+_VIZIER_TIMEOUT_S = 30
+
+
+def _vizier_catalog(catalog: str, columns: list[str]):
+    """Fetch every row of a VizieR *catalog*, trying each server in :data:`_VIZIER_SERVERS` until one answers
+    with data. Returns the first table, or ``None`` if none does (each failure is logged)."""
+    from astroquery.vizier import Vizier
+
+    for server in _VIZIER_SERVERS:
+        try:
+            result = Vizier(columns=columns, row_limit=-1, vizier_server=server,
+                            timeout=_VIZIER_TIMEOUT_S).get_catalogs(catalog)
+        except Exception as exc:
+            logger.info("VizieR server %s could not supply %s: %s", server, catalog, exc)
+            continue
+        if result:
+            return result[0]
+        logger.info("VizieR server %s returned nothing for %s", server, catalog)
+    return None
+
+
 def _fetch_bsc() -> StarCatalog | None:
     """Fetch the Yale Bright Star Catalogue (V/50) from VizieR."""
     try:
         import astropy.units as u
         from astropy.coordinates import SkyCoord
-        from astroquery.vizier import Vizier
 
-        result = Vizier(columns=["HR", "Name", "RAJ2000", "DEJ2000", "Vmag"], row_limit=-1).get_catalogs("V/50/catalog")
-        if not result:
+        table = _vizier_catalog("V/50/catalog", ["HR", "Name", "RAJ2000", "DEJ2000", "Vmag"])
+        if table is None:
             return None
         rows = [
             (str(r["RAJ2000"]).strip(), str(r["DEJ2000"]).strip(), float(r["Vmag"]), str(r["Name"]).strip())
-            for r in result[0]
+            for r in table
             if str(r["RAJ2000"]).strip() and str(r["DEJ2000"]).strip()
             and str(r["RAJ2000"]) != "--" and not np.ma.is_masked(r["Vmag"])
         ]
@@ -300,11 +324,9 @@ def _boundary_cache_path():
 def _fetch_boundaries() -> dict[str, list] | None:
     """Fetch the Delporte constellation-boundary vertices (VizieR VI/49, B1875)."""
     try:
-        from astroquery.vizier import Vizier
-        result = Vizier(columns=["RAB1875", "DEB1875", "cst"], row_limit=-1).get_catalogs("VI/49/bound_18")
-        if not result:
+        t = _vizier_catalog("VI/49/bound_18", ["RAB1875", "DEB1875", "cst"])
+        if t is None:
             return None
-        t = result[0]
         return {"cst": [str(c).strip() for c in t["cst"]],
                 "ra": [float(v) for v in t["RAB1875"]], "dec": [float(v) for v in t["DEB1875"]]}
     except Exception:

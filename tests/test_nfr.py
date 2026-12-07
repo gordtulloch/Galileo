@@ -236,6 +236,51 @@ async def test_tc_nfr_perf_020_pool_can_be_turned_off(monkeypatch):
     assert compute.worker_count() >= 1, "a bad setting falls back to the default"
 
 
+@pytest.mark.requirement("TC-NFR-PERF-020")
+@pytest.mark.priority("MVP")
+def test_tc_nfr_perf_020_library_queries_run_off_the_ui_thread_and_report_on_it():
+    """NFR-PERF-020: a Library catalog query runs on a worker thread and its result or error is delivered
+    on the UI thread; the result for a destroyed widget is dropped. The worker holds no Qt object, so many
+    queries finishing at once cannot tear down a PySide wrapper on two threads (the cause of an abort)."""
+    import os
+    import threading
+    import time
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    import shiboken6
+    from PySide6.QtCore import QObject
+    from galileo.ui.library._worker import run_in_worker
+
+    owner = QObject()
+    gone = QObject()
+    results, errors, dropped, ran_on = [], [], [], []
+
+    def query(n):
+        ran_on.append(threading.current_thread() is threading.main_thread())
+        if n == 13:
+            raise ValueError("bad row")
+        return n
+
+    def on_done(value):
+        assert threading.current_thread() is threading.main_thread()
+        results.append(value)
+
+    for n in range(200):
+        run_in_worker(owner, lambda n=n: query(n), on_done, errors.append)
+    run_in_worker(gone, lambda: query(0), dropped.append)
+    shiboken6.delete(gone)                                  # the widget is destroyed before its result arrives
+
+    deadline = time.monotonic() + 10
+    while len(results) + len(errors) < 200 and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.005)
+    app.processEvents()
+    assert sorted(results) == [n for n in range(200) if n != 13]
+    assert [str(e) for e in errors] == ["bad row"]
+    assert not dropped and not any(ran_on)
+
+
 @pytest.mark.requirement("TC-NFR-PERF-030")
 @pytest.mark.priority("MVP")
 @pytest.mark.soak
