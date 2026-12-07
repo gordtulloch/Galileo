@@ -786,6 +786,78 @@ def test_right_click_opens_parameter_dialog_directly_with_no_menu(qapp, monkeypa
     assert block_list.item(1).text() == region.blocks[1].display_text
 
 
+def test_right_click_opens_dialog_only_after_the_button_is_released(qapp, monkeypatch):
+    """The parameter dialog must not open while the right button is still down. Opening it on the press
+    (as customContextMenuRequested does on macOS) let the modal dialog swallow the release, leaving Qt
+    convinced the right button was held, so every later click in the main window was ignored."""
+    ui_mod = pytest.importorskip("galileo.ui.sessions")
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QDialog
+
+    region = ui_mod.SessionRegion(name="Test")
+    region.insert_block(ui_mod.ImageBlock())
+    palette = ui_mod._build_palette()
+    block_list = ui_mod.BlockListWidget(region, palette, on_changed=lambda err: None)
+    block_list.show()
+    qapp.processEvents()
+
+    opened = {"count": 0}
+
+    def count_exec(self):
+        opened["count"] += 1
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(QDialog, "exec", count_exec)
+    pos = block_list.visualItemRect(block_list.item(0)).center()
+    viewport = block_list.viewport()
+
+    QTest.mousePress(viewport, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, pos)
+    qapp.processEvents()
+    assert opened["count"] == 0          # still held: nothing opens yet
+
+    QTest.mouseRelease(viewport, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, pos)
+    qapp.processEvents()
+    assert opened["count"] == 1          # opens once the click is complete
+    block_list.close()
+
+
+def test_right_button_drag_does_not_start_a_block_drag(qapp, monkeypatch):
+    """Only a left-button drag moves a block: a right-button drag on macOS loses its release inside the
+    native drag session and leaves the window ignoring clicks."""
+    ui_mod = pytest.importorskip("galileo.ui.sessions")
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    region = ui_mod.SessionRegion(name="Test")
+    region.insert_block(ui_mod.DitherBlock())
+    region.insert_block(ui_mod.DitherBlock())
+    palette = ui_mod._build_palette()
+    block_list = ui_mod.BlockListWidget(region, palette, on_changed=lambda err: None)
+    block_list.show()
+    qapp.processEvents()
+
+    started = {"count": 0}
+    monkeypatch.setattr(ui_mod.BlockListWidget, "startDrag",
+                        lambda self, actions: started.__setitem__("count", started["count"] + 1))
+    viewport = block_list.viewport()
+    start = block_list.visualItemRect(block_list.item(0)).center()
+    end = block_list.visualItemRect(block_list.item(1)).center() + QPoint(0, 4)
+
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    QTest.mousePress(viewport, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, start)
+    for step in (start + QPoint(0, 10), start + QPoint(0, 30), end):
+        move = QMouseEvent(QMouseEvent.Type.MouseMove, step.toPointF(), viewport.mapToGlobal(step).toPointF(),
+                           Qt.MouseButton.NoButton, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(viewport, move)
+    QTest.mouseRelease(viewport, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, end)
+    qapp.processEvents()
+    assert started["count"] == 0
+    block_list.close()
+
+
 def test_right_click_does_nothing_on_a_scheduled_locked_session(qapp, monkeypatch):
     """A scheduled (locked) session region is read-only — right-clicking one of
     its blocks must not open a parameter dialog to edit it."""

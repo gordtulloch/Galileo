@@ -663,8 +663,12 @@ class BlockListWidget(QListWidget):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.customContextMenuRequested.connect(self._on_right_click)
+        # Right-click is handled on button *release* (mouseReleaseEvent), not via
+        # customContextMenuRequested: on macOS that signal fires on the press, so the modal parameter dialog
+        # opened while the button was still down, swallowed its release, and left Qt believing the right
+        # button was held — every later click in the window was then ignored (the window looked frozen).
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
+        self._right_press_item: QListWidgetItem | None = None
         self.refresh()
 
     def refresh(self) -> None:
@@ -702,6 +706,34 @@ class BlockListWidget(QListWidget):
         item.setSizeHint(widget.sizeHint())
         self.setItemWidget(item, widget)
 
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.RightButton:
+            # Swallowed so a right press neither changes the selection nor arms a drag.
+            self._right_press_item = self.itemAt(event.position().toPoint())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.RightButton:
+            pos = event.position().toPoint()
+            pressed, self._right_press_item = self._right_press_item, None
+            event.accept()
+            if pressed is not None and self.itemAt(pos) is pressed:
+                self._on_right_click(pos)
+            return
+        super().mouseReleaseEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        # Only a left-button drag moves a block. QAbstractItemView starts a drag with any button held, and a
+        # right-button drag on macOS loses its release inside the native drag session, leaving the same
+        # stuck-button state as above.
+        buttons = event.buttons()
+        if buttons != Qt.MouseButton.NoButton and not buttons & Qt.MouseButton.LeftButton:
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
     def _on_right_click(self, pos) -> None:
         """Right-click a dragged-in block to open its own parameter dialog
         directly (e.g. an Image block's exposure/count/gain/offset and
@@ -718,9 +750,9 @@ class BlockListWidget(QListWidget):
         from galileo.ui.session_block_dialogs import has_parameters
         if not has_parameters(type(block)):
             return
-        # Open the dialog once this mouse event has finished. exec() here ran a nested event loop inside the
-        # right-click's press handling, which on macOS left Qt routing later clicks to the stale press target:
-        # buttons highlighted when pressed but never fired (the window looked frozen after editing a block).
+        # Called from the right button's release, and the dialog still opens on the next tick so its nested
+        # exec() loop never runs inside a mouse handler (which on macOS left Qt routing later clicks to a
+        # stale press target: buttons highlighted when pressed but never fired).
         from PySide6.QtCore import QTimer
         QTimer.singleShot(0, lambda: self._edit_block(block))
 
