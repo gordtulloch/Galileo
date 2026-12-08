@@ -580,3 +580,27 @@ def test_tc_nfr_install_030_selftest_passes_from_source(tmp_path):
                             env=env, capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "SELFTEST OK" in report.read_text(encoding="utf-8")
+
+
+@pytest.mark.requirement("TC-NFR-INSTALL-030")
+@pytest.mark.priority("MVP")
+def test_tc_nfr_install_030_requirements_txt_mirrors_pyproject():
+    """NFR-INSTALL-030: the source installers install from requirements.txt, so it must name every
+    package in [project.dependencies] (a missing one only shows as an ImportError at first launch)."""
+    import re
+    import tomllib
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+
+    def names(lines):
+        out = set()
+        for line in lines:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                out.add(re.split(r"[\s<>=!~;@\[]", line, maxsplit=1)[0].lower().replace("_", "-"))
+        return out
+
+    declared = names(tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"])
+    installed = names((root / "requirements.txt").read_text(encoding="utf-8").splitlines())
+    assert declared <= installed, f"missing from requirements.txt: {sorted(declared - installed)}"
