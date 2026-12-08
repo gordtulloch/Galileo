@@ -74,10 +74,10 @@ Write-Host "Upgrading pip..." -ForegroundColor Green
 & $VenvPython -m pip install --upgrade pip
 Write-Host ""
 
-Write-Host "Installing requirements.txt..." -ForegroundColor Green
-& $VenvPython -m pip install -r (Join-Path $RepoRoot 'requirements.txt')
+Write-Host "Refreshing Galileo and dependencies from pyproject.toml..." -ForegroundColor Green
+& $VenvPython -m pip install --editable $RepoRoot
 if ($LASTEXITCODE -ne 0) {
-    throw "Failed to install one or more dependencies. See the output above."
+    throw "Failed to install Galileo or one or more dependencies. See the output above."
 }
 
 Write-Host ""

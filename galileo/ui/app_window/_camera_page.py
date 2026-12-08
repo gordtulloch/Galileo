@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
-from ._common import _parse_alpaca_device_number, _DEFAULT_PORTS, QWidget, guard_loopback_edit
+from ._common import _parse_alpaca_device_number, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 from galileo.device_ops import DeviceOps, scan_devices
 import contextlib
 
@@ -36,7 +36,7 @@ class AppWindowCameraPageMixin:
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QFrame, QLabel, QTableWidget,
             QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QPushButton, QHeaderView,
-            QScrollArea, QMessageBox,
+            QScrollArea, QMessageBox, QCheckBox,
         )
         from ._common import _new_form_layout
 
@@ -95,6 +95,7 @@ class AppWindowCameraPageMixin:
             port_spin.setValue(_DEFAULT_PORTS.get(driver_name, _DEFAULT_PORTS["Alpaca"]))
 
         driver_combo.currentTextChanged.connect(_apply_default_port)
+        share_session_connection(self, driver_combo, server_edit, port_spin)
         table.setCellWidget(0, 2, port_spin)
 
         scan_btn = QPushButton("Scan")
@@ -211,20 +212,12 @@ class AppWindowCameraPageMixin:
             )
             form.addRow("Default offset", default_offset)
 
-            cool_btn = QPushButton("Cool on connect")
-            cool_btn.setCheckable(True)
-            cool_btn.setToolTip(
-                "When on, this camera's cooler is switched on as soon as it connects, cooling to the Target "
+            cool_check = QCheckBox("Cool on connect")
+            cool_check.setToolTip(
+                "When ticked, this camera's cooler is switched on as soon as it connects, cooling to the Target "
                 "last set on the Imaging page. Press Save to keep the setting."
             )
-
-            def _show_cool_state(on: bool, button=cool_btn) -> None:
-                button.setObjectName("AccentButton" if on else "")
-                button.style().unpolish(button)
-                button.style().polish(button)
-
-            cool_btn.toggled.connect(_show_cool_state)
-            form.addRow(cool_btn)
+            form.addRow(cool_check)
 
             download_btn = QPushButton("Download Info")
             download_btn.setToolTip(
@@ -242,7 +235,7 @@ class AppWindowCameraPageMixin:
                 "sensor_w": sensor_w, "sensor_h": sensor_h, "sensor_name": sensor_name,
                 "bayer": bayer_combo, "max_well_depth": max_well_depth,
                 "default_gain": default_gain, "default_offset": default_offset, "download": download_btn,
-                "cool_on_connect": cool_btn,
+                "cool_on_connect": cool_check,
             }
 
         def _renumber_panels() -> None:
@@ -575,9 +568,7 @@ class AppWindowCameraPageMixin:
                     server_edit.setText(primary_cfg.server)
                     port_spin.setValue(primary_cfg.port)
                 else:
-                    driver_combo.setCurrentIndex(0)
-                    server_edit.clear()
-                    port_spin.setValue(_DEFAULT_PORTS.get(driver_combo.currentText(), _DEFAULT_PORTS["Alpaca"]))
+                    apply_session_connection(self, driver_combo, server_edit, port_spin)
             finally:
                 driver_combo.blockSignals(False)
                 server_edit.blockSignals(False)

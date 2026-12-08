@@ -17,7 +17,7 @@ from galileo.mount_ops import (
 )
 
 from ._hold_to_move import HoldToMove, combo_rate, combo_rate_index, sync_rate_combo
-from ._common import _when_visible, _DEFAULT_PORTS, _PARKED_MESSAGE, _OBSTRUCTED_MESSAGE, QLabel, QWidget, guard_loopback_edit
+from ._common import _when_visible, _DEFAULT_PORTS, _PARKED_MESSAGE, _OBSTRUCTED_MESSAGE, QLabel, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,7 @@ class AppWindowMountPageMixin:
             port_spin.setValue(_DEFAULT_PORTS.get(driver_name, _DEFAULT_PORTS["Alpaca"]))
 
         driver_combo.currentTextChanged.connect(_apply_default_port)
+        share_session_connection(self, driver_combo, server_edit, port_spin)
         table.setCellWidget(0, 2, port_spin)
 
         scan_btn = QPushButton("Scan")
@@ -841,9 +842,7 @@ class AppWindowMountPageMixin:
                         device_combo.addItem(cfg.device_name)
                         device_combo.setCurrentText(cfg.device_name)
                 else:
-                    driver_combo.setCurrentIndex(0)
-                    server_edit.clear()
-                    port_spin.setValue(_DEFAULT_PORTS.get(driver_combo.currentText(), _DEFAULT_PORTS["Alpaca"]))
+                    apply_session_connection(self, driver_combo, server_edit, port_spin)
             finally:
                 driver_combo.blockSignals(False)
                 server_edit.blockSignals(False)

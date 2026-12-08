@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
-from ._common import _new_form_layout, _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit
+from ._common import _new_form_layout, _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 from galileo.focuser_settings import (
     MODE_ABSOLUTE, MODE_PULSE, MODES, PULSE_MIDDLE, PULSE_RANGE_MAX, FocuserSettings,
 )
@@ -100,6 +100,7 @@ class AppWindowFocuserPageMixin:
             port_spin.setValue(_DEFAULT_PORTS.get(driver_name, _DEFAULT_PORTS["Alpaca"]))
 
         driver_combo.currentTextChanged.connect(_apply_default_port)
+        share_session_connection(self, driver_combo, server_edit, port_spin)
         table.setCellWidget(0, 2, port_spin)
 
         scan_btn = QPushButton("Scan")
@@ -744,9 +745,7 @@ class AppWindowFocuserPageMixin:
                     server_edit.setText(primary_cfg.server)
                     port_spin.setValue(primary_cfg.port)
                 else:
-                    driver_combo.setCurrentIndex(0)
-                    server_edit.clear()
-                    port_spin.setValue(_DEFAULT_PORTS.get(driver_combo.currentText(), _DEFAULT_PORTS["Alpaca"]))
+                    apply_session_connection(self, driver_combo, server_edit, port_spin)
             finally:
                 driver_combo.blockSignals(False)
                 server_edit.blockSignals(False)

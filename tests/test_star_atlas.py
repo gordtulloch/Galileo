@@ -188,6 +188,36 @@ def test_star_atlas_boundaries_cached_and_offline_empty(tmp_path, monkeypatch):
 
 @pytest.mark.requirement("TC-SKYMAP-030")
 @pytest.mark.priority("MVP")
+def test_star_atlas_catalogs_fall_back_to_a_vizier_mirror(monkeypatch):
+    """SKYMAP-030: when CDS fails (it has answered every query with a 404 during an outage), the boundaries
+    and stars are fetched from the next VizieR mirror instead of leaving the atlas without them. (Both
+    fetches go through ``_vizier_catalog``; conftest replaces the fetch functions themselves.)"""
+    import astroquery.vizier
+
+    asked = []
+    table = {"cst": ["UMA"], "RAB1875": [1.0], "DEB1875": [2.0]}
+
+    class FakeVizier:
+        def __init__(self, *, vizier_server, **_kwargs):
+            self.server = vizier_server
+
+        def get_catalogs(self, catalog):
+            asked.append((self.server, catalog))
+            if self.server == "vizier.cds.unistra.fr":
+                raise OSError("404 Client Error: Not Found")
+            return [table]
+
+    monkeypatch.setattr(astroquery.vizier, "Vizier", FakeVizier)
+    assert sa._vizier_catalog("VI/49/bound_18", ["RAB1875", "DEB1875", "cst"]) is table
+    assert asked == [("vizier.cds.unistra.fr", "VI/49/bound_18"), ("vizier.cfa.harvard.edu", "VI/49/bound_18")]
+
+    asked.clear()
+    monkeypatch.setattr(FakeVizier, "get_catalogs", lambda self, catalog: asked.append(self.server) or [])
+    assert sa._vizier_catalog("V/50/catalog", ["HR"]) is None and asked == list(sa._VIZIER_SERVERS)
+
+
+@pytest.mark.requirement("TC-SKYMAP-030")
+@pytest.mark.priority("MVP")
 def test_star_atlas_constellation_lines_are_densified_along_great_circles():
     """SKYMAP-030: outline segments are sampled along the great circle, RA -180..180 is normalised, and short/degenerate lines are dropped."""
     lines = sa.build_constellation_lines([[[-10.0, 0.0], [10.0, 0.0]], [[5.0, 5.0]]])

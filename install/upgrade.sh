@@ -71,9 +71,9 @@ fi
 info "Upgrading pip..."
 "$VENV_PYTHON" -m pip install --upgrade pip
 
-info "Refreshing dependencies from requirements.txt..."
-if ! "$VENV_PYTHON" -m pip install -r "$REPO_ROOT/requirements.txt"; then
-    MSG="Dependency installation failed.\n\nSee the terminal output for details."
+info "Refreshing Galileo and dependencies from pyproject.toml..."
+if ! "$VENV_PYTHON" -m pip install --editable "$REPO_ROOT"; then
+    MSG="Galileo or dependency installation failed.\n\nSee the terminal output for details."
     error "$MSG"
     show_dialog "$MSG" "Galileo Upgrade Failed"
     exit 1

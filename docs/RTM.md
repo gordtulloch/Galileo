@@ -144,6 +144,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PROF-110` | MVP | SDD 4.4 `galileo.equipment.profiles` | Test | `TC-PROF-110` |
 | `PROF-120` | MVP | SDD 4.4 `galileo.equipment.profiles`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-PROF-120` |
 | `PROF-130` | MVP | SDD 4.4 `galileo.equipment.profiles`; SDD 4.32 `replication.LoopbackGuard` | Test | `TC-PROF-130` |
+| `PROF-140` | P2 | SDD 4.4 `galileo.equipment.profiles`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-PROF-140` |
 
 ### `OBS` — Multi-Mount Observatory Management (exceeds EKOS, Section 6.6)
 
@@ -365,7 +366,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PLT-060` | P2 | SDD 4.12 `galileo.platesolve` | Test | `TC-PLT-060` |
 | `PLT-070` | MVP | SDD 4.12 `galileo.platesolve`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-PLT-070` |
 | `PLT-100` | P2 | SDD 4.12 `galileo.platesolve`; `galileo.ui.solve` | Test | `TC-PLT-100` |
-| `PLT-090` | P2 | SDD 4.12 `galileo.tetra3_db`; `galileo.ui.app_window` | Test | `TC-PLT-090` |
+| `PLT-090` | — | Retired; moved to the `tetra3_solver` plugin as `T3S-050` | — | — |
 | `PLT-080` | P2 | SDD 4.12 `galileo.polaralign`; `galileo.ui.solve` | Test | `TC-PLT-080` |
 
 ### `MFLIP` — Meridian Flip

@@ -226,9 +226,9 @@ VENV_PYTHON="$VENV_DIR/bin/python"
 info "Upgrading pip..."
 "$VENV_PYTHON" -m pip install --upgrade pip
 
-info "Installing dependencies from requirements.txt (this downloads several scientific packages - allow a few minutes)..."
-"$VENV_PYTHON" -m pip install -r "$REPO_ROOT/requirements.txt"
-success "Dependencies installed."
+info "Installing Galileo and dependencies from pyproject.toml (this downloads several scientific packages - allow a few minutes)..."
+"$VENV_PYTHON" -m pip install --editable "$REPO_ROOT"
+success "Galileo and dependencies installed."
 echo
 
 # ---------------------------------------------------------------------------

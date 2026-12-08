@@ -263,14 +263,14 @@ $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 Write-Host "Upgrading pip..." -ForegroundColor Yellow
 & $VenvPython -m pip install --upgrade pip
 
-Write-Host "Installing dependencies from requirements.txt (this downloads several scientific packages, allow a few minutes)..." -ForegroundColor Yellow
-& $VenvPython -m pip install -r (Join-Path $RepoRoot "requirements.txt")
+Write-Host "Installing Galileo and dependencies from pyproject.toml (this downloads several scientific packages, allow a few minutes)..." -ForegroundColor Yellow
+& $VenvPython -m pip install --editable $RepoRoot
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Error: failed to install one or more dependencies. See the output above." -ForegroundColor Red
+    Write-Host "Error: failed to install Galileo or one or more dependencies. See the output above." -ForegroundColor Red
     if (-not $Quiet) { Read-Host "Press Enter to exit" }
     exit 1
 }
-Write-Host "Dependencies installed." -ForegroundColor Green
+Write-Host "Galileo and dependencies installed." -ForegroundColor Green
 Write-Host
 
 # ---------------------------------------------------------------------------

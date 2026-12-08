@@ -18,7 +18,7 @@ Need help installing? Ask in the [Galileo Discord](https://discord.gg/cnTuRwejd)
 
 1. The user downloads and double-clicks `Install-Galileo-Windows.bat` from the repo root.
 2. It downloads `install.ps1` and runs it via PowerShell (bypassing the execution-policy prompt for that one run only).
-3. `install.ps1` resolves or installs Git (via `winget` if available, otherwise the latest Git for Windows release, looked up from GitHub) and Python 3.11 (via python.org), clones Galileo into `%USERPROFILE%\Galileo` (or wherever `-InstallDir` points), creates `.venv`, installs `requirements.txt`, and creates a `Galileo` desktop shortcut pointing at `launch_galileo.bat`.
+3. `install.ps1` resolves or installs Git (via `winget` if available, otherwise the latest Git for Windows release, looked up from GitHub) and Python 3.11 (via python.org), clones Galileo into `%USERPROFILE%\Galileo` (or wherever `-InstallDir` points), creates `.venv`, installs Galileo and its dependencies from `pyproject.toml` in editable mode, and creates a `Galileo` desktop shortcut pointing at `launch_galileo.bat`.
 
 Re-running `install.ps1` later (standalone, or from inside the checkout) is how to force a full refresh; ordinary use never needs it, because `launch_galileo.bat`/`.ps1` already update on every launch.
 
@@ -37,7 +37,7 @@ Re-running `install.ps1` later (standalone, or from inside the checkout) is how 
 
 1. The user downloads `Install-Galileo-MacOS.sh` from the repo root.
 2. They run `chmod +x Install-Galileo-MacOS.sh && ./Install-Galileo-MacOS.sh` in Terminal.
-3. `install.sh` ensures Xcode Command Line Tools (provides `git`), optionally installs Homebrew, then installs Python 3.11 via Homebrew if needed. It clones Galileo into `~/Galileo` (or wherever `--install-dir` points), creates `.venv`, installs `requirements.txt`, and creates a `Galileo.app` bundle on the Desktop that wraps `launch_galileo.sh`.
+3. `install.sh` ensures Xcode Command Line Tools (provides `git`), optionally installs Homebrew, then installs Python 3.11 via Homebrew if needed. It clones Galileo into `~/Galileo` (or wherever `--install-dir` points), creates `.venv`, installs Galileo and its dependencies from `pyproject.toml` in editable mode, and creates a `Galileo.app` bundle on the Desktop that wraps `launch_galileo.sh`.
 
 Re-running `install.sh` later (standalone, or from inside the checkout) is how to force a full refresh; ordinary use never needs it because `launch_galileo.sh` already updates on every launch.
 
@@ -66,7 +66,7 @@ Re-running `install.sh` later (standalone, or from inside the checkout) is how t
 
 1. The user downloads `Install-Galileo-Linux.sh` from the repo root.
 2. They run `chmod +x Install-Galileo-Linux.sh && ./Install-Galileo-Linux.sh` in a terminal.
-3. `install-linux.sh` detects the package manager (`apt-get` or `pacman`, by which binary is actually on `PATH`) and installs missing packages through it: git, Python 3.11 (via the [deadsnakes PPA](https://launchpad.net/~deadsnakes/+archive/ubuntu/ppa) on Debian/Ubuntu-family if the distro doesn't ship it, or simply `python`/`python-pip` on Arch), plus Qt6/PySide6 system libraries. It clones Galileo into `~/Galileo` (or wherever `--install-dir` points), creates `.venv`, installs `requirements.txt`, writes a `~/Desktop/Galileo.desktop` launcher, and copies it to `~/.local/share/applications` for the app menu.
+3. `install-linux.sh` detects the package manager (`apt-get` or `pacman`, by which binary is actually on `PATH`) and installs missing packages through it: git, Python 3.11 (via the [deadsnakes PPA](https://launchpad.net/~deadsnakes/+archive/ubuntu/ppa) on Debian/Ubuntu-family if the distro doesn't ship it, or simply `python`/`python-pip` on Arch), plus Qt6/PySide6 system libraries, and a C compiler with the headers for the chosen Python (`build-essential` and `python3.X-dev`, or `base-devel` on Arch) so that dependencies with no prebuilt wheel for that Python, such as `sep` on Python 3.14, can be compiled. It clones Galileo into `~/Galileo` (or wherever `--install-dir` points), creates `.venv`, installs Galileo and its dependencies from `pyproject.toml` in editable mode, writes a `~/Desktop/Galileo.desktop` launcher, and copies it to `~/.local/share/applications` for the app menu.
 
 Re-running `install-linux.sh` later (standalone, or from inside the checkout) is how to force a full refresh; ordinary use never needs it because `launch_galileo.sh` already updates on every launch.
 
@@ -102,7 +102,7 @@ Distro detection reads `ID` and `ID_LIKE` from `/etc/os-release`. `ID_LIKE` is a
 Consistent with `docs/PSD.md` (`NFR-INSTALL-010`) and this project's general philosophy: Galileo updates itself with `git pull`/`git reset --hard` against a normal source checkout rather than shipping a rebuilt monolithic executable per release.
 
 - **Automatic** - every time the desktop launcher runs (i.e. every time the desktop icon is used), it fetches `origin/main`, and if the checkout is behind *and* has no local changes, hard-resets to the latest commit before starting the app. Galileo's own database migrations (`galileo.library.database.init_db`) apply automatically the next time the app starts, so no separate migration step is needed after an update.
-- **Manual** - `upgrade.ps1` / `upgrade.sh` does a plain `git pull` plus a dependency refresh, for updating without launching the app, or when the automatic path skipped itself because the install directory had local changes.
+- **Manual** - `upgrade.ps1` / `upgrade.sh` does a plain `git pull` plus an editable project install from `pyproject.toml`, refreshing dependencies without launching the app, or when the automatic path skipped itself because the install directory had local changes.
 - Neither path ever discards local changes silently: both check `git status --porcelain` first and skip (with a message) rather than overwrite anything unexpected.
 
 This mirrors the install system already proven on the author's [AstroFiler](https://github.com/gordtulloch/astrofiler-gui) project, adapted for Galileo's `python -m galileo.app` entry point.

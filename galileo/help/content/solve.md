@@ -152,23 +152,11 @@ The label beside it reads **Dark available** or **No dark available** for the op
 
 ## Solver Mode
 
-Which solver to use. Galileo remembers the last one you pick here, for each Pier (it is the same setting as the solver in Options › Solve), so it is still selected next time. Solves started from the phone, a session's Plate Solve block, Imaging and the Star Atlas use it too. A solver added by a plugin, such as Skyshot, gets a button of its own here as soon as the plugin is installed and enabled, without restarting Galileo.
+Which solver to use. Galileo remembers the last one you pick here, for each Pier (it is the same setting as the solver in Options › Solve), so it is still selected next time. Solves started from the phone, a session's Plate Solve block, Imaging and the Star Atlas use it too. A solver added by a plugin, such as tetra3, astrometry.net or Skyshot, gets a button of its own here as soon as the plugin is installed and enabled, without restarting Galileo.
 
 ## ASTAP
 
 The local ASTAP solver, which works with no internet connection. Its location and defaults are set in Options › Solve.
-
-## Astrometry.net
-
-A local astrometry.net installation (`solve-field` with its index files); works with no internet connection. Set its location in Options › Solve.
-
-## Nova (web)
-
-The nova.astrometry.net web service. Needs an internet connection and an API key set in Options › Solve; the frame is uploaded to the service.
-
-## Tetra3
-
-ESA's tetra3 solver, run inside Galileo; works with no internet connection. It comes with Galileo; its bundled star database is for 10–30° fields, so set a database for a narrower field in Options › Solve. It solves without knowing where the mount points, so the field-of-view hint matters more than the position.
 
 ## Frame
 
