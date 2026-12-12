@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Library screens: the alternating-row stripes in Sessions, Masters and Dedup lists are now a faint translucent white instead of the default grey,** so the content-area background picture shows through them like the rest of the Library. Visual only; no controls changed, so inline help and the wiki need no change.
+
 ## Releases
 
 | Version | Date | Notes |

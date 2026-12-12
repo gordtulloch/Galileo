@@ -373,6 +373,7 @@ class ThemeManager:
         {ps} QAbstractItemView#TransparentList {{ background: transparent; }}
         {ps} QWidget[pictureViews="true"] QAbstractItemView, {ps} QWidget[pictureViews="true"] QTextEdit,
         {ps} QWidget[pictureViews="true"] QPlainTextEdit {{ background: transparent; }}
+        {ps} QWidget[pictureViews="true"] QAbstractItemView {{ alternate-background-color: rgba(255, 255, 255, 10); }}
         {ps} QWidget[pictureViews="true"] QHeaderView {{ background: {p['surface']}; }}
         {ps} QPlainTextEdit#LogPane {{ background: {p['surface_alt']}; }}
         {ps} QFrame#DeviceSlotPanel {{ background: {p['surface']}; }}
