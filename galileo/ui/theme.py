@@ -13,6 +13,10 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
+_BACKGROUND_IMAGE = Path(__file__).resolve().parent.parent.parent / "assets" / "images" / "background.jpg"
+_BACKGROUND_MAX_WIDTH = 2560  # the shipped photo is 5005 px wide; scaling from a smaller copy keeps resizes fast
+
+
 class Theme(StrEnum):
     LIGHT = "light"
     DARK = "dark"
@@ -78,14 +82,25 @@ def _make_button_painter(manager: ThemeManager):
     from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
     from PySide6.QtWidgets import QPushButton, QStyle, QStyleOptionButton
 
+    def _is_stop(btn) -> bool:
+        label = btn.text().replace("&", "").strip().lower()
+        return label.startswith("stop") or "emergency stop" in label
+
     class _ParallelogramButtons(QObject):
         def eventFilter(self, obj, event):
-            if event.type() != QEvent.Type.Paint or not isinstance(obj, QPushButton):
+            if not isinstance(obj, QPushButton):   # test the cheap, safe thing first: most events are not for buttons
+                return False
+            try:
+                if event.type() != QEvent.Type.Paint:
+                    return False
+            except AttributeError:
+                # PySide6 occasionally hands an application-wide filter a stale wrapper (seen as a
+                # QWidgetItem) instead of the QEvent; it is not a paint event, so let Qt carry on.
                 return False
             if obj.isFlat():
                 return False
             own = obj.styleSheet()
-            if "background" in own or "border" in own:
+            if ("background" in own or "border" in own) and not _is_stop(obj):
                 return False
             self._paint(obj)
             return True
@@ -95,7 +110,11 @@ def _make_button_painter(manager: ThemeManager):
             pal = manager.palette()
             accent = QColor(manager.accent_color)
             is_accent = btn.objectName() == "AccentButton"
-            base = accent if is_accent else QColor(pal["surface_alt"])
+            is_stop = _is_stop(btn)
+            if is_stop:  # always red; red-only in the night-vision theme (UI-011)
+                base = QColor("#c00000" if manager.current_theme == Theme.RED else "#d32f2f")
+            else:
+                base = accent if is_accent else QColor(pal["surface_alt"])
             fill = base.darker(125)
             if btn.isDown():
                 fill = fill.darker(120)
@@ -104,9 +123,13 @@ def _make_button_painter(manager: ThemeManager):
             elif btn.underMouse() and btn.isEnabled():
                 fill = fill.lighter(112)
             border = accent if (btn.underMouse() and btn.isEnabled()) else QColor(pal["border"])
+            if is_stop:
+                border = base.darker(160)
             text = QColor(pal["text_bright"] if is_accent else pal["text"])
+            if is_stop and manager.current_theme != Theme.RED:
+                text = QColor("#ffffff")
             if not btn.isEnabled():
-                fill = fill.darker(115) if not is_accent else fill
+                fill = fill.darker(115) if not (is_accent or is_stop) else fill.darker(140)
                 text = QColor(pal["text_dim"])
 
             w, h = btn.width(), btn.height()
@@ -129,13 +152,77 @@ def _make_button_painter(manager: ThemeManager):
             opt.palette.setColor(opt.palette.ColorRole.ButtonText, text)
             opt.palette.setColor(opt.palette.ColorRole.WindowText, text)
             font = painter.font()
-            font.setBold(font.bold() or is_accent)
+            font.setBold(font.bold() or is_accent or is_stop)
             painter.setFont(font)
             opt.rect = btn.rect().adjusted(int(skew / 2), 0, -int(skew / 2), 0)
             btn.style().drawControl(QStyle.ControlElement.CE_PushButtonLabel, opt, painter, btn)
             painter.end()
 
     return _ParallelogramButtons()
+
+
+def _make_background_stack():
+    """BackgroundStack, built lazily so this module still imports without Qt."""
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QStackedWidget
+
+    class _BackgroundStack(QStackedWidget):
+        """The content-area page stack: paints the theme's background picture (cover-scaled, dimmed to half
+        brightness and under a translucent theme-coloured veil for legibility) behind its transparent pages."""
+
+        def __init__(self, manager: ThemeManager, parent=None) -> None:
+            super().__init__(parent)
+            self._manager = manager
+            self._source: QPixmap | None = None
+            self._source_path: Path | None = None
+            self._scaled: QPixmap | None = None
+            self._scaled_for: tuple[int, int] = (0, 0)
+
+        def refresh_background(self) -> None:
+            self._scaled = None
+            self.update()
+
+        def _pixmap_for(self, path: Path) -> QPixmap | None:
+            if self._source_path != path:
+                pm = QPixmap(str(path))
+                if not pm.isNull() and pm.width() > _BACKGROUND_MAX_WIDTH:
+                    pm = pm.scaledToWidth(_BACKGROUND_MAX_WIDTH, Qt.TransformationMode.SmoothTransformation)
+                self._source, self._source_path, self._scaled = (pm if not pm.isNull() else None), path, None
+            return self._source
+
+        def paintEvent(self, event) -> None:
+            painter = QPainter(self)
+            palette = self._manager.palette()
+            path = self._manager.background_image_path()
+            src = self._pixmap_for(path) if path is not None else None
+            if src is None:
+                painter.fillRect(self.rect(), QColor(palette["bg"]))
+                return
+            size = (self.width(), self.height())
+            if self._scaled is None or self._scaled_for != size:
+                self._scaled = src.scaled(
+                    self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                    Qt.TransformationMode.SmoothTransformation)
+                self._scaled_for = size
+            sw, sh = self._scaled.width(), self._scaled.height()
+            painter.drawPixmap((self.width() - sw) // 2, (self.height() - sh) // 2, self._scaled)
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 128))   # halves the picture's brightness
+            veil = QColor(palette["bg"])
+            veil.setAlpha(165)
+            painter.fillRect(self.rect(), veil)
+
+    return _BackgroundStack
+
+
+_background_stack_cls = None
+
+
+def BackgroundStack(manager: ThemeManager, parent=None):
+    global _background_stack_cls
+    if _background_stack_cls is None:
+        _background_stack_cls = _make_background_stack()
+    return _background_stack_cls(manager, parent)
 
 
 class ThemeManager:
@@ -145,6 +232,16 @@ class ThemeManager:
         self._theme = Theme.DARK
         self._accent_color = "#12877b"  # default teal
         self._button_painter = None
+
+    def background_image_path(self) -> Path | None:
+        """The content-area background picture, or None when it must not be shown.
+
+        Never shown in Theme.RED: a colour photograph would break the red-only night-vision
+        palette (UI-011). Also None if the asset is missing (e.g. a stripped install).
+        """
+        if self._theme == Theme.RED or not _BACKGROUND_IMAGE.is_file():
+            return None
+        return _BACKGROUND_IMAGE
 
     def available_themes(self) -> list[Theme]:
         return [Theme.LIGHT, Theme.DARK, Theme.RED]
@@ -256,6 +353,36 @@ class ThemeManager:
         }}
         QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({arrows['up']}); width: 10px; height: 10px; }}
         QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({arrows['down']}); width: 10px; height: 10px; }}
+        """
+        content_bg = ""
+        if self.background_image_path() is not None:
+            # Inside the content area every plain container is transparent so the picture painted by
+            # BackgroundStack shows through; widgets that need an opaque surface get theirs back below.
+            # Scoped to #PrimaryStack so dialogs, menus, the top bar and sidebars are unaffected.
+            ps = "#PrimaryStack"
+            content_bg = f"""
+        QStackedWidget#PrimaryStack {{ background: transparent; }}
+        {ps} QWidget {{ background: transparent; }}
+        {ps} QLineEdit, {ps} QComboBox, {ps} QSpinBox, {ps} QDoubleSpinBox, {ps} QPushButton {{
+            background: {p['surface_alt']};
+        }}
+        {ps} QPushButton#AccentButton {{ background: {accent}; }}
+        {ps} QAbstractItemView, {ps} QTextEdit, {ps} QPlainTextEdit, {ps} QDialog, {ps} QMenu, {ps} QToolTip {{
+            background: {p['surface']};
+        }}
+        {ps} QAbstractItemView#TransparentList {{ background: transparent; }}
+        {ps} QWidget[pictureViews="true"] QAbstractItemView, {ps} QWidget[pictureViews="true"] QTextEdit,
+        {ps} QWidget[pictureViews="true"] QPlainTextEdit {{ background: transparent; }}
+        {ps} QWidget[pictureViews="true"] QHeaderView {{ background: {p['surface']}; }}
+        {ps} QPlainTextEdit#LogPane {{ background: {p['surface_alt']}; }}
+        {ps} QFrame#DeviceSlotPanel {{ background: {p['surface']}; }}
+        {ps} QTabBar::tab:selected {{ background: {accent}; }}
+        {ps} QScrollBar:vertical {{ background: {p['bg']}; }}
+        {ps} QToolButton#NavButton, {ps} QToolButton#SecondaryNavButton {{ background: transparent; }}
+        {ps} QToolButton#NavButton:hover {{ background: rgba(255, 255, 255, 15); }}
+        {ps} QToolButton#SecondaryNavButton:hover {{ background: rgba(255, 255, 255, 12); }}
+        {ps} QToolButton#NavButton:checked {{ background: rgba(255, 255, 255, 8); }}
+        {ps} QToolButton#SecondaryNavButton:checked {{ background: rgba(255, 255, 255, 6); }}
         """
         return f"""
         QWidget {{
@@ -386,6 +513,7 @@ class ThemeManager:
             color: {p['text']};
             border: 1px solid {p['border']};
         }}
+        {content_bg}
         """
 
     def _apply(self) -> None:
@@ -396,6 +524,7 @@ class ThemeManager:
             if app is None:
                 return
             app.setStyleSheet(self.stylesheet())
+            app.setProperty("galileo_background_picture", self.background_image_path() is not None)
             if getattr(app, "_galileo_button_painter", None) is None:
                 app._galileo_button_painter = _make_button_painter(self)
                 app.installEventFilter(app._galileo_button_painter)
@@ -403,6 +532,8 @@ class ThemeManager:
             for widget in app.allWidgets():
                 if isinstance(widget, QPushButton):
                     widget.update()  # item views shadow update() with an index overload
+                elif hasattr(widget, "refresh_background"):
+                    widget.refresh_background()
         except ImportError:
             pass
 

@@ -520,16 +520,20 @@ class AppWindowImagingPageMixin:
                 return
             layout_state["orientation"] = orientation
             portrait = orientation == PORTRAIT
-            for widget in secondary_widgets:
+            for widget in (*secondary_widgets, view_group, tools_group):
                 content_layout.removeWidget(widget)
                 dock_layout.removeWidget(widget)
                 settings_layout.removeWidget(widget)
             if portrait:
-                # The rest follow, above the column's trailing stretch.
-                for i, widget in enumerate(secondary_widgets):
+                # The rest follow, above the column's trailing stretch; View and Tools
+                # sit under the histogram and progress bar.
+                for i, widget in enumerate((*secondary_widgets, view_group, tools_group)):
                     dock_layout.insertWidget(i, widget)
                     widget.setVisible(True)
             else:
+                back_at = settings_layout.indexOf(mount_control_btn)   # back to their place above Mount Control
+                settings_layout.insertWidget(back_at, view_group)
+                settings_layout.insertWidget(back_at + 1, tools_group)
                 for widget in secondary_widgets:
                     content_layout.addWidget(widget)
                     widget.setVisible(True)
@@ -584,7 +588,7 @@ class AppWindowImagingPageMixin:
                 slots, present = [], []
                 for i in range(lay.count()):
                     w = layout_widget(lay, i)
-                    if w is not None and w in widget_panel:
+                    if w is not None and w in widget_panel and not (lay is dock_layout and w is view_group):
                         slots.append(i)
                         present.append(w)
                 if len(present) < 2:

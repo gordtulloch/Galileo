@@ -10,7 +10,7 @@ from typing import ClassVar
 import numpy as np
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 from galileo.ui._image_view import ImagePreviewView
 
 
@@ -40,10 +40,18 @@ def _format_ago(seconds: float) -> str:
 class _PlotBase(QWidget):
     """A black plot canvas that paints its own background and axis text."""
 
+    # Every plot shows the content-area background picture through a light 10% dark tint
+    # instead of solid black (except in the night-vision theme, where the picture is off).
+    SHOW_PICTURE: ClassVar[bool] = True
+
     def _begin(self) -> QPainter:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), _PLOT_BG)
+        app = QApplication.instance()
+        if self.SHOW_PICTURE and app is not None and app.property("galileo_background_picture"):
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 26))
+        else:
+            painter.fillRect(self.rect(), _PLOT_BG)
         font = QFont(painter.font())
         font.setPointSizeF(8.0)
         painter.setFont(font)
@@ -297,7 +305,7 @@ class StarView(ImagePreviewView):
         super().__init__(parent)
         self.setObjectName("StarView")
         self.setMinimumHeight(160)
-        self.setBackgroundBrush(QColor("#141414"))
+        self.setBackgroundBrush(QColor("#141414"))   # used when the content-area picture is off
         self._star: tuple[float, float] | None = None
         self._press: QPoint | None = None
         self.show_frame = False       # False: the guide-star cut-out. True: the whole guide frame.

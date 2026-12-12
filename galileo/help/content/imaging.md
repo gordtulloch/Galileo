@@ -105,7 +105,7 @@ Builds the frames of one **Capture** into a single image instead of each replaci
 
 ## Choose layout manually
 
-By default the screen arranges itself to suit the frame: a portrait frame gets the whole right side, with the histogram and log moved to the left. Tick this to pick the arrangement yourself with **Layout**.
+By default the screen arranges itself to suit the frame: a portrait frame gets the whole right side, with the histogram, progress bar, View and Tools panels moved to the middle column beside it. Tick this to pick the arrangement yourself with **Layout**.
 
 ## Layout
 
