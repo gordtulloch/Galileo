@@ -67,12 +67,84 @@ _PALETTE = {
 _NIGHT_VISION_ACCENT = "#c00000"
 
 
+def _make_button_painter(manager: ThemeManager):
+    """Build an application event filter that paints push buttons as right-leaning parallelograms.
+
+    Qt stylesheets cannot express a skewed shape, so the buttons are painted by hand. The fill is a
+    shade darker than the button's normal theme background (accent for ``AccentButton``). Flat
+    buttons and buttons whose own stylesheet sets a background/border keep their native look.
+    """
+    from PySide6.QtCore import QEvent, QObject, QPointF, Qt
+    from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+    from PySide6.QtWidgets import QPushButton, QStyle, QStyleOptionButton
+
+    class _ParallelogramButtons(QObject):
+        def eventFilter(self, obj, event):
+            if event.type() != QEvent.Type.Paint or not isinstance(obj, QPushButton):
+                return False
+            if obj.isFlat():
+                return False
+            own = obj.styleSheet()
+            if "background" in own or "border" in own:
+                return False
+            self._paint(obj)
+            return True
+
+        @staticmethod
+        def _paint(btn) -> None:
+            pal = manager.palette()
+            accent = QColor(manager.accent_color)
+            is_accent = btn.objectName() == "AccentButton"
+            base = accent if is_accent else QColor(pal["surface_alt"])
+            fill = base.darker(125)
+            if btn.isDown():
+                fill = fill.darker(120)
+            elif btn.isChecked():
+                fill = accent.darker(125)
+            elif btn.underMouse() and btn.isEnabled():
+                fill = fill.lighter(112)
+            border = accent if (btn.underMouse() and btn.isEnabled()) else QColor(pal["border"])
+            text = QColor(pal["text_bright"] if is_accent else pal["text"])
+            if not btn.isEnabled():
+                fill = fill.darker(115) if not is_accent else fill
+                text = QColor(pal["text_dim"])
+
+            w, h = btn.width(), btn.height()
+            skew = min(h * 0.25, w * 0.2)
+            poly = QPolygonF([QPointF(skew, 0.5), QPointF(w - 0.5, 0.5),
+                              QPointF(w - skew, h - 0.5), QPointF(0.5, h - 0.5)])
+            painter = QPainter(btn)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setBrush(fill)
+            painter.setPen(Qt.PenStyle.NoPen if is_accent else QPen(border, 1))
+            painter.drawPolygon(poly)
+
+            opt = QStyleOptionButton()
+            opt.initFrom(btn)
+            opt.text = btn.text()
+            opt.icon = btn.icon()
+            opt.iconSize = btn.iconSize()
+            opt.features = QStyleOptionButton.ButtonFeature.None_
+            opt.state |= QStyle.StateFlag.State_Raised
+            opt.palette.setColor(opt.palette.ColorRole.ButtonText, text)
+            opt.palette.setColor(opt.palette.ColorRole.WindowText, text)
+            font = painter.font()
+            font.setBold(font.bold() or is_accent)
+            painter.setFont(font)
+            opt.rect = btn.rect().adjusted(int(skew / 2), 0, -int(skew / 2), 0)
+            btn.style().drawControl(QStyle.ControlElement.CE_PushButtonLabel, opt, painter, btn)
+            painter.end()
+
+    return _ParallelogramButtons()
+
+
 class ThemeManager:
     """Manages application-wide theme and accent colour (UI-010, UI-030)."""
 
     def __init__(self) -> None:
         self._theme = Theme.DARK
         self._accent_color = "#12877b"  # default teal
+        self._button_painter = None
 
     def available_themes(self) -> list[Theme]:
         return [Theme.LIGHT, Theme.DARK, Theme.RED]
@@ -324,6 +396,13 @@ class ThemeManager:
             if app is None:
                 return
             app.setStyleSheet(self.stylesheet())
+            if getattr(app, "_galileo_button_painter", None) is None:
+                app._galileo_button_painter = _make_button_painter(self)
+                app.installEventFilter(app._galileo_button_painter)
+            from PySide6.QtWidgets import QPushButton
+            for widget in app.allWidgets():
+                if isinstance(widget, QPushButton):
+                    widget.update()  # item views shadow update() with an index overload
         except ImportError:
             pass
 

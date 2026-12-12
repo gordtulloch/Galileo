@@ -752,12 +752,16 @@ class AppWindowMountPageMixin:
         def _set_park_clicked() -> None:
             if _report(ops.set_park_position()):
                 self._window.statusBar().showMessage("Park position set to the current position.", 6000)
+                QMessageBox.information(self._window, "Park position set",
+                                        "The mount's current position is now its park position.")
 
         set_park_btn.clicked.connect(_set_park_clicked)
 
         def _set_home_clicked() -> None:
             if _report(ops.set_home_position()):
                 self._window.statusBar().showMessage("Home position set to the current position.", 6000)
+                QMessageBox.information(self._window, "Home position set",
+                                        "The mount's current position is now its home position.")
 
         set_home_btn.clicked.connect(_set_home_clicked)
 
