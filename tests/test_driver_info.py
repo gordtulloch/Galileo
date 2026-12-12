@@ -324,7 +324,9 @@ def test_tc_eqp_070_rotator_page_shows_driver_info_when_a_device_is_picked(windo
 def test_tc_eqp_070_no_device_shows_dashes(window):
     """EQP-070: with no device chosen the row shows a dash rather than stale or blank text."""
     page = window._build_device_config_page("switch", "Switches")
-    row = window._build_driver_info_row()[1]
+    layout, row = window._build_driver_info_row()
+    host = QtWidgets.QWidget()  # give the layout a Qt parent; freeing a parentless layout and its labels segfaults
+    host.setLayout(layout)
     row({})  # applying nothing must not raise
     assert _texts(page).count("—") >= 2
 
