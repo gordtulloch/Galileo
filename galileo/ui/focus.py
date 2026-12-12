@@ -85,7 +85,7 @@ class FocusImageView(ImagePreviewView):
         super().__init__(parent)
         self.setObjectName("FocusImage")
         self.setMinimumSize(320, 240)
-        self.setBackgroundBrush(QColor("#141414"))
+        self.setBackgroundBrush(QColor("#141414"))   # used when the content-area picture is off
         self.message = "No focus run yet"
 
     def set_image(self, data: np.ndarray | None) -> None:

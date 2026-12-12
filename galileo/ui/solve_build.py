@@ -356,6 +356,7 @@ class SolveBuildMixin(_MixinBase):
         left_box = QVBoxLayout(left)
         left_box.setContentsMargins(0, 0, 0, 0)
         self.table = QTableWidget(0, 6)
+        self.table.setObjectName("TransparentList")   # shows the content-area picture (theme.py)
         self.table.setProperty("helpKey", "solution results")
         self.table.setHorizontalHeaderLabels(["RA", "DEC", "Obj Name", "Result", "dRA", "dDE"])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

@@ -533,7 +533,13 @@ class _HistogramWidget(_QWidgetBase):
         from PySide6.QtGui import QPainter, QColor
         from PySide6.QtCore import Qt as _Qt
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#1a1a1a"))
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is not None and app.property("galileo_background_picture"):
+            # Let the content-area picture show through, with a light 10% dark tint so the bars read.
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 26))
+        else:
+            painter.fillRect(self.rect(), QColor("#1a1a1a"))
         if self._counts:
             import math
             painter.setPen(_Qt.PenStyle.NoPen)

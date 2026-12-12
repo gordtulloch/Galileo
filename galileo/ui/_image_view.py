@@ -41,6 +41,16 @@ class ImagePreviewView(QGraphicsView):
         self._crosshair_on = False
         self._crosshair_items: list = []
 
+    def drawBackground(self, painter, rect) -> None:
+        """Black normally; with the content-area picture active, the picture shows through a light 10%
+        dark tint (the view and its viewport are transparent then, see theme.py)."""
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is not None and app.property("galileo_background_picture"):
+            painter.fillRect(rect, QColor(0, 0, 0, 26))
+        else:
+            super().drawBackground(painter, rect)
+
     def show_array(self, array: np.ndarray) -> None:
         arr = np.ascontiguousarray(array)
         h, w = arr.shape[:2]

@@ -307,9 +307,9 @@ class AppWindowCoreMixin:
         return bar
 
     def _build_primary_nav(self: AppWindowState):
-        from PySide6.QtWidgets import QStackedWidget
         from galileo.ui.startup_progress import report
-        stack = QStackedWidget()
+        from galileo.ui.theme import BackgroundStack
+        stack = BackgroundStack(self._theme)   # paints assets/images/background.jpg behind the pages
         stack.setObjectName("PrimaryStack")
 
         _pm = getattr(self, "_plugin_manager", None)
@@ -879,6 +879,7 @@ class AppWindowCoreMixin:
             f"Patreon site <a href='https://www.patreon.com/starseekersca' style='color:{accent}'>"
             f"https://www.patreon.com/starseekersca</a></p>"
             f"<p>{COPYRIGHT_NOTICE}<br>{LICENSE_NOTICE}</p>"
+            f"<p>Background image: <a href='https://www.nasa.gov' style='color:{accent}'>NASA</a></p>"
         )
 
     def _finish_about_box(self: AppWindowState, box, farewell: bool) -> None:
@@ -928,6 +929,8 @@ class AppWindowCoreMixin:
 
         page = QWidget()
         page.setObjectName("SubmenuPage")
+        if help_prefix == "library":
+            page.setProperty("pictureViews", True)   # its trees/text boxes show the background picture (theme.py)
         layout = QHBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
