@@ -109,6 +109,7 @@ class AppWindowTopbarOpticsCameraMixin:
         list is the wheel's own filter names, led by a blank for "no filter";
         with no wheel it is just the blank, and the box stays editable. Reads
         the names the adapter already holds rather than querying the device."""
+        self._refresh_use_filter_offsets()
         combo = getattr(self, "_imaging_filter_combo", None)
         if combo is None:
             return
@@ -124,6 +125,26 @@ class AppWindowTopbarOpticsCameraMixin:
         elif isinstance(position, int) and 0 <= position < len(names):
             combo.setCurrentText(names[position])     # start on what the wheel is showing now
         combo.blockSignals(False)
+
+    def _refresh_use_filter_offsets(self: AppWindowState) -> None:
+        """Show the Pier's "Use Filter Offsets" choice on the Imaging page (on by default once the
+        Filter Offsets assistant has produced offsets). Doesn't save, so the default stays a default."""
+        check = getattr(self, "_imaging_use_offsets_check", None)
+        if check is None:
+            return
+        from galileo.observatory import use_filter_offsets
+        try:
+            wanted = use_filter_offsets(self._current_pier)
+        except Exception:
+            logger.exception("Could not read the Use Filter Offsets setting")
+            return
+        check.blockSignals(True)
+        check.setChecked(wanted)
+        check.blockSignals(False)
+
+    def _on_use_filter_offsets_toggled(self: AppWindowState, checked: bool) -> None:
+        from galileo.observatory import set_use_filter_offsets
+        set_use_filter_offsets(self._current_pier, checked)
 
     def _on_imaging_filter_activated(self: AppWindowState, _index: int = -1) -> None:
         """The user picked (or typed and confirmed) a filter on the Imaging page:

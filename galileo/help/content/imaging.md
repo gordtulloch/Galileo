@@ -41,6 +41,10 @@ What kind of frame this is: **Light** (the sky), **Dark** (shutter closed), **Fl
 
 The filter to use, from the filter wheel associated with the selected optics (connect the wheel on Equipment › Filter Wheel to fill this in). Choosing one turns the wheel. You can also type a name if no wheel is connected, and it is recorded in the frames.
 
+## Use Filter Offsets
+
+When ticked, changing filter also moves the focuser by the difference between the two filters' saved focus offsets, so the new filter is in focus without a refocus. It applies to every way of changing filter: this screen's **Filter** box, the Filter Wheel page and Sessions. The offsets come from the **Filter Offsets** assistant on the Focus screen; a filter with no measured offset, or an unknown previous filter, leaves the focuser where it is. The box is ticked by default once you have run the assistant for this Pier; your choice is then remembered per Pier.
+
 ## Camera Temp
 
 The camera's current sensor temperature, refreshed every few seconds, with the cooler power in brackets when the camera reports it. Shows a dash when no camera is connected or it cannot report a temperature.

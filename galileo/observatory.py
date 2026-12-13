@@ -676,6 +676,30 @@ def get_filter_offset_steps(pier: PierRecord | None) -> dict[str, int]:
     }
 
 
+def use_filter_offsets(pier: PierRecord | None) -> bool:
+    """Whether a filter change on *pier* also moves the focuser by the filters' saved offsets
+    (Imaging screen's "Use Filter Offsets", FOC-060). The user's choice is kept per Pier in the
+    settings store; until they make one it is on exactly when the Filter Offsets assistant has
+    produced offsets for this Pier."""
+    if pier is None:
+        return False
+    from galileo.current_object import pier_key
+    from galileo.settings_store import get_setting
+    saved = get_setting("imaging", "use_filter_offsets", None, scope=str(pier_key(pier)))
+    if isinstance(saved, bool):
+        return saved
+    return bool(get_filter_offset_steps(pier))
+
+
+def set_use_filter_offsets(pier: PierRecord | None, enabled: bool) -> None:
+    """Remember the "Use Filter Offsets" choice for *pier*."""
+    if pier is None:
+        return
+    from galileo.current_object import pier_key
+    from galileo.settings_store import set_setting
+    set_setting("imaging", "use_filter_offsets", bool(enabled), scope=str(pier_key(pier)))
+
+
 # Safety devices (weather stations, safety monitors) and their rules belong to the Observatory,
 # not to a Pier: one station watches the sky over every Pier under the roof (OBS-030).
 

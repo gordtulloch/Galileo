@@ -148,6 +148,30 @@ async def test_tc_foc_060_apply_filter_offset_without_full_run(mock_focuser, foc
     mock_focuser.move_to.assert_called_with(expected)
 
 
+@pytest.mark.requirement("TC-FOC-060")
+@pytest.mark.priority("P2")
+def test_tc_foc_060_use_filter_offsets_default_and_override(monkeypatch):
+    """FOC-060: "Use Filter Offsets" defaults on once offsets exist; a saved choice overrides."""
+    from types import SimpleNamespace
+    from galileo import observatory, settings_store
+    pier = SimpleNamespace(id=7, name="P")
+    saved: dict = {}
+    monkeypatch.setattr(settings_store, "get_setting",
+                        lambda ns, key, default=None, scope="": saved.get((ns, key, scope), default))
+    monkeypatch.setattr(settings_store, "set_setting",
+                        lambda ns, key, value, scope="": saved.__setitem__((ns, key, scope), value) or True)
+
+    monkeypatch.setattr(observatory, "get_filter_offset_steps", lambda p: {})
+    assert observatory.use_filter_offsets(pier) is False
+    assert observatory.use_filter_offsets(None) is False
+
+    monkeypatch.setattr(observatory, "get_filter_offset_steps", lambda p: {"Ha": 0, "OIII": -50})
+    assert observatory.use_filter_offsets(pier) is True
+
+    observatory.set_use_filter_offsets(pier, False)
+    assert observatory.use_filter_offsets(pier) is False
+
+
 # ---------------------------------------------------------------------------
 # TC-FOC-070
 # ---------------------------------------------------------------------------

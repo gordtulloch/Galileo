@@ -126,6 +126,17 @@ class AppWindowImagingPageMixin:
         self._refresh_imaging_filters()
         filter_combo.activated.connect(self._on_imaging_filter_activated)
 
+        use_offsets_check = QCheckBox("Use Filter Offsets")
+        use_offsets_check.setToolTip(
+            "When the filter changes — here, on Equipment > Filter Wheel, or in a session — move the focuser "
+            "by the difference between the two filters' offsets, so you don't have to refocus. The offsets come "
+            "from the Filter Offsets assistant on the Focus screen; on by default once you have run it. "
+            "Remembered for this Pier.")
+        capture_form.addRow(use_offsets_check)
+        self._imaging_use_offsets_check = use_offsets_check
+        self._refresh_use_filter_offsets()
+        use_offsets_check.toggled.connect(self._on_use_filter_offsets_toggled)
+
         settings_layout.addWidget(capture_group)
 
         cooling_group = QGroupBox("Camera Cooling")

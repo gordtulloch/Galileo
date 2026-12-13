@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Imaging: "Use Filter Offsets" option at the bottom of Capture Settings.** When ticked, every filter change — the Imaging Filter box, the Filter Wheel page, Sessions and the remote-control surface — shifts the focuser by the difference between the two filters' offsets from the Focus screen's Filter Offsets assistant, so no refocus is needed. Previously offsets were always applied whenever any existed, with no way to turn them off. The choice is saved per Pier in the settings store (`imaging.use_filter_offsets`); until chosen it defaults to on once the assistant has produced offsets for that Pier, and the box updates when the assistant's dialog closes. New `observatory.use_filter_offsets` / `set_use_filter_offsets`. Inline help (`imaging`) and the wiki Imaging article updated; no new requirement (extends FOC-060).
+
 ### Changed
 
 - **Library screens: the alternating-row stripes in Sessions, Masters and Dedup lists are now a faint translucent white instead of the default grey,** so the content-area background picture shows through them like the rest of the Library. Visual only; no controls changed, so inline help and the wiki need no change.

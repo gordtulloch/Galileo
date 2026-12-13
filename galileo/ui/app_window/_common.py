@@ -364,7 +364,9 @@ def apply_filter_focus_offset(window, from_filter: str | None, to_filter: str) -
     focuser = get_focuser() if get_focuser is not None else None
     if focuser is None:
         return
-    from galileo.observatory import get_autofocus_params, get_filter_offset_steps
+    from galileo.observatory import get_autofocus_params, get_filter_offset_steps, use_filter_offsets
+    if not use_filter_offsets(window._current_pier):
+        return
     offsets = get_filter_offset_steps(window._current_pier)
     if not offsets:
         return

@@ -777,6 +777,7 @@ class FocusPage(QWidget):
         from galileo.ui.filter_offsets_dialog import FilterOffsetsDialog
         dialog = FilterOffsetsDialog(self)
         dialog.exec()
+        self._window._refresh_use_filter_offsets()      # the assistant may have just made offsets the default
 
     def start_autofocus(self) -> None:
         key = self._pier_key()

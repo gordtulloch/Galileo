@@ -100,6 +100,9 @@ def assemble_context(
     async def apply_filter_focus_offset(from_filter, to_filter):
         if focuser is None or not from_filter or from_filter == to_filter:
             return
+        from galileo.observatory import use_filter_offsets
+        if not use_filter_offsets(pier):
+            return
         params, offsets = autofocus_inputs()
         if not offsets:
             return
