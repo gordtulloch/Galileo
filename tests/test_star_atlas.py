@@ -790,7 +790,7 @@ def test_star_atlas_context_menu_offers_add_to_session(window, monkeypatch):
 
     menu = captured["menu"]
     actions = {a.text(): a for a in menu.actions() if not a.isSeparator()}
-    assert list(actions) == ["Goto", "Goto and Centre", "Sync", "Add to Session", "Save to Targets", "Park"]
+    assert list(actions) == ["Info", "Goto", "Goto and Centre", "Sync", "Add to Session", "Save to Targets", "Park"]
     assert not actions["Save to Targets"].isEnabled()     # no "kind": not known to be a fixed object
     assert actions["Add to Session"].isEnabled()
     assert not actions["Park"].isEnabled()        # no mount is connected in this test: Park/Unpark is offered but off
@@ -1478,26 +1478,36 @@ def test_star_atlas_failing_minor_kind_does_not_hide_the_others(view, monkeypatc
 @pytest.mark.requirement("TC-SKYMAP-020")
 @pytest.mark.priority("MVP")
 @pytest.mark.parametrize("parked, label", [(False, "Park"), (True, "Unpark")])
-def test_star_atlas_details_column_has_full_width_buttons_and_a_park_toggle(window, parked, label):
-    """SKYMAP-020: the details column has Goto, Goto and Centre, Sync and Add to Session, then a Park/Unpark
-    button, one per row; the last reads Park when the mount is unparked and Unpark when it is parked."""
-    from PySide6 import QtWidgets
+def test_star_atlas_has_no_details_column_and_parked_mount_greys_slew_actions(window, monkeypatch, parked, label):
+    """SKYMAP-020: there is no right-hand details column; the right-click menu has Info, and while the mount is
+    parked Goto, Goto and Centre and Sync are disabled and a "Telescope is parked" notice is shown."""
+    from unittest.mock import MagicMock
+    from PySide6 import QtCore, QtWidgets
+    from galileo.ui.star_atlas import StarAtlasView
+
     class _Mount:
         async def get_status(self):
             return {"at_park": parked, "right_ascension": 1.0, "declination": 10.0}
 
+    captured = {}
+
+    class _NoExecMenu(QtWidgets.QMenu):
+        def exec(self, pos=None):
+            captured["menu"] = self
+            return None
+
+    monkeypatch.setattr(QtWidgets, "QMenu", _NoExecMenu)
     _two_piers(window)
     window._device_pages["mount"]["adapter"] = _Mount()
+    window._notice_toasts = MagicMock()
     page = window._build_star_atlas_page()
-    names = ["Goto", "Goto and Centre", "Sync", "Add to Session"]
-    buttons = {b.text(): b for b in page.findChildren(QtWidgets.QPushButton)}
-    assert all(n in buttons for n in names), "Goto and Centre is now a button, not only a menu item"
-    assert not buttons["Goto and Centre"].isEnabled(), "needs a selected object, like Goto"
-    _poll(window)             # the park state arrives with the off-thread mount poll
-    window._star_atlas_refresh_markers()
-    park = next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() in ("Park", "Unpark"))
-    assert park.text() == label and park.isEnabled()
-    column = buttons["Goto"].parentWidget().layout()
-    nested = next(column.itemAt(i).layout() for i in range(column.count()) if column.itemAt(i).layout() is not None
-                  and column.itemAt(i).layout().indexOf(buttons["Goto"]) >= 0)
-    assert [nested.itemAt(i).widget().text() for i in range(nested.count())] == [*names, label]
+    texts = {b.text() for b in page.findChildren(QtWidgets.QPushButton)}
+    assert not texts & {"Goto", "Goto and Centre", "Sync", "Add to Session", "Park", "Unpark"}
+    view = page.findChildren(StarAtlasView)[0]
+    vega = {"name": "Vega", "ra_deg": 279.2347, "dec_deg": 38.7837, "alt": 60.0, "type": "Star"}
+    view.contextMenuRequested.emit(vega, QtCore.QPoint(10, 10), None)
+    actions = {a.text(): a for a in captured["menu"].actions() if not a.isSeparator()}
+    assert actions["Info"].isEnabled() and label in actions
+    for name in ("Goto", "Goto and Centre", "Sync"):
+        assert actions[name].isEnabled() is (not parked)
+    assert window._notice_toasts.notify.called is parked

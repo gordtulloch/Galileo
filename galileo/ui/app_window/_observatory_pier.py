@@ -490,6 +490,29 @@ class AppWindowObservatoryPierMixin:
         always auto-connects regardless of this setting)."""
         return bool(getattr(self._current_pier, "connect_on_startup", True))
 
+    def open_control_panel_on_startup(self: AppWindowState) -> None:
+        """Preload Equipment > Control Panel at start-up with the INDI server set up for the selected Pier
+        (its own, else one saved on another Equipment page) and connect it. The screen shown stays the
+        Dashboard. Does nothing when the Pier has no INDI server."""
+        state = self._device_pages.get("aux")
+        if state is None or self._current_pier is None:
+            return
+        try:
+            from galileo.observatory import find_indi_server
+            found = find_indi_server(self._current_pier)
+        except Exception:
+            logger.exception("Could not read the saved INDI server")
+            return
+        if found is None:
+            return
+        reload = state.get("reload")
+        if reload is not None:
+            reload()                    # fill the server field from the Pier's configuration
+        if state.get("server") is None:
+            auto = state.get("autoconnect")
+            if auto is not None and self._startup_autoconnect_allowed():
+                auto()
+
     def _pier_is_connected(self: AppWindowState) -> bool:
         """Whether any device registered for the current Pier is currently
         connected — decides whether the top bar shows Connect or Disconnect."""

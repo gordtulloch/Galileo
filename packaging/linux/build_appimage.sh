@@ -20,8 +20,11 @@ cp -R dist/Galileo "$APPDIR/usr/lib/galileo"
 # gio/gvfs/dconf modules ("undefined symbol: g_task_set_static_name") and corrupts Qt's use of them.
 find "$APPDIR/usr/lib/galileo" \( -name 'libglib-2.0.so*' -o -name 'libgio-2.0.so*' -o -name 'libgobject-2.0.so*' \
     -o -name 'libgmodule-2.0.so*' -o -name 'libgthread-2.0.so*' \) -delete
-cp assets/images/logo.png "$APPDIR/galileo.png"
+cp assets/images/galileo-256.png "$APPDIR/galileo.png"
 cp "$APPDIR/galileo.png" "$APPDIR/.DirIcon"
+# hicolor copy too, so launchers that integrate the AppImage find the icon by name
+mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+cp "$APPDIR/galileo.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/galileo.png"
 
 cat > "$APPDIR/galileo.desktop" <<'DESKTOP'
 [Desktop Entry]

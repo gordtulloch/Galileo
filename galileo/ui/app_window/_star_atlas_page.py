@@ -180,85 +180,73 @@ class AppWindowStarAtlasPageMixin:
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(24, 20, 24, 20)
 
+        heading_row = QHBoxLayout()
         heading = QLabel("Star Atlas")
         heading.setObjectName("PageTitle")
-        content_layout.addWidget(heading)
+        heading_row.addWidget(heading)
+        heading_row.addStretch(1)
+        controls_btn = QPushButton("Hide Controls")
+        controls_btn.setCheckable(True)
+        controls_btn.setToolTip("Hide or show the Sky View controls on the left for a nearly full-screen chart")
+        controls_btn.setProperty("helpKey", "hide controls")
+        heading_row.addWidget(controls_btn)
+        content_layout.addLayout(heading_row)
 
-        body = QHBoxLayout()
-        body.setSpacing(16)
-        body.addWidget(view, 1)
+        def toggle_controls(hidden: bool) -> None:
+            criteria.setVisible(not hidden)
+            controls_btn.setText("Show Controls" if hidden else "Hide Controls")
 
-        details = QFrame()
-        details.setObjectName("DeviceSlotPanel")
-        details.setFixedWidth(230)
-        details_layout = QVBoxLayout(details)
-        details_form = QFormLayout()
-        detail_values = {}
-        for key, label in (("name", "Name"), ("type", "Type"), ("mag", "Magnitude"), ("const", "Constellation"),
-                           ("ra", "RA (J2000)"), ("dec", "Dec (J2000)"), ("alt", "Altitude"), ("az", "Azimuth")):
-            value = QLabel("—")
-            value.setWordWrap(True)
-            detail_values[key] = value
-            details_form.addRow(label, value)
-        details_layout.addLayout(details_form)
+        controls_btn.toggled.connect(toggle_controls)
 
-        action_row = QVBoxLayout()      # one full-width button per row, so no label is clipped
-        action_row.setSpacing(6)
-        detail_goto_btn = QPushButton("Goto")
-        detail_goto_btn.setToolTip("Slew the current Pier's mount to this object")
-        detail_centre_btn = QPushButton("Goto and Centre")
-        detail_centre_btn.setToolTip(
-            "Slew the current Pier's mount to this object, then plate solve (using the Solve screen's "
-            "settings) to centre it")
-        detail_sync_btn = QPushButton("Sync")
-        detail_sync_btn.setToolTip("Tell the current Pier's mount it is pointing at this object")
-        detail_session_btn = QPushButton("Add to Session")
-        detail_session_btn.setToolTip("Create a new session pre-populated with a Target block for this object")
-        for btn in (detail_goto_btn, detail_centre_btn, detail_sync_btn, detail_session_btn):
-            btn.setEnabled(False)
-            action_row.addWidget(btn)
-        # Not tied to the selected object: it parks or unparks the Pier's mount, whichever is next.
-        detail_park_btn = QPushButton("Park")
-        detail_park_btn.setEnabled(False)
-        action_row.addWidget(detail_park_btn)
-        details_layout.addLayout(action_row)
-
-        hint = QLabel("Click an object to identify it. Double-click to centre and track it. "
-                      "Drag to pan, scroll to zoom. Right-click to Goto/Sync an object, "
-                      "or Goto any point in the sky.")
-        hint.setObjectName("StatusHint")
-        hint.setWordWrap(True)
-        details_layout.addWidget(hint)
-        details_layout.addStretch(1)
-        body.addWidget(details)
-        content_layout.addLayout(body, 1)
+        view.setToolTip("Click an object to identify it. Double-click to centre and track it. "
+                        "Drag to pan, scroll to zoom. Right-click an object for Info, Goto and Sync, "
+                        "or Goto any point in the sky.")
+        content_layout.addWidget(view, 1)
 
         layout.addWidget(criteria)
         layout.addWidget(content, 1)
 
         # --- wiring -----------------------------------------------------------
 
-        def show_object(obj: dict) -> None:
+        def object_info(obj: dict) -> list[tuple[str, str]]:
             from galileo.planning.sky_atlas import constellation_for
-            detail_values["name"].setText(obj["name"] + (f" ({obj['designation']})" if obj.get("designation") else ""))
-            detail_values["type"].setText(obj["type"])
-            detail_values["mag"].setText(f"{obj['mag']:.1f}" if obj["mag"] < 90.0 else "—")
             try:
-                detail_values["const"].setText(constellation_for(obj["ra_deg"], obj["dec_deg"]))
+                const = constellation_for(obj["ra_deg"], obj["dec_deg"])
             except Exception:
                 logger.exception("Could not compute constellation for %s", obj["name"])
-                detail_values["const"].setText("—")
-            detail_values["ra"].setText(format_ra(obj["ra_deg"]))
-            detail_values["dec"].setText(format_dec(obj["dec_deg"]))
-            refresh_altaz()
+                const = "—"
+            alt, az = view._altaz_of(obj)
+            return [
+                ("Name", obj["name"] + (f" ({obj['designation']})" if obj.get("designation") else "")),
+                ("Type", str(obj["type"])),
+                ("Magnitude", f"{obj['mag']:.1f}" if obj["mag"] < 90.0 else "—"),
+                ("Constellation", const),
+                ("RA (J2000)", format_ra(obj["ra_deg"])),
+                ("Dec (J2000)", format_dec(obj["dec_deg"])),
+                ("Altitude", f"{alt:.1f}°" + ("  (below horizon)" if alt < 0 else "")),
+                ("Azimuth", f"{az:.1f}°"),
+            ]
+
+        def show_info(obj: dict) -> None:
+            from PySide6.QtWidgets import QDialog, QDialogButtonBox
+            dlg = QDialog(view)
+            dlg.setWindowTitle(f"Info: {obj['name']}")
+            dlg_layout = QVBoxLayout(dlg)
+            info_form = QFormLayout()
+            for label, value in object_info(obj):
+                lbl = QLabel(value)
+                lbl.setWordWrap(True)
+                lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                info_form.addRow(label, lbl)
+            dlg_layout.addLayout(info_form)
+            buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+            buttons.rejected.connect(dlg.reject)
+            dlg_layout.addWidget(buttons)
+            dlg.setMinimumWidth(320)
+            dlg.exec()
 
         def refresh_altaz() -> None:
-            obj = view.selected
-            if obj is None:
-                return
-            alt, az = view._altaz_of(obj)
-            detail_values["alt"].setText(f"{alt:.1f}°" + ("  (below horizon)" if alt < 0 else ""))
-            detail_values["az"].setText(f"{az:.1f}°")
+            pass
 
         def find_object() -> None:
             query = find_edit.text().strip()
@@ -341,64 +329,25 @@ class AppWindowStarAtlasPageMixin:
         lon_spin.editingFinished.connect(set_site)
         mag_spin.valueChanged.connect(lambda v: view.set_option("mag_limit", v))
         dso_mag_spin.valueChanged.connect(lambda v: view.set_option("dso_mag_limit", v))
-        view.objectSelected.connect(show_object)
         view.objectSelected.connect(self._set_current_object)
-
-        def on_selection_changed(obj) -> None:
-            has_obj = obj is not None
-            # A satellite crosses the sky in minutes: there is nothing to slew to, sync on or plan.
-            targetable = has_obj and obj.get("type") != "Satellite"
-            detail_goto_btn.setEnabled(targetable)
-            detail_centre_btn.setEnabled(targetable)
-            detail_sync_btn.setEnabled(targetable)
-            detail_session_btn.setEnabled(targetable)
-            if not has_obj:
-                for key in detail_values:
-                    detail_values[key].setText("—")
-
-        view.selectionChanged.connect(on_selection_changed)
 
         from galileo.mount_ops import MountOps as _MountOps
         panel_mount_ops = _MountOps(lambda: (self._device_pages.get("mount") or {}).get("adapter"))
-        park_state = {"at_park": False}
 
-        def refresh_park_button() -> None:
-            """Label the button for what it will do: Park when the mount is unparked, Unpark when parked.
-            The park state comes from the same off-thread mount poll as the telescope reticles (SKYMAP-090),
-            so this never reads the mount on the UI thread. Disabled, with the reason, when no mount is
-            connected; a mount that doesn't say is offered as Park."""
-            from galileo.current_object import pier_key
-            connected = (self._device_pages.get("mount") or {}).get("adapter") is not None
-            pointing = self._pier_pointing.get(pier_key(self._current_pier)) or {}
-            park_state["at_park"] = bool(connected and pointing.get("at_park"))
-            verb = "Unpark" if park_state["at_park"] else "Park"
-            detail_park_btn.setText(verb)
-            detail_park_btn.setEnabled(connected)
-            detail_park_btn.setToolTip(f"{verb} the current Pier's mount" if connected
-                                       else "No mount is connected — connect it on Equipment > Mount")
-
-        def on_park_clicked() -> None:
-            verb = "Unpark" if park_state["at_park"] else "Park"
-            outcome = panel_mount_ops.unpark() if park_state["at_park"] else panel_mount_ops.park()
-            if outcome.ok:
-                self._window.statusBar().showMessage(f"Mount {verb.lower()} requested.", 4000)
-            else:
-                self._window.statusBar().showMessage(f"{verb}: {outcome.message or 'failed — see log.'}", 6000)
-            self._poll_pier_pointing(on_done=refresh_markers)     # re-read soon, so the label follows
-
-        detail_park_btn.clicked.connect(on_park_clicked)
-        detail_goto_btn.clicked.connect(
-            lambda: self._mount_to_object("goto", view.selected) if view.selected is not None else None)
-        detail_centre_btn.clicked.connect(
-            lambda: self._mount_to_object("goto", view.selected, then_solve=True) if view.selected is not None else None)
-        detail_sync_btn.clicked.connect(
-            lambda: self._mount_to_object("sync", view.selected) if view.selected is not None else None)
-        detail_session_btn.clicked.connect(
-            lambda: self._add_to_session(view.selected["name"], view.selected["ra_deg"], view.selected["dec_deg"])
-            if view.selected is not None else None)
+        def mount_parked() -> bool:
+            status = panel_mount_ops.status()
+            return bool((status or {}).get("at_park"))
 
         def show_context_menu(obj, global_pos, sky_point=None) -> None:
+            parked = mount_parked()
+            if parked and obj is not None:
+                self._notice_toasts.notify("Telescope is parked", "Cannot slew.", "warning")
             menu = QMenu(view)
+            info = menu.addAction("Info")
+            info.setToolTip("Show the details of this object")
+            info.setEnabled(obj is not None)
+            info.triggered.connect(lambda: show_info(obj))
+            menu.addSeparator()
             goto = menu.addAction("Goto")
             goto.setToolTip("Slew the current Pier's mount to this object or sky position")
             goto_centre = menu.addAction("Goto and Centre")
@@ -451,9 +400,12 @@ class AppWindowStarAtlasPageMixin:
 
             park_action.triggered.connect(do_park)
             is_satellite = obj is not None and obj.get("type") == "Satellite"
-            goto.setEnabled((obj is not None or sky_point is not None) and not is_satellite)
+            goto.setEnabled((obj is not None or sky_point is not None) and not is_satellite and not parked)
             goto_centre.setEnabled(goto.isEnabled())
-            sync.setEnabled(obj is not None and not is_satellite)
+            sync.setEnabled(obj is not None and not is_satellite and not parked)
+            if parked:
+                for act in (goto, goto_centre, sync):
+                    act.setToolTip("Telescope is parked, cannot slew")
             add_to_session.setEnabled(obj is not None and not is_satellite)
 
             def do_goto(then_solve: bool = False) -> None:
@@ -525,7 +477,6 @@ class AppWindowStarAtlasPageMixin:
         def refresh_markers() -> None:
             view.set_pier_markers(self.pier_markers())
             view.set_current_objects(self.atlas_current_objects())      # SKYMAP-130
-            refresh_park_button()
 
         def poll_markers() -> None:
             view.reload_saved_targets()       # a target saved on another node arrives by replication, not the bus

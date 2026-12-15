@@ -438,6 +438,19 @@ def get_device_config(
     )
 
 
+def find_indi_server(pier: PierRecord) -> tuple[str, int] | None:
+    """The INDI ``(server, port)`` saved for *pier*: the Control Panel's own, else the first one any other
+    Equipment page saved (camera, mount, ...). ``None`` when the Pier has no INDI server configured."""
+    from galileo.library.models.device_config import DeviceConfigRecord
+    own = get_device_config(pier, "aux")
+    if own is not None and own.driver == "INDI" and (own.server or "").strip():
+        return own.server.strip(), own.port
+    for rec in DeviceConfigRecord.select().where(DeviceConfigRecord.pier == pier).order_by(DeviceConfigRecord.id):
+        if rec.driver == "INDI" and (rec.server or "").strip():
+            return rec.server.strip(), rec.port
+    return None
+
+
 def save_device_config(
     pier: PierRecord,
     category: str,

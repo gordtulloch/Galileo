@@ -3,9 +3,9 @@
 
 The Star Atlas is a planetarium: a live map of the sky as seen from your observatory, with stars, deep-sky objects, the Sun, Moon and planets, and the position of each telescope. Use it to see what is up, find an object, and send your mount to it.
 
-**Left:** the time, site and display options. **Centre:** the sky map. **Right:** details of the object you have selected, with buttons to act on it.
+**Left:** the time, site and display options (hide them with **Hide Controls**). **Rest of the screen:** the sky map. Right-click an object and choose **Info** for its details.
 
-**On the map:** click an object to identify it; double-click to centre and track it; drag to pan; scroll to zoom. Right-click an object to *Goto*, *Sync*, *Add to Session*, *Save to Targets* or *Park*/*Unpark* the mount, or right-click empty sky to Goto that point.
+**On the map:** click an object to identify it; double-click to centre and track it; drag to pan; scroll to zoom. Right-click an object for *Info*, *Goto*, *Sync*, *Add to Session*, *Save to Targets* or *Park*/*Unpark* the mount, or right-click empty sky to Goto that point.
 
 The site follows the Observatory selected in the top bar; edit it there for a permanent change.
 
@@ -125,41 +125,17 @@ Choose another deep-sky catalog to draw on the map.
 
 Stops drawing this catalog's objects on the map.
 
-## Name
+## Hide Controls
 
-The selected object's name, with its catalog designation if it has one.
+Hides the Sky View controls on the left so the map fills nearly the whole screen. The button then reads **Show Controls**.
 
-## Type
+## Info
 
-What kind of object it is: star, galaxy, nebula, cluster, planet and so on.
-
-## Magnitude
-
-How bright it appears. Smaller numbers are brighter; negative is brighter than a zero-magnitude star.
-
-## Constellation
-
-The constellation it lies in.
-
-## RA (J2000)
-
-Its right ascension on the J2000 sky grid.
-
-## Dec (J2000)
-
-Its declination on the J2000 sky grid.
-
-## Altitude
-
-How high it is above the horizon at the time shown, in degrees. Negative means below the horizon.
-
-## Azimuth
-
-Its compass direction at the time shown, in degrees from north through east.
+Right-click an object and choose Info to open a dialog with its name (and catalog designation), type, magnitude, constellation, RA and Dec (J2000), and its altitude and azimuth at the time shown (altitude is negative below the horizon).
 
 ## Goto
 
-Slews the current Pier's mount to the selected object. The mount must be connected and unparked, and the target above any limits set on the Mount page. The object becomes the Pier's current object.
+Slews the current Pier's mount to the object. Greyed out while the mount is parked (right-clicking an object then says "Telescope is parked"). The mount must be connected and unparked, and the target above any limits set on the Mount page. The object becomes the Pier's current object.
 
 ## Goto and Centre
 
@@ -175,7 +151,7 @@ Creates a new session on Planning › Sessions that already contains a Target bl
 
 ## Park
 
-The last button in the details column parks or unparks the current Pier's mount, whichever is next: it reads **Park** while the mount is unparked and **Unpark** while it is parked, and updates every few seconds. It does not depend on the selected object. Disabled when no mount is connected.
+The right-click menu entry parks or unparks the current Pier's mount, whichever is next: it reads **Park** while the mount is unparked and **Unpark** while it is parked, and updates every few seconds. It does not depend on the selected object. Disabled when no mount is connected.
 
 ## Save to Targets
 

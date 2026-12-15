@@ -96,6 +96,7 @@ class AppWindowLibraryEquipmentMixin:
             on_select=lambda cat_id: device_stack.setCurrentIndex(device_pages[cat_id]),
         )
         self._nav_columns.append(secondary)
+        self._equipment_nav = secondary
         device_stack.setCurrentIndex(device_pages["camera"])
 
         layout.addWidget(secondary)

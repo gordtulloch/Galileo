@@ -588,7 +588,18 @@ class AppWindowAuxPageMixin:
                     server_edit.setText(cfg.server)
                     port_spin.setValue(cfg.port)
                 else:
-                    apply_session_connection(self, None, server_edit, port_spin)
+                    found = None
+                    if self._current_pier is not None:
+                        from galileo.observatory import find_indi_server
+                        try:
+                            found = find_indi_server(self._current_pier)
+                        except Exception:
+                            logger.exception("Could not look up the Pier's INDI server")
+                    if found is not None:   # the server set up on another Equipment page
+                        server_edit.setText(found[0])
+                        port_spin.setValue(found[1])
+                    else:
+                        apply_session_connection(self, None, server_edit, port_spin)
             finally:
                 server_edit.blockSignals(False)
                 port_spin.blockSignals(False)

@@ -66,6 +66,7 @@ def main() -> None:
     # instance() is typed as QCoreApplication; a running one here is always the QApplication we create.
     app = cast(QApplication, QApplication.instance() or QApplication(sys.argv))
     app.setApplicationName("Galileo")
+    app.setDesktopFileName("galileo")  # matches galileo.desktop in the AppImage, so Wayland shells show its icon
     app.setOrganizationName("GordTulloch")
     if _ICON_PATH.exists():
         app.setWindowIcon(QIcon(str(_ICON_PATH)))
@@ -126,6 +127,10 @@ def main() -> None:
     if progress is not None:
         progress.finish()
     window.show()
+    try:
+        window.open_control_panel_on_startup()   # an INDI server saved under Equipment > Control Panel
+    except Exception:
+        logger.exception("Could not open the Control Panel at start-up")
 
     if splash is not None:
         _schedule_splash_finish(splash, getattr(window, "_window", None), splash_started_at)
