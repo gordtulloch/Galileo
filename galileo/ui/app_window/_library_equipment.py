@@ -5,11 +5,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from ._common import EQUIPMENT_CATEGORIES, OPTIONS_SECTION, LIBRARY_ITEMS, QWidget
 from ._widgets import _NavColumn
 from galileo.ui.help import tag_help_screen
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     # See _state.py: every method below takes an explicit `self:
@@ -98,6 +101,42 @@ class AppWindowLibraryEquipmentMixin:
         self._nav_columns.append(secondary)
         self._equipment_nav = secondary
         device_stack.setCurrentIndex(device_pages["camera"])
+
+        def refresh_control_panel_button() -> None:
+            """Show Control Panel only when the selected Pier has an INDI server configured or a plugin adds a tab
+            to it: the page browses an INDI server, so otherwise there is nothing for it to show."""
+            has_indi = False
+            try:
+                # A plugin with a tab on this page (INDI Server) must stay reachable with no INDI device yet:
+                # it is how a user installs the server in the first place.
+                pm = getattr(self, "_plugin_manager", None)
+                has_indi = bool(pm is not None and pm.get_ui_registry().get_equipment_panels("aux"))
+            except Exception:
+                logger.exception("Could not check for Control Panel plugin tabs")
+            if not has_indi and self._current_pier is not None:
+                try:
+                    from galileo.observatory import find_indi_server
+                    has_indi = find_indi_server(self._current_pier) is not None
+                except Exception:
+                    logger.exception("Could not check for a configured INDI server")
+            (secondary.show_item if has_indi else secondary.hide_item)("aux")
+            if not has_indi and device_stack.currentIndex() == device_pages["aux"]:
+                secondary.select("camera")
+
+        self._refresh_control_panel_button = refresh_control_panel_button
+        # Saving a device on another Equipment page can add the first INDI server, so look again whenever
+        # the Equipment screen comes into view as well as on a Pier change.
+        from PySide6.QtCore import QEvent, QObject
+
+        class _ShowWatcher(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QEvent.Type.Show:
+                    refresh_control_panel_button()
+                return False
+
+        watcher = _ShowWatcher(page)
+        page.installEventFilter(watcher)
+        refresh_control_panel_button()
 
         layout.addWidget(secondary)
         layout.addWidget(device_stack, 1)

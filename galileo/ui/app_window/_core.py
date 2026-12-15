@@ -31,6 +31,10 @@ if TYPE_CHECKING:
     from ._threads import _ThumbnailPackThread
 
 
+# Primary sections whose first show is slow enough to warrant the progress panel: id -> label.
+_SLOW_SECTIONS = {"planning": "Planning (computing tonight's sky)"}
+
+
 class AppWindowCoreMixin:
     def __init__(self) -> None:
         if not _HAS_QT:
@@ -169,6 +173,27 @@ class AppWindowCoreMixin:
     def show(self: AppWindowState) -> None:
         if _HAS_QT and hasattr(self, "_window"):
             self._window.showMaximized()
+
+    def show_hidden_until_painted(self: AppWindowState) -> None:
+        """Map the window fully transparent with a dark backing, so the platform's white default never flashes.
+
+        Pair with :meth:`reveal`, which fades it in once Qt has painted it (the splash stays up meanwhile).
+        """
+        if not (_HAS_QT and hasattr(self, "_window")):
+            return
+        from PySide6.QtGui import QColor, QPalette
+        window = self._window
+        pal = window.palette()
+        pal.setColor(QPalette.ColorRole.Window, QColor(20, 24, 32))
+        window.setPalette(pal)
+        window.setAutoFillBackground(True)
+        window.setWindowOpacity(0.0)
+        window.showMaximized()
+
+    def reveal(self: AppWindowState) -> None:
+        """Make a window shown by :meth:`show_hidden_until_painted` visible."""
+        if _HAS_QT and hasattr(self, "_window"):
+            self._window.setWindowOpacity(1.0)
 
     def _build_top_bar(self: AppWindowState) -> QWidget:
         from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QComboBox, QPushButton, QCheckBox
@@ -401,7 +426,15 @@ class AppWindowCoreMixin:
 
         def _on_section_selected(section_id: str) -> None:
             self._current_primary_section = section_id
-            stack.setCurrentWidget(pages[section_id])
+            # Planning computes the night's day/night bands and starts forecast fetches as it is shown, which
+            # takes a noticeable moment: show the same progress panel as a Pier switch.
+            from contextlib import nullcontext
+            from galileo.ui import startup_progress
+            slow = section_id in _SLOW_SECTIONS and bool(self._window.isVisible())
+            with (startup_progress.transient_progress(1) if slow else nullcontext(False)):
+                if slow:
+                    startup_progress.report(f"Opening {_SLOW_SECTIONS[section_id]}")
+                stack.setCurrentWidget(pages[section_id])
             # The library is about the whole catalog, not any one Pier's equipment.
             for widget in (self._pier_label, self._pier_combo, self._pier_edit_btn, self._pier_delete_btn,
                            self._pier_connect_startup_check, self._pier_connect_btn, self._pier_autoconfigure_btn):

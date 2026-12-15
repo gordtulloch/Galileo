@@ -137,13 +137,13 @@ def _device_tabs(page):
 @pytest.mark.requirement("TC-EQP-AUX-010")
 @pytest.mark.priority("P2")
 def test_tc_eqp_aux_010_page_is_one_connection_line(window):
-    """EQP-AUX-010: the page has a single Server/Port/Connect line at the top, Save, and no tabs until connected."""
+    """EQP-AUX-010: the page has a single Server/Port/Connect line at the top and no tabs until connected."""
     page = window._build_aux_page()
     labels = {w.text() for w in page.findChildren(QtWidgets.QLabel)}
     assert {"Server", "Port"} <= labels and "Log" not in labels
     assert not (labels & {"Driver", "Device"})  # INDI only: no driver choice, no single-device picker
     assert not page.findChildren(QtWidgets.QComboBox)
-    for text in ("Connect", "Save"):
+    for text in ("Connect",):
         _button(page, text)
     assert not [b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Scan"]
     assert not page.findChildren(QtWidgets.QPlainTextEdit)  # no log pane: events are notices (NOTE-010)
@@ -303,12 +303,8 @@ def test_tc_eqp_aux_020_many_devices_do_not_grow_the_window(window):
 
 @pytest.mark.requirement("TC-EQP-AUX-020")
 @pytest.mark.priority("P2")
-def test_tc_eqp_aux_020_save_keeps_only_server_and_port(window):
-    """EQP-AUX-020: Save stores INDI, the server and the port for the Pier, with no device name."""
-    from galileo.observatory import create_observatory, create_pier, get_device_config
+def test_tc_eqp_aux_020_has_no_save_or_delete_button(window):
+    """EQP-AUX-020: the Control Panel page has no Save or Delete button (nothing on it needs saving)."""
     page = window._build_aux_page()
-    window._current_pier = create_pier(create_observatory("Aux Obs"), "Pier A")
-    next(e for e in page.findChildren(QtWidgets.QLineEdit) if e.placeholderText()).setText("stellarmate.local")
-    _button(page, "Save").click()
-    cfg = get_device_config(window._current_pier, "aux")
-    assert (cfg.driver, cfg.server, cfg.device_name) == ("INDI", "stellarmate.local", None)
+    texts = {b.text() for b in page.findChildren(QtWidgets.QPushButton)}
+    assert not texts & {"Save", "Delete"}

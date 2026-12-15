@@ -448,6 +448,17 @@ class AppWindowStarAtlasPageMixin:
                     self._save_target(target)       # publishes SavedTargetsChangedEvent, which replots the atlas
 
             save_target.triggered.connect(do_save_target)
+            # Entries that cannot be chosen read as grey italics (the theme leaves them looking like the rest).
+            from PySide6.QtGui import QColor, QPalette
+            pal = menu.palette()
+            for role in (QPalette.ColorRole.Text, QPalette.ColorRole.WindowText, QPalette.ColorRole.ButtonText):
+                pal.setColor(QPalette.ColorGroup.Disabled, role, QColor("#8a8a8a"))
+            menu.setPalette(pal)
+            for act in menu.actions():
+                if not act.isSeparator() and not act.isEnabled():
+                    f = act.font()
+                    f.setItalic(True)
+                    act.setFont(f)
             menu.exec(global_pos)
 
         view.contextMenuRequested.connect(show_context_menu)

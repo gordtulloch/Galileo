@@ -171,7 +171,7 @@ def test_tc_help_010_every_help_file_belongs_to_a_screen(window):
     audit_window(window)  # builds the lazily-built Library screens
     screens = {str(w.property(SCREEN_PROPERTY)) for w in window._window.findChildren(QtWidgets.QWidget)
                if w.property(SCREEN_PROPERTY)}
-    dialogs = {"imaging.flats", "imaging.darks", "imaging.framing", "imaging.refocus"}  # tagged when opened, not built up front
+    dialogs = {"imaging.flats", "imaging.darks", "imaging.framing", "imaging.refocus", "autoconfigure"}  # tagged when opened, not built up front
     orphans = set(help_content.screen_ids()) - screens - dialogs - {help_content.COMMON}
     assert orphans == set(), f"help files with no matching screen: {sorted(orphans)}"
 

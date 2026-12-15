@@ -126,14 +126,18 @@ def main() -> None:
     startup_progress.set_reporter(None)
     if progress is not None:
         progress.finish()
-    window.show()
+    if splash is not None:
+        # Keep the splash as the only thing on screen until the window has painted (no white flash in the dark).
+        window.show_hidden_until_painted()
+    else:
+        window.show()
     try:
         window.open_control_panel_on_startup()   # an INDI server saved under Equipment > Control Panel
     except Exception:
         logger.exception("Could not open the Control Panel at start-up")
 
     if splash is not None:
-        _schedule_splash_finish(splash, getattr(window, "_window", None), splash_started_at)
+        _schedule_splash_finish(splash, getattr(window, "_window", None), splash_started_at, window.reveal)
     else:
         set_notices_enabled(True)
 
@@ -188,14 +192,16 @@ def _run_auto_calibration(args: list[str]) -> int:
     return auto_calibration_main()
 
 
-def _schedule_splash_finish(splash, main_window, started_at: float) -> None:
-    """Keep the splash visible until Qt has had time to paint the main window."""
+def _schedule_splash_finish(splash, main_window, started_at: float, reveal=None) -> None:
+    """Keep the splash visible until Qt has had time to paint the main window, then reveal it."""
     from PySide6.QtCore import QTimer
 
     elapsed_ms = int((time.monotonic() - started_at) * 1000)
     delay_ms = max(_SPLASH_PAINT_GRACE_MS, _SPLASH_MINIMUM_MS - elapsed_ms)
 
     def finish() -> None:
+        if reveal is not None:
+            reveal()
         splash.finish(main_window)
         from galileo.notices import set_notices_enabled
         set_notices_enabled(True)               # NOTE-060: start-up is over; from here on events are announced

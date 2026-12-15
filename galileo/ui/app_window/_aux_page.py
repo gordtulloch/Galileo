@@ -77,7 +77,7 @@ class AppWindowAuxPageMixin:
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QLabel,
             QLineEdit, QSpinBox, QDoubleSpinBox, QPushButton,
-            QMessageBox, QSlider, QTabWidget, QButtonGroup,
+            QSlider, QTabWidget, QButtonGroup, QComboBox,
             QScrollArea, QFrame, QSizePolicy,
         )
         from PySide6.QtCore import QTimer, Qt
@@ -147,8 +147,8 @@ class AppWindowAuxPageMixin:
             if not multi:
                 return lambda: row
             column = QVBoxLayout()
-            column.setSpacing(2)
-            row.addLayout(column)
+            column.setSpacing(4)
+            row.addLayout(column, 1)  # the column takes the spare width, so fields aren't squeezed
             for w in label_widgets:
                 row.setAlignment(w, Qt.AlignmentFlag.AlignTop)
 
@@ -169,6 +169,36 @@ class AppWindowAuxPageMixin:
             name_label.setFixedWidth(_PROP_LABEL_WIDTH)
             name_label.setToolTip(prop.label)
             row.addWidget(name_label)
+
+            if prop.rule == "OneOfMany" and len(prop.elements) > 3:
+                # A long exclusive choice (baud rate, port, mode...) reads better as a dropdown.
+                combo = QComboBox()
+                names: list[str] = []
+                for el in prop.elements:
+                    combo.addItem(el.label)
+                    names.append(el.name)
+                    if el.value:
+                        combo.setCurrentIndex(len(names) - 1)
+                combo.setEnabled(prop.perm != "ro")
+                row.addWidget(combo)
+
+                def _on_activated(index: int) -> None:
+                    write(prop.name, {names[index]: True})
+                combo.activated.connect(_on_activated)
+
+                def _refresh_combo(p) -> None:
+                    dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: 14px;")
+                    if combo.view().isVisible():
+                        return  # don't yank the list from under the user
+                    for el in p.elements:
+                        if el.value and el.name in names:
+                            combo.blockSignals(True)
+                            combo.setCurrentIndex(names.index(el.name))
+                            combo.blockSignals(False)
+                            break
+
+                row.addStretch(1)
+                return row_widget, _refresh_combo
 
             exclusive = prop.rule in ("OneOfMany", "AtMostOne")
             group = QButtonGroup(row_widget)
@@ -266,7 +296,8 @@ class AppWindowAuxPageMixin:
 
             set_btn = QPushButton("Set")
             set_btn.setObjectName("AccentButton")
-            set_btn.setEnabled(prop.perm != "ro")
+            if prop.perm == "ro":
+                set_btn.hide()  # nothing to send for a read-only property (never setVisible(True): a parentless widget would flash as a window)
             row.addWidget(set_btn)
 
             def _on_set() -> None:
@@ -312,18 +343,29 @@ class AppWindowAuxPageMixin:
 
             edits: list[tuple[Any, str]] = []
             line_for = _element_rows(row, len(prop.elements) > 1, (dot, name_label))
+            _fm = name_label.fontMetrics()
+            _label_w = max((_fm.horizontalAdvance(e.label) for e in prop.elements), default=0) + 12
             for el in prop.elements:
                 line = line_for()
+                line.setSpacing(10)  # padding between a field's label and its box
                 if len(prop.elements) > 1:
-                    line.addWidget(QLabel(el.label))
-                edit = QLineEdit(str(el.value) if el.value is not None else "")
-                edit.setEnabled(prop.perm != "ro")
+                    _el_label = QLabel(el.label)
+                    _el_label.setFixedWidth(_label_w)  # aligns the boxes into one column
+                    line.addWidget(_el_label)
+                if prop.perm == "ro":
+                    # Read-only values are plain text, not an entry box (still selectable for copying).
+                    edit = QLabel(str(el.value) if el.value is not None else "")
+                    edit.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                    edit.setWordWrap(True)
+                else:
+                    edit = QLineEdit(str(el.value) if el.value is not None else "")
                 line.addWidget(edit, 1)
                 edits.append((edit, el.name))
 
             set_btn = QPushButton("Set")
             set_btn.setObjectName("AccentButton")
-            set_btn.setEnabled(prop.perm != "ro")
+            if prop.perm == "ro":
+                set_btn.hide()  # nothing to send for a read-only property (never setVisible(True): a parentless widget would flash as a window)
             row.addWidget(set_btn)
 
             def _on_set() -> None:
@@ -341,7 +383,7 @@ class AppWindowAuxPageMixin:
                     if value is not None and edit.text() != str(value):
                         edit.setText(str(value))
 
-            row.addStretch(1)  # controls sit left, beside the label column
+            row.setContentsMargins(0, 0, 8, 0)  # fields run to the right edge, with a little padding  # controls sit left, beside the label column
             return row_widget, _refresh
 
         def _build_light_row(prop, write) -> tuple[QWidget, Callable]:
@@ -565,40 +607,7 @@ class AppWindowAuxPageMixin:
             connect_btn, _is_connected, _do_connect_server, lambda: state["disconnect"](),
         )
 
-        # --- footer: Save + Log ---------------------------------------------
-        save_row = QHBoxLayout()
-        save_row.addStretch(1)
-        from ._common import add_delete_button
-        add_delete_button(self, save_row, "aux", "Control Panel server", lambda: self._device_pages.get("aux"))
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        save_btn.setToolTip("Save this server and port under the selected Observatory and Pier.")
-        save_row.addWidget(save_btn)
-        layout.addLayout(save_row)
-
-        def save_aux_config() -> None:
-            if self._current_pier is None:
-                QMessageBox.warning(
-                    self._window, "No Pier selected",
-                    "Select (or create) an Observatory and Pier before saving equipment settings.",
-                )
-                return
-            from galileo.observatory import save_device_config
-            # The Pier browses its whole server, so no single device is saved with it.
-            save_device_config(
-                self._current_pier, "aux",
-                driver="INDI", server=server_edit.text().strip(), port=port_spin.value(), device_name=None,
-            )
-            logger.info(
-                "Saved Control Panel settings for Pier %r: INDI %s:%s",
-                self._current_pier.name, server_edit.text().strip(), port_spin.value(),
-            )
-            self._window.statusBar().showMessage(
-                f"Saved Control Panel settings for Pier {self._current_pier.name!r}.", 4000
-            )
-
-        save_btn.clicked.connect(save_aux_config)
-
+        # --- footer: Log ---------------------------------------------------
         def reload_page() -> None:
             cfg = None
             if self._current_pier is not None:

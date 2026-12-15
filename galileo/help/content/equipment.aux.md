@@ -3,7 +3,7 @@
 
 The Control Panel page is Galileo's version of the INDI Control Panel in EKOS. Point it at an INDI server and it shows every device the server reports, with every property the driver offers, so you can inspect and change anything — including drivers that have no page of their own: dew heaters, power boxes, lens covers, USB hubs.
 
-Set-up: enter the **Server** and **Port** (7624 unless you changed it), press **Connect**, then **Save** so the Pier reconnects to the same server next time.
+Set-up: enter the **Server** and **Port** (7624 unless you changed it), then press **Connect**. If you leave them as they are, the page uses the INDI server you set up for any other device on the Pier.
 
 **Connect** opens the server, not one device. Each device appears as a tab; inside it, a tab per property group (Main Control, Options, Image Settings and so on). Galileo never connects a device's hardware for you — use the **Connection** switch on that device's Main Control tab. The log at the bottom shows Galileo's own log.
 
@@ -20,7 +20,3 @@ Each tab holds the driver's own controls. A coloured dot beside a property shows
 ## Set
 
 Sends the value typed in the field, or set on the slider, beside it to the device.
-
-## Delete
-
-Disconnects the Control Panel server and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device.

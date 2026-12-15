@@ -692,6 +692,9 @@ class AppWindowObservatoryPierMixin:
                         timed(refresh_name.strip("_").replace("_", " "), refresh)
         finally:
             self._pier_switching = False
+        refresh_control_panel = getattr(self, "_refresh_control_panel_button", None)
+        if refresh_control_panel is not None:
+            refresh_control_panel()
         self._log_pier_switch_timings(time.perf_counter() - switch_start, timings)
         self._refresh_pier_connect_controls()
 

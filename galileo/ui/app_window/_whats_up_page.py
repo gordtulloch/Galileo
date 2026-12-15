@@ -476,6 +476,15 @@ class AppWindowWhatsUpPageMixin:
 
         sky_state = {"generation": 0}
 
+        running_threads: set = set()
+
+        def _hold_thread(thread) -> None:
+            """Keep a fetch thread referenced until it finishes. Replacing a single attribute dropped the
+            wrapper of a still-running QThread when the page was refreshed (build, then Show), which crashed
+            inside shiboken."""
+            running_threads.add(thread)
+            thread.finished.connect(lambda t=thread: running_threads.discard(t))
+
         def _refresh_sky_brightness(location) -> None:
             """Bortle class and zenith SQM for the active Observatory from darkskysites.com, fetched off the UI
             thread. Hidden with no key or no location; shows the reason on failure. Carries the "DarkSkySites.com"
@@ -516,7 +525,7 @@ class AppWindowWhatsUpPageMixin:
 
             thread = _SkyFetch(page)
             thread.done.connect(on_done, Qt.ConnectionType.QueuedConnection)
-            self._sky_brightness_thread = thread   # keep a reference until it finishes
+            _hold_thread(thread)   # keep it alive until it finishes (a refresh may start another meanwhile)
             thread.start()
 
         astro_state = {"generation": 0}
@@ -579,7 +588,7 @@ class AppWindowWhatsUpPageMixin:
 
             thread = _Fetch(page)
             thread.done.connect(on_done, Qt.ConnectionType.QueuedConnection)
-            self._astrospheric_thread = thread   # keep a reference until it finishes
+            _hold_thread(thread)   # keep it alive until it finishes (a refresh may start another meanwhile)
             thread.start()
 
         def _refresh_day_night_band() -> None:
@@ -867,10 +876,16 @@ class AppWindowWhatsUpPageMixin:
         # Observatory location takes effect without restarting.
         from PySide6.QtCore import QEvent, QObject
 
+        from contextlib import nullcontext
+        window = self._window
+
         class _ShowWatcher(QObject):
             def eventFilter(self, obj, event) -> bool:
                 if event.type() == QEvent.Type.Show:
-                    _refresh_day_night_band()
+                    from galileo.ui import startup_progress
+                    with startup_progress.transient_progress(1) if window.isVisible() else nullcontext(False):
+                        startup_progress.report("Computing tonight's sky")
+                        _refresh_day_night_band()
                 return False
 
         self._whats_up_show_watcher = _ShowWatcher(page)
