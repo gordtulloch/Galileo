@@ -43,6 +43,7 @@ from ._widgets import _ClickableThumbnail
 from ._core import AppWindowCoreMixin
 from ._current_object import AppWindowCurrentObjectMixin
 from ._observatory_pier import AppWindowObservatoryPierMixin
+from ._autoconfigure import AppWindowAutoConfigureMixin
 from ._topbar_optics_camera import AppWindowTopbarOpticsCameraMixin
 from ._library_equipment import AppWindowLibraryEquipmentMixin
 from ._camera_page import AppWindowCameraPageMixin
@@ -101,6 +102,7 @@ class AppWindow(
     AppWindowCoreMixin,
     AppWindowCurrentObjectMixin,
     AppWindowObservatoryPierMixin,
+    AppWindowAutoConfigureMixin,
     AppWindowTopbarOpticsCameraMixin,
     AppWindowLibraryEquipmentMixin,
     AppWindowCameraPageMixin,

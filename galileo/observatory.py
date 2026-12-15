@@ -509,6 +509,20 @@ def save_device_config(
     return record
 
 
+def set_device_connection(
+    pier: PierRecord, category: str, driver: str, server: str, port: int, device_name: str, slot: str = "primary",
+) -> DeviceConfigRecord:
+    """Point *category*/*slot* at *device_name* on *server* (AutoConfigure, EQP-080). The same device keeps
+    its other saved settings; a different one starts afresh, as picking it on the Equipment page does."""
+    record = get_device_config(pier, category, slot=slot)
+    if record is not None and record.device_name == device_name:
+        record.driver, record.server, record.port = driver, server, port
+        record.save()
+        return record
+    return save_device_config(pier, category, driver=driver, server=server, port=port,
+                              device_name=device_name, slot=slot)
+
+
 def set_camera_cool_target(pier: PierRecord, slot: str, target_c: float) -> None:
     """Remember the cooling Target of the camera in *slot* (EQP-CAM-050); nothing to do for a camera never saved."""
     record = get_device_config(pier, "camera", slot=slot)

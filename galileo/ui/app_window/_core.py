@@ -254,6 +254,13 @@ class AppWindowCoreMixin:
         self._pier_connect_btn.clicked.connect(self._on_pier_connect_clicked)
         layout.addWidget(self._pier_connect_btn)
 
+        self._pier_autoconfigure_btn = QPushButton("AutoConfigure")
+        self._pier_autoconfigure_btn.setEnabled(False)
+        self._pier_autoconfigure_btn.setToolTip(
+            "Find this Pier's equipment on an INDI or Alpaca server, then save and connect it.")
+        self._pier_autoconfigure_btn.clicked.connect(self._on_autoconfigure_clicked)
+        layout.addWidget(self._pier_autoconfigure_btn)
+
         layout.addSpacing(16)
 
         # Which of the selected Pier's optical tubes (defined on the Equipment >
@@ -397,7 +404,7 @@ class AppWindowCoreMixin:
             stack.setCurrentWidget(pages[section_id])
             # The library is about the whole catalog, not any one Pier's equipment.
             for widget in (self._pier_label, self._pier_combo, self._pier_edit_btn, self._pier_delete_btn,
-                           self._pier_connect_startup_check, self._pier_connect_btn):
+                           self._pier_connect_startup_check, self._pier_connect_btn, self._pier_autoconfigure_btn):
                 widget.setVisible(section_id != "library")
             self._refresh_optics_combo()
             self._refresh_camera_combo()

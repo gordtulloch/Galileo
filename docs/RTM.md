@@ -82,6 +82,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `EQP-050` | MVP | SDD 4.1 `galileo.core.devices` | Test | `TC-EQP-050` |
 | `EQP-060` | P2 | SDD 4.1 `galileo.core.devices` | Test | `TC-EQP-060` |
 | `EQP-070` | MVP | SDD 4.1 `galileo.core.devices` | Test | `TC-EQP-070` |
+| `EQP-080` | P2 | SDD 4.4b `galileo.ui.app_window` (`galileo.autoconfigure`) | Test | `TC-EQP-080` |
 | `EQP-CAM-010` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-010` |
 | `EQP-CAM-020` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-020` |
 | `EQP-CAM-030` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-030` |

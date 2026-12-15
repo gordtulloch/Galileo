@@ -601,6 +601,7 @@ class AppWindowObservatoryPierMixin:
         btn = self._pier_connect_btn
         btn.setEnabled(pier is not None)
         btn.setText("Disconnect" if self._pier_is_connected() else "Connect")
+        self._pier_autoconfigure_btn.setEnabled(pier is not None)
 
     def _on_pier_connect_startup_toggled(self: AppWindowState, checked: bool) -> None:
         if self._current_pier is None:

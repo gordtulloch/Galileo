@@ -2050,3 +2050,42 @@ def test_tc_eqp_070_equipment_delete_button_forgets_the_saved_device(window, mon
     delete.click()
     assert get_device_config(window._current_pier, cat_id) is None
     assert "myhost" not in [e.text() for e in page.findChildren(QtWidgets.QLineEdit)]
+
+
+# ---------------------------------------------------------------------------
+# TC-EQP-080
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-EQP-080")
+@pytest.mark.priority("P2")
+def test_tc_eqp_080_autoconfigure_detects_asks_and_saves(settings_db, monkeypatch):
+    """EQP-080: AutoConfigure takes a lone device, asks where several exist, saves every device found,
+    and saves nothing when cancelled."""
+    from galileo import autoconfigure
+    from galileo.observatory import create_observatory, create_pier, get_device_config
+
+    scans = {"CAMERA": ["CCD Simulator", "Guide Simulator"], "MOUNT": ["Telescope Simulator"],
+             "FILTER_WHEEL": [], "FOCUSER": None}      # None: the scan itself failed
+    monkeypatch.setattr(autoconfigure, "scan_devices", lambda category, driver, server, port: scans[category.name])
+    asked = []
+
+    def choose(kind, names):
+        asked.append((kind.key, names))
+        return names[1]
+
+    result = autoconfigure.detect(["camera", "mount", "filter_wheel", "focuser"], "INDI", "pi.local", 7624, choose)
+    assert asked == [("camera", ["CCD Simulator", "Guide Simulator"])]
+    assert result.chosen == {"camera": "Guide Simulator", "mount": "Telescope Simulator"}
+    assert result.missing == ["Filter Wheel"] and result.failed == ["Focuser"]
+
+    obs = create_observatory("Home")
+    pier = create_pier(obs, "Pier 1")
+    assert autoconfigure.apply_choices(pier, "INDI", "pi.local", 7624, result.chosen) == ["camera", "mount"]
+    cfg = get_device_config(pier, "camera")
+    assert (cfg.driver, cfg.server, cfg.port, cfg.device_name) == ("INDI", "pi.local", 7624, "Guide Simulator")
+
+    # Backing out of the choice, or cancelling between kinds, aborts the run.
+    with pytest.raises(autoconfigure.Cancelled):
+        autoconfigure.detect(["camera"], "INDI", "pi.local", 7624, lambda kind, names: None)
+    with pytest.raises(autoconfigure.Cancelled):
+        autoconfigure.detect(["mount"], "INDI", "pi.local", 7624, choose, should_cancel=lambda: True)
