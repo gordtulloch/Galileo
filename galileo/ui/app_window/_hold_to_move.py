@@ -81,8 +81,10 @@ class HoldToMove(QObject):
 
     def __init__(self, get_mount: Callable[[], object], get_rate: Callable[[], float],
                  get_reversed: Callable[[], tuple], parent: QObject | None = None,
-                 get_rate_index: Callable[[], int | None] | None = None) -> None:
+                 get_rate_index: Callable[[], int | None] | None = None,
+                 is_parked: Callable[[], bool] | None = None) -> None:
         super().__init__(parent)
+        self._is_parked = is_parked or (lambda: False)
         self._get_mount = get_mount
         self._get_rate = get_rate
         self._get_rate_index = get_rate_index or (lambda: None)
@@ -176,7 +178,8 @@ class HoldToMove(QObject):
             target = self._mount.pop(axis, None) or mount
             if target is not None:
                 self._submit(target, axis, 0.0)
-        logger.info("Mount: motion stop requested")
+        if not self._is_parked():   # a parked mount can't be moving; the log line is just noise
+            logger.info("Mount: motion stop requested")
 
     def _release(self, axis: int) -> None:
         direction = self._active.pop(axis)

@@ -2029,3 +2029,24 @@ def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
     camera.set_cooler.assert_awaited_once_with(True)
     box = window._imaging_ui["cooler_check"]
     assert isinstance(box, QCheckBox) and box.isChecked()
+
+
+@pytest.mark.requirement("TC-EQP-070")
+@pytest.mark.priority("MVP")
+@pytest.mark.parametrize("cat_id,builder", [
+    ("rotator", "_build_rotator_page"), ("mount", "_build_mount_page"), ("dome", "_build_dome_page"),
+    ("filter_wheel", "_build_filter_wheel_page"), ("flat_panel", "_build_flat_panel_page"),
+])
+def test_tc_eqp_070_equipment_delete_button_forgets_the_saved_device(window, monkeypatch, cat_id, builder):
+    """EQP-070: an Equipment page's Delete button disconnects the device, deletes its saved
+    configuration for the Pier and leaves the page blank."""
+    from PySide6 import QtWidgets
+    from galileo.observatory import get_device_config, save_device_config
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question",
+                        staticmethod(lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes))
+    save_device_config(window._current_pier, cat_id, driver="INDI", server="myhost", port=7624, device_name="Dev1")
+    page = getattr(window, builder)()
+    delete = next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Delete")
+    delete.click()
+    assert get_device_config(window._current_pier, cat_id) is None
+    assert "myhost" not in [e.text() for e in page.findChildren(QtWidgets.QLineEdit)]

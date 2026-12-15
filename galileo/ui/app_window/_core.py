@@ -774,10 +774,20 @@ class AppWindowCoreMixin:
         from galileo.ui.theme import Theme
         _CYCLE = {Theme.LIGHT: Theme.DARK, Theme.DARK: Theme.RED, Theme.RED: Theme.LIGHT}
         new_theme = _CYCLE.get(self._theme.current_theme, Theme.LIGHT)
-        self._theme.set_theme(new_theme)
-        p = self._theme.palette()
-        for column in self._nav_columns:
-            column.refresh_icons(dim_color=p["text_dim"], accent=self._theme.accent_color)
+        from contextlib import nullcontext
+
+        from galileo.ui import startup_progress
+
+        # Restyling every screen takes a noticeable moment, so show the same progress splash as a Pier switch.
+        window_shown = bool(getattr(self._window, "isVisible", lambda: False)())
+        progress = startup_progress.transient_progress(2) if window_shown else nullcontext(False)
+        with progress:
+            startup_progress.report(f"Switching to the {new_theme.name.title()} theme — redrawing screens")
+            self._theme.set_theme(new_theme)
+            startup_progress.report("Refreshing icons")
+            p = self._theme.palette()
+            for column in self._nav_columns:
+                column.refresh_icons(dim_color=p["text_dim"], accent=self._theme.accent_color)
 
     def _open_manual(self: AppWindowState) -> None:
         from PySide6.QtCore import QUrl

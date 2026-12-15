@@ -402,6 +402,13 @@ def _astropy_iers_offline():
 
 
 @pytest.fixture(autouse=True)
+def _no_flat_panel_waits(monkeypatch):
+    """The Flats Assistant waits for a panel's cover and light to settle; tests have no panel to wait for."""
+    monkeypatch.setattr("galileo.calibration._PANEL_COVER_SETTLE_S", 0.0)
+    monkeypatch.setattr("galileo.calibration._PANEL_SETTLE_S", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def _no_modal_quit_dialog(monkeypatch):
     """Closing a test's main window must not open the modal Support Us dialog (it would block the run)."""
     from galileo.ui.app_window._core import AppWindowCoreMixin

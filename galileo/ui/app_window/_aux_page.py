@@ -541,6 +541,8 @@ class AppWindowAuxPageMixin:
         # --- footer: Save + Log ---------------------------------------------
         save_row = QHBoxLayout()
         save_row.addStretch(1)
+        from ._common import add_delete_button
+        add_delete_button(self, save_row, "aux", "Control Panel server", lambda: self._device_pages.get("aux"))
         save_btn = QPushButton("Save")
         save_btn.setObjectName("AccentButton")
         save_btn.setToolTip("Save this server and port under the selected Observatory and Pier.")

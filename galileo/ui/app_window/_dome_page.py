@@ -530,6 +530,8 @@ class AppWindowDomePageMixin:
         # --- footer: Save + Log ---------------------------------------------
         save_row = QHBoxLayout()
         save_row.addStretch(1)
+        from ._common import add_delete_button
+        add_delete_button(self, save_row, "dome", "dome", lambda: self._device_pages.get("dome"))
         save_btn = QPushButton("Save")
         save_btn.setObjectName("AccentButton")
         save_btn.setToolTip("Save this device's settings under the selected Observatory and Pier.")

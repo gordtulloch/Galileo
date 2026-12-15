@@ -188,8 +188,13 @@ class _FlatsThread(_QThreadBase):
     failed = Signal(str)
 
     def __init__(self, service, filters, count: int, max_well_depth: int, location, measure: str,
-                 exposure_s, exposure_increment_s: float, parent=None, method: str = "Sky Flats") -> None:
+                 exposure_s, exposure_increment_s: float, parent=None, method: str = "Sky Flats",
+                 dark_flats: bool = False, initial_brightness: int | None = None,
+                 cover_settle_s: float | None = None) -> None:
         super().__init__(parent)
+        self._dark_flats = dark_flats
+        self._initial_brightness = initial_brightness
+        self._cover_settle_s = cover_settle_s
         self._method = method
         self._service = service
         self._filters = filters
@@ -209,6 +214,7 @@ class _FlatsThread(_QThreadBase):
                     measure=self._measure, exposure_s=self._exposure_s,
                     exposure_increment_s=self._exposure_increment_s,
                     on_filter_start=self.filter_started.emit, on_frame_done=self.frame_done.emit,
+                    dark_flats=self._dark_flats,
                 )
             else:   # Flat Panel / Observatory Panel (CAL-090)
                 coro = self._service.run_panel_flats_all_filters(
@@ -216,6 +222,8 @@ class _FlatsThread(_QThreadBase):
                     measure=self._measure, exposure_s=self._exposure_s,
                     exposure_increment_s=self._exposure_increment_s,
                     on_filter_start=self.filter_started.emit, on_frame_done=self.frame_done.emit,
+                    dark_flats=self._dark_flats, initial_brightness=self._initial_brightness,
+                    cover_settle_s=self._cover_settle_s,
                 )
             results = asyncio.run(coro)
         except Exception as exc:

@@ -67,6 +67,7 @@ from ._whats_up_page import AppWindowWhatsUpPageMixin
 from ._framing import AppWindowFramingMixin
 from ._flats import AppWindowFlatsMixin
 from ._darks import AppWindowDarksMixin
+from ._refocus import AppWindowRefocusMixin
 from ._plugins_page import AppWindowPluginsPageMixin
 from ._connect_link_page import AppWindowConnectLinkPageMixin
 from ._notifications_page import AppWindowNotificationsPageMixin
@@ -124,6 +125,7 @@ class AppWindow(
     AppWindowFramingMixin,
     AppWindowFlatsMixin,
     AppWindowDarksMixin,
+    AppWindowRefocusMixin,
     AppWindowPluginsPageMixin,
     AppWindowNotificationsPageMixin,
     AppWindowConnectLinkPageMixin,

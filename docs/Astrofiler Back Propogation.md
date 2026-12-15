@@ -128,3 +128,24 @@ their fake sessions/managers extended with `get_transport`, `open_sftp` and `clo
 
 **Galileo files:** `galileo/library/adapters/sftp.py`, `galileo/library/services/telescope_sftp.py`,
 `galileo/ui/library/download_dialog.py`, `galileo/commands/download.py`.
+
+## 2026-12-13 — Master flats are calibrated with the flat-dark (or bias) before stacking — Status: Pending
+
+Flats were stacked as-is, so a master flat still carried its own bias and thermal signal. Port to AstroFiler:
+
+1. **`MasterFrameManager._find_flat_correction(session)`** (`galileo/library/core/master_manager.py`): looks for a
+   `flatdark` master of the same telescope/camera/binning whose exposure is within 0.001 s of the flat session's
+   (newest first), else the newest `bias` master; returns `(path, kind)` or `None`.
+2. **`_calibrated_flat_copies(paths, correction, work_dir)`**: writes each flat less the correction as a float32
+   FITS in a temp dir; returns `None` (use the originals) if anything is unreadable or a shape differs, so a master
+   is never half corrected. `create_master_from_session` stacks those copies for `cal_type == 'flat'`, removes the
+   temp dir in a `finally`, and writes `FLATCORR` (`FLATDARK`/`BIAS`) and `FLATCORF` into the master's header.
+3. **`_apply_flat_master`** (`light_calibration.py`): if the flat master has `FLATCORR`, do not subtract the
+   flat-dark again when calibrating lights.
+4. **`create_master_frames`** (`auto_calibration.py`): sessions are sorted so flats come last, since they need the
+   flat-dark/bias masters to exist.
+
+Not changed (noted): `_prepare_flat_dark` subtracts the bias from the flat-dark before it is subtracted from an
+*uncorrected* flat, which leaves the bias in that flat. Masters made after this change avoid it.
+
+**Galileo files:** `galileo/library/core/master_manager.py`, `light_calibration.py`, `auto_calibration.py`.

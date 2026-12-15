@@ -428,6 +428,12 @@ class AppWindowImagingPageMixin:
             "Open the Darks Assistant: capture one dark frame at each exposure length in a "
             "comma-separated list, saving each to the Library."
         )
+        refocus_btn = QPushButton("Refocus")
+        refocus_btn.setToolTip(
+            "Choose when a running capture refocuses on its own (IMG-230): after a temperature change "
+            "(from the device you pick), when a frame's HFR rises above a limit, and/or every set number "
+            "of exposures. Needs a connected focuser; applies to the next Capture or Loop."
+        )
         self._assistant_buttons = {"flats": flats_btn, "darks": darks_btn}
         annotate_status = QLabel("")
         annotate_status.setObjectName("StatusHint")
@@ -442,11 +448,12 @@ class AppWindowImagingPageMixin:
         zoom_toolbar.insertWidget(zoom_toolbar.indexOf(annotate_status) + 1, crosshair_btn)   # beside Fit
         more_btn = QPushButton("More")
         more_btn.setToolTip(
-            "Switch channels you ticked Show on imaging on Equipment > Switches: a power port on or off, "
-            "a dew heater on or off and its power in percent.")
+            "Flat panel: Park/Unpark the cover and turn the LED on or off. Switch channels you ticked Show on "
+            "imaging on Equipment > Switches: a power port on or off, a dew heater on or off and its power in percent.")
         more_menu = QMenu(more_btn)
         more_btn.setMenu(more_menu)
         zoom_toolbar.insertWidget(0, more_btn)
+        zoom_toolbar.insertWidget(0, refocus_btn)
         zoom_toolbar.insertWidget(0, darks_btn)
         zoom_toolbar.insertWidget(0, flats_btn)
         zoom_toolbar.insertWidget(0, framing_btn)
@@ -550,7 +557,7 @@ class AppWindowImagingPageMixin:
                     widget.setVisible(True)
             # Move Annotate / Framing / Flats / Darks between the zoom toolbar (landscape)
             # and the Tools panel under View (portrait — IMG-120).
-            for btn in (annotate_btn, framing_btn, flats_btn, darks_btn):
+            for btn in (annotate_btn, framing_btn, flats_btn, darks_btn, refocus_btn):
                 zoom_toolbar.removeWidget(btn)
                 tools_group_layout.removeWidget(btn)
             if portrait:
@@ -558,8 +565,10 @@ class AppWindowImagingPageMixin:
                 tools_group_layout.addWidget(framing_btn)
                 tools_group_layout.addWidget(flats_btn)
                 tools_group_layout.addWidget(darks_btn)
+                tools_group_layout.addWidget(refocus_btn)
                 tools_group.setVisible(True)
             else:
+                zoom_toolbar.insertWidget(0, refocus_btn)
                 zoom_toolbar.insertWidget(0, darks_btn)
                 zoom_toolbar.insertWidget(0, flats_btn)
                 zoom_toolbar.insertWidget(0, framing_btn)
@@ -1353,6 +1362,7 @@ class AppWindowImagingPageMixin:
             service.gain = gain_spin.value()
             service.offset = offset_spin.value()
             service.auto_save_to_library = auto_save_check.isChecked()
+            self._attach_refocus(service)
             service.live_stack_enabled = live_stack_check.isChecked()
             service.frame_context = self._imaging_frame_context()
             _sync_debayer_fallback(service)
@@ -1630,6 +1640,61 @@ class AppWindowImagingPageMixin:
                 action.setEnabled(False)
 
             key = pier_key(self._current_pier)
+
+            # Flat panel: Park/Unpark (by the cover's state; none on an Observatory Panel) and LED On/Off.
+            panel_page = self._device_pages.get("flat_panel") or {}
+            panel_for = panel_page.get("adapter_for")
+            panel = (panel_for(key) if panel_for else None) or PierAdapters(DeviceCategory.FLAT_PANEL).get(key)
+            if panel is not None:
+                from galileo.simple_device_ops import FlatPanelOps, describe_flat_panel
+                panel_ops = FlatPanelOps(lambda: panel)
+                view = describe_flat_panel(panel_ops.status("the flat panel") or {})
+
+                def panel_run(method: str, action: str) -> None:
+                    outcome = panel_ops.run(method, action=action)
+                    if not outcome.ok:
+                        self._window.statusBar().showMessage(outcome.message or "Flat panel is not connected.", 6000)
+
+                if panel_page.get("panel_type") != "Observatory Panel":
+                    if view.cover == "Parked":
+                        more_menu.addAction("Unpark").triggered.connect(lambda _c=False: panel_run("open_cover", "unpark"))
+                    else:
+                        more_menu.addAction("Park").triggered.connect(lambda _c=False: panel_run("close_cover", "park"))
+                if view.light == "On":
+                    more_menu.addAction("LED Off").triggered.connect(lambda _c=False: panel_run("light_off", "light off"))
+                else:
+                    more_menu.addAction("LED On").triggered.connect(lambda _c=False: panel_run("light_on", "light on"))
+
+                def set_brightness() -> None:
+                    from PySide6.QtWidgets import QDialogButtonBox
+                    dialog = QDialog(self._window)
+                    dialog.setWindowTitle("Set Brightness")
+                    box = QVBoxLayout(dialog)
+                    box.addWidget(QLabel("Flat panel brightness"))
+                    row = QHBoxLayout()
+                    slider = QSlider(Qt.Orientation.Horizontal)
+                    slider.setRange(0, 1000)
+                    entry = QSpinBox()
+                    entry.setRange(0, 1000)
+                    slider.valueChanged.connect(entry.setValue)
+                    entry.valueChanged.connect(slider.setValue)
+                    entry.setValue(view.brightness or 0)
+                    row.addWidget(slider, 1)
+                    row.addWidget(entry)
+                    box.addLayout(row)
+                    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+                    buttons.accepted.connect(dialog.accept)
+                    buttons.rejected.connect(dialog.reject)
+                    box.addWidget(buttons)
+                    if dialog.exec() != QDialog.DialogCode.Accepted:
+                        return
+                    outcome = panel_ops.run("set_brightness", entry.value(), action="set brightness")
+                    if not outcome.ok:
+                        self._window.statusBar().showMessage(outcome.message or "Flat panel is not connected.", 6000)
+
+                more_menu.addAction("Set Brightness…").triggered.connect(lambda _c=False: set_brightness())
+                more_menu.addSeparator()
+
             adapter_for = (self._device_pages.get("switch") or {}).get("adapter_for")   # the Switches page's connection
             adapter = (adapter_for(key) if adapter_for else None) or PierAdapters(DeviceCategory.SWITCH).get(key)
             if adapter is None:
@@ -1720,6 +1785,7 @@ class AppWindowImagingPageMixin:
             self._open_darks_dialog()
 
         darks_btn.clicked.connect(_open_darks)
+        refocus_btn.clicked.connect(lambda: self._open_refocus_dialog(_current_service()))
 
         def save_frame() -> None:
             service = _current_service()

@@ -32,3 +32,7 @@ The list of filter names, one per wheel position, starting from position 1.
 ## Settings
 
 Filter-wheel-specific driver settings. None are available.
+
+## Delete
+
+Disconnects the filter wheel and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device.

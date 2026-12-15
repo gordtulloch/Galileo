@@ -84,3 +84,7 @@ The focuser's own temperature probe reading, in °C. Shows — if the device has
 ## Add another device
 
 Adds another focuser panel for a telescope that exposes more than one focuser (for example a coarse and a fine focuser). The panels share the Driver / Server / Port above. The first is the *Primary Focuser*, which the Focus screen drives.
+
+## Delete
+
+Disconnects the focuser and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device. Every camera or focuser tab on the page is cleared.

@@ -94,3 +94,7 @@ The target's current compass direction.
 ## Derotation Rate — Degrees/Minute
 
 The rate at which the rotator must turn, in degrees per minute, to hold the field steady. It changes continuously as the target moves; with derotation running the rotator follows it.
+
+## Delete
+
+Disconnects the rotator and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device.

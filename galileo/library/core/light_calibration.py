@@ -279,9 +279,15 @@ def _apply_flat_master(calibrated: np.ndarray, flat_master: str, steps: list[str
 
     When *flat_dark* is given (already bias-corrected) it is subtracted from the flat first.
     """
-    flat_data, _ = _read_master_array(flat_master)
+    flat_data, flat_header = _read_master_array(flat_master)
     if flat_data.shape != calibrated.shape:
         raise ValueError(f"Flat frame shape {flat_data.shape} doesn't match light frame {calibrated.shape}")
+    if flat_dark is not None and flat_header.get("FLATCORR"):
+        # The master flat was made from flats already less their flat-dark (or bias); subtracting again
+        # would over-correct it.
+        logger.info("Flat master %s is already calibrated (%s); not subtracting the flat-dark again",
+                    os.path.basename(flat_master), flat_header["FLATCORR"])
+        flat_dark = None
 
     flat_note = ""
     if flat_dark is not None:

@@ -44,3 +44,7 @@ How bright the panel shines, from 0 to the device's maximum. Drag the slider or 
 ## Set
 
 Applies the brightness chosen on the slider or in the box.
+
+## Delete
+
+Disconnects the flat panel and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device.

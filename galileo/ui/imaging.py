@@ -156,7 +156,14 @@ class ImagingService:
         self.series_total: int = 0
         self.series_done: int = 0
         self.stop_requested: bool = False
-        self.library_ids: list = []            # catalog ids of the frames added by the last series
+        # Automatic refocus (IMG-230), set by the Imaging page's Refocus dialog: the monitor decides when,
+        # ``refocus_runner(reason)`` runs the autofocus and returns whether it succeeded, and
+        # ``temperature_reader()`` gives the chosen source's temperature in °C (or None).
+        self.refocus_monitor = None
+        self.refocus_runner = None
+        self.temperature_reader = None
+        self.last_hfr: float | None = None     # HFR of the latest frame, measured only while HFR monitoring is on
+        self.library_ids: list = []          # catalog ids of the frames added by the last series
         self.library_note: str = ""            # why a frame did not (fully) reach the Library, for the UI
         self.status_text: str = ""             # status line for frames handed in by present_frame (CAL-110)
         # Live stacking (IMG-160): each frame is registered onto the first and added to a running
@@ -397,12 +404,54 @@ class ImagingService:
                 self._announce_frame()
                 if on_frame_done is not None:
                     on_frame_done(index, count)
+                if frame_type == "Light":
+                    await self._refocus_if_due(self.last_sub_frame)
         finally:
             clear_series_progress()
         if count > 1 and not self.stop_requested and self.series_done == count:
             label = f"{duration:g} s {frame_type}" + (f", {filter_name}" if filter_name else "")
             post_notice("exposure.series_complete", "Exposures complete", f"{count} of {count} done: {label}", SUCCESS)
         return list(self.library_ids)
+
+    async def _refocus_if_due(self, frame) -> None:
+        """Between exposures (IMG-230): measure the frame's HFR when that trigger is on, read the chosen
+        temperature, and run the autofocus if the monitor says one is due. A failure here is logged and
+        never ends the series."""
+        monitor, runner = self.refocus_monitor, self.refocus_runner
+        if monitor is None or runner is None or not monitor.settings.active or self.stop_requested or frame is None:
+            return
+        from galileo.notices import WARNING, post_notice
+        try:
+            hfr, stars = None, 0
+            if monitor.settings.hfr_enabled:
+                from galileo.autofocus import _measure_stars
+                from galileo.core.compute import run_cpu
+                hfr, stars = await run_cpu(_measure_stars, frame)    # every frame, off the UI thread (SEP holds the GIL)
+                self.last_hfr = float(hfr) if stars else None
+            temperature = self._read_refocus_temperature(monitor)
+            reason = monitor.check(hfr, stars, temperature)
+            if reason is None:
+                return
+            logger.info("Refocusing: %s.", reason)
+            post_notice("imaging.refocus", "Refocusing", reason)
+            ok = await runner(reason)
+            monitor.reset(self._read_refocus_temperature(monitor))
+            if not ok:
+                post_notice("imaging.refocus_failed", "Refocus failed",
+                            "Autofocus did not find a focus position; capture continues at the old one.", WARNING)
+        except Exception:
+            logger.exception("Automatic refocus check failed")
+            monitor.reset(None)
+
+    def _read_refocus_temperature(self, monitor) -> float | None:
+        if not monitor.settings.temp_enabled or self.temperature_reader is None:
+            return None
+        try:
+            value = self.temperature_reader()
+        except Exception:
+            logger.debug("Could not read the refocus temperature source", exc_info=True)
+            return None
+        return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else None
 
     async def present_frame(self, data, duration: float, filter_name: str, frame_type: str, started,
                             *, save: bool = True, status: str = "") -> None:
@@ -823,6 +872,7 @@ class ImagingService:
 
         self.current_frame = data
         self.last_saved_array = data
+        self._announce_flat_adu(data, frame_type, duration, filter_name)
 
         if data is not None and analyse:
             if self.subtract_dark:
@@ -863,6 +913,23 @@ class ImagingService:
             if isinstance(value, (int, float)) and math.isfinite(value):
                 result[key] = int(value) if float(value).is_integer() else float(value)
         return result
+
+    def _announce_flat_adu(self, data, frame_type: str, duration: float, filter_name: str) -> None:
+        """Pop up the average ADU of a flat taken here, so exposure can be judged without opening
+        the statistics. Flat darks are not flats, and a frame with no data says nothing."""
+        lowered = frame_type.lower()
+        if data is None or not lowered.startswith("flat") or "dark" in lowered:
+            return
+        try:
+            import numpy as np
+            mean = float(np.mean(data))
+        except Exception:
+            logger.exception("Could not average the flat frame")
+            return
+        from galileo.notices import post_notice
+        what = f"{duration:g} s" + (f", {filter_name}" if filter_name else "")
+        post_notice("imaging.flat_adu", "Flat taken", f"Average ADU {mean:.0f} ({what})", "info",
+                    pier=str(self.pier_key or ""))
 
     async def capture_single(self, duration: float, filter_name: str = "", frame_type: str = "Light"):
         """Manual single-exposure capture independent of any sequence (IMG-070)."""

@@ -392,3 +392,60 @@ def _when_visible(page, refresh):
         if page.isVisible():
             refresh()
     return tick
+
+
+def add_delete_button(window, save_row, cat_id: str, label: str, state_ref) -> None:
+    """Put a Delete button before Save in an Equipment page's footer *save_row*.
+
+    It disconnects the page's device(s), forgets every saved configuration for
+    *cat_id* on the current Pier, then reloads the page so it shows blank
+    defaults — the same outcome as the Weather page's Delete. *state_ref* is a
+    callable returning the page's state dict, because pages register it (with
+    its ``reload``/``disconnect`` hooks) only after their footer is built.
+    """
+    from PySide6.QtWidgets import QMessageBox, QPushButton
+
+    btn = QPushButton("Delete")
+    btn.setToolTip(f"Disconnect this {label.lower()} and forget its saved settings on the selected Pier.")
+    save_row.insertWidget(1, btn)  # after the stretch, before Save
+
+    def _delete() -> None:
+        pier = window._current_pier
+        if pier is None:
+            QMessageBox.warning(window._window, "No Pier selected", "Select a Pier first.")
+            return
+        if QMessageBox.question(
+            window._window, f"Delete {label.lower()}",
+            f"Disconnect this {label.lower()} and delete its saved settings for Pier {pier.name!r}?",
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        state = state_ref() or {}
+        try:
+            disconnect = state.get("disconnect")
+            if disconnect is not None:
+                disconnect()
+            from galileo.observatory import delete_device_config, list_device_config_slots
+            for slot in list_device_config_slots(pier, cat_id) or ["primary"]:
+                delete_device_config(pier, cat_id, slot=slot)
+            reload_page = state.get("reload")
+            if reload_page is not None:
+                # A page with nothing saved refills Driver/Server/Port from the session's shared
+                # connection (PROF-140), which would make Delete look like it did nothing; hide it
+                # for this reload so the page really comes back blank, then restore it for other pages.
+                remembered = getattr(window, "_session_connection", None)
+                window._session_connection = None
+                try:
+                    reload_page()
+                finally:
+                    window._session_connection = remembered
+            sync_connect = state.get("sync_connect")
+            if sync_connect is not None:
+                sync_connect()
+        except Exception:
+            logger.exception("Could not delete %s settings for Pier %r", cat_id, pier.name)
+            QMessageBox.warning(window._window, f"Delete {label.lower()}", f"Could not delete the {label.lower()}.")
+            return
+        logger.info("Deleted %s settings for Pier %r", cat_id, pier.name)
+        window._window.statusBar().showMessage(f"Deleted {label.lower()} settings for Pier {pier.name!r}.", 4000)
+
+    btn.clicked.connect(lambda _checked=False: _delete())

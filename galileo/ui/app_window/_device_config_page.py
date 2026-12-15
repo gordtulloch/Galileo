@@ -211,6 +211,8 @@ class AppWindowDeviceConfigMixin:
 
         save_row = QHBoxLayout()
         save_row.addStretch(1)
+        from ._common import add_delete_button
+        add_delete_button(self, save_row, cat_id, label, lambda: self._device_pages.get(cat_id))
         save_btn = QPushButton("Save")
         save_btn.setObjectName("AccentButton")
         save_btn.setToolTip("Save this device's settings under the selected Observatory and Pier.")

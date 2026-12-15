@@ -278,6 +278,8 @@ def create_master_frames(config: configparser.ConfigParser, session_id: str | No
             logger.warning("No viable sessions found for master creation")
             return False
 
+        # Flats are calibrated with the flat-dark/bias masters, so those are made first.
+        viable_sessions.sort(key=lambda s: s.cal_type == 'flat')
         logger.info(f"Found {len(viable_sessions)} sessions ready for master creation")
 
         created_count = 0

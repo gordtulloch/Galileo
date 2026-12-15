@@ -695,7 +695,8 @@ class AppWindowMountPageMixin:
         register_stopper(self, "mount jog", lambda: jog_motion.stop_all())
         jog_motion = HoldToMove(
             lambda: state.get("adapter"), lambda: combo_rate(jog_rate_combo), _axis_reversed, page,
-            get_rate_index=lambda: combo_rate_index(jog_rate_combo))
+            get_rate_index=lambda: combo_rate_index(jog_rate_combo),
+            is_parked=lambda: bool(state.get("at_park")))
         state["jog_controller"] = jog_motion
         jog_rate_combo.currentIndexChanged.connect(lambda _i: jog_motion.rate_combo_changed(jog_rate_combo))
 
@@ -779,6 +780,8 @@ class AppWindowMountPageMixin:
 
         save_row = QHBoxLayout()
         save_row.addStretch(1)
+        from ._common import add_delete_button
+        add_delete_button(self, save_row, "mount", "mount", lambda: self._device_pages.get("mount"))
         save_btn = QPushButton("Save")
         save_btn.setObjectName("AccentButton")
         save_btn.setToolTip("Save this device's settings under the selected Observatory and Pier.")

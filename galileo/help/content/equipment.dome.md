@@ -72,3 +72,7 @@ The state of the safety device (weather station or safety monitor). Red means co
 ## Observatory Ready
 
 An overall verdict: Ready only when the dome is connected and the weather is safe.
+
+## Delete
+
+Disconnects the dome and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device.

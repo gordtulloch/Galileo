@@ -191,6 +191,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `IMG-200` | P2 | SDD 4.5a `galileo.annotate` / SDD 4.5 `galileo.ui.imaging` | Test | `TC-IMG-200` |
 | `IMG-210` | P2 | SDD 4.5a `galileo.annotate` / SDD 4.5 `galileo.ui.imaging` | Test | `TC-IMG-210` |
 | `IMG-220` | MVP | SDD 4.5a `galileo.annotate` / SDD 4.5 `galileo.ui.imaging` | Test | `TC-IMG-220` |
+| `IMG-230` | P2 | SDD 4.5 `galileo.ui.imaging` / `galileo.refocus` | Test | `TC-IMG-230` |
 
 ### `SES` — Sessions (formerly `SEQ`/`SEQ-ADV`; SRS Sections 4.5/4.5a/4.6)
 
@@ -335,6 +336,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `CAL-090` | MVP | SDD 4.10 `galileo.calibration` | Test | `TC-CAL-090` |
 | `CAL-110` | MVP | SDD 4.10 `galileo.calibration`; SDD 4.5 `galileo.ui.imaging` | Test | `TC-CAL-110` |
 | `CAL-100` | MVP | SDD 4.5 `galileo.ui.imaging` | Test | `TC-CAL-100` |
+| `CAL-130` | P2 | SDD 4.10 `galileo.calibration`; SDD 4.5 `galileo.ui.imaging` | Test | `TC-CAL-130` |
+| `CAL-120` | P2 | SDD 4.10 `galileo.calibration`; SDD 4.5 `galileo.ui.imaging` | Test | `TC-CAL-120` |
 
 ### `FOC` — Autofocus
 

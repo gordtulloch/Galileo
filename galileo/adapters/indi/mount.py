@@ -224,7 +224,10 @@ class IndiMountAdapter(IndiAdapter):
         Stopping an axis (``rate=0``) is always allowed."""
         if rate:
             self._refuse_if_parked("move_axis")
-        self._log_interaction("move_axis", axis=axis, deg_per_s=rate)
+        # A stop to a parked mount is still sent but not logged: jog-release and safety stoppers send
+        # them constantly and they say nothing.
+        if rate or not self._sw("TELESCOPE_PARK", "PARK"):
+            self._log_interaction("move_axis", axis=axis, deg_per_s=rate)
         if axis == 0:
             prop, positive, negative = "TELESCOPE_MOTION_WE", "MOTION_EAST", "MOTION_WEST"
         else:

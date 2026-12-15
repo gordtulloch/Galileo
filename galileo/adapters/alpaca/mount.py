@@ -119,6 +119,13 @@ class AlpacaMountAdapter(AlpacaAdapter):
         if rate:
             await self._refuse_if_parked("move_axis")
             rate = await self._clamp_to_axis_rates(axis, rate)
+        else:
+            # The stop is still sent (cheap and harmless), but a stop to a parked mount is not worth a
+            # log line or an on-screen notice — jog-release and safety stoppers send them constantly.
+            try:
+                self._quiet_next_put = bool(await self._get("atpark"))
+            except Exception:
+                logger.debug("Could not read AtPark before stopping axis %s", axis, exc_info=True)
         await self._put("moveaxis", Axis=axis, Rate=rate)
 
     async def _clamp_to_axis_rates(self, axis: int, rate: float) -> float:

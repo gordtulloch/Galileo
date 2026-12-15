@@ -368,3 +368,250 @@ async def test_tc_cal_110_flats_post_notices_and_deliver_frames(mock_indi_camera
     assert "flats.adjusting" in notices and "flats.frame" in notices
     assert len(frames.library_ids) == 2
     assert "not saved" in shown[0] and "2 added to the Library" in shown[-1]
+
+
+@pytest.mark.requirement("TC-CAL-090")
+@pytest.mark.priority("P2")
+async def test_tc_cal_090_flats_run_is_logged_for_diagnosis(mock_indi_camera, tmp_path, caplog):
+    """CAL-090: a flats run logs its settings, one line per test exposure (reading, target, verdict) and its end."""
+    import logging
+    import numpy as np
+    cal_mod = pytest.importorskip("galileo.calibration")
+
+    state = {"exp": 1.0}
+
+    async def expose(duration, **kw):
+        state["exp"] = duration
+
+    async def frame():
+        return np.full((10, 10), int(20000 * state["exp"]), dtype=np.uint16)
+
+    mock_indi_camera.start_exposure = AsyncMock(side_effect=expose)
+    mock_indi_camera.get_image_array = AsyncMock(side_effect=frame)
+    mock_indi_camera.read_gain_offset = AsyncMock(return_value={"gain": 120, "offset": 30})
+    svc = cal_mod.CalibrationService(camera=mock_indi_camera, output_dir=tmp_path)
+    svc._register_with_library = lambda path: None
+    with caplog.at_level(logging.INFO, logger="galileo.calibration"):
+        await svc.run_panel_flats_all_filters("Observatory Panel", None, 1, max_well_depth=60000)
+    text = caplog.text
+    assert "Flats run: method=Observatory Panel" in text and "camera_gain=120" in text
+    assert "attempt 1/" in text and "-> rejected" in text and "-> accepted" in text
+    assert "Flats run complete" in text
+
+
+@pytest.mark.requirement("TC-EQP-MNT-010")
+@pytest.mark.priority("P2")
+async def test_tc_eqp_mnt_010_stop_sent_to_parked_alpaca_mount_is_not_logged(caplog, monkeypatch):
+    """EQP-MNT-010: a rate-0 stop to a parked mount is still sent, but no longer logged as a device interaction."""
+    import logging
+    from galileo.adapters.alpaca import AlpacaMountAdapter
+
+    mount = AlpacaMountAdapter(host="h", port=1)
+
+    async def fake_get(attribute, **kw):
+        return True
+
+    async def noop():
+        return None
+
+    mount._get, mount._ensure_resolved = fake_get, noop
+    sent = []
+
+    class _Reply:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"ErrorNumber": 0, "ErrorMessage": ""}'
+
+    def fake_urlopen(req, timeout):
+        sent.append(req.full_url)
+        return _Reply()
+
+    import galileo.adapters.alpaca._base as base
+    monkeypatch.setattr(base, "urlopen_http", fake_urlopen)
+    monkeypatch.setitem(__import__("sys").modules, "httpx", None)     # force the urllib path
+    with caplog.at_level(logging.INFO):
+        await mount.move_axis(0, 0.0)
+    assert sent and sent[0].endswith("/moveaxis")
+    assert "device interaction" not in caplog.text
+
+
+@pytest.mark.requirement("TC-CAL-120")
+@pytest.mark.priority("P2")
+async def test_tc_cal_120_dark_flats_follow_the_flats_at_the_same_exposure(mock_indi_camera, mock_flat_panel, tmp_path):
+    """CAL-120: with dark_flats, each filter's flats are followed by as many "Flat Dark" frames at the final
+    flat exposure, taken after the panel is switched off; the Library's flat-dark detection accepts them."""
+    import numpy as np
+    cal_mod = pytest.importorskip("galileo.calibration")
+    from galileo.library.core.utils import is_flat_dark_image_type
+
+    calls = []
+    state = {"exp": 1.0}
+
+    async def expose(duration, frame_type="Light", **kw):
+        state["exp"] = duration
+        calls.append((frame_type, duration, mock_flat_panel.light_off.call_count))
+
+    async def frame():
+        return np.full((10, 10), int(20000 * state["exp"]), dtype=np.uint16)
+
+    mock_indi_camera.start_exposure = AsyncMock(side_effect=expose)
+    mock_indi_camera.get_image_array = AsyncMock(side_effect=frame)
+    svc = cal_mod.CalibrationService(camera=mock_indi_camera, flat_panel=mock_flat_panel, output_dir=tmp_path)
+    svc._register_with_library = lambda path: None
+    results = await svc.run_panel_flats_all_filters("Flat Panel", None, 2, max_well_depth=60000, dark_flats=True)
+    darks = [c for c in calls if c[0] == "Flat Dark"]
+    assert len(darks) == 2 and all(d[1] == results[0].final_exposure_s for d in darks)
+    assert all(d[2] >= 1 for d in darks)             # panel already off when the dark flats were taken
+    assert all(c[0] == "Flat Field" for c in calls if c not in darks)
+    assert is_flat_dark_image_type("Flat Dark")
+    assert (tmp_path / "flatdark").is_dir()
+
+
+@pytest.mark.requirement("TC-CAL-130")
+@pytest.mark.priority("P2")
+async def test_tc_cal_130_panel_exposure_ramp_is_capped_and_light_is_on_for_the_first_exposure(
+        mock_indi_camera, mock_flat_panel, tmp_path, monkeypatch):
+    """CAL-130: the panel level is set and the light confirmed on before the first exposure, and a near-black
+    reading never sends the exposure above 5x the initial exposure; brightness is raised instead."""
+    import numpy as np
+    cal_mod = pytest.importorskip("galileo.calibration")
+    monkeypatch.setattr(cal_mod, "_PANEL_SETTLE_S", 0)
+
+    order, exposures = [], []
+    levels = {"v": 0}
+
+    async def set_brightness(level):
+        order.append(("level", level))
+        levels["v"] = level
+
+    async def expose(duration, **kw):
+        order.append(("exposure", duration))
+        exposures.append(duration)
+
+    async def frame():
+        # Dark until the panel is bright enough, then proportional to level x exposure.
+        lit = levels["v"] >= 200
+        return np.full((10, 10), min(int(60 * levels["v"] * exposures[-1]), 65535) if lit else 5, dtype=np.uint16)
+
+    async def light_on():
+        order.append(("light_on", None))
+
+    mock_flat_panel.set_brightness = AsyncMock(side_effect=set_brightness)
+    mock_flat_panel.light_on = AsyncMock(side_effect=light_on)
+    mock_indi_camera.start_exposure = AsyncMock(side_effect=expose)
+    mock_indi_camera.get_image_array = AsyncMock(side_effect=frame)
+    svc = cal_mod.CalibrationService(camera=mock_indi_camera, flat_panel=mock_flat_panel, output_dir=tmp_path)
+    svc._register_with_library = lambda path: None
+    await svc.run_panel_flats_all_filters("Flat Panel", None, 1, max_well_depth=60000, exposure_s=1.0,
+                                          initial_brightness=100)
+
+    first_exposure = next(i for i, o in enumerate(order) if o[0] == "exposure")
+    assert order[0] == ("level", 100) and ("light_on", None) in order[:first_exposure]
+    assert max(exposures) <= 5.0 + 1e-9, exposures                   # never above 5x the initial exposure
+    assert levels["v"] >= 200                                         # brightness was raised instead
+
+
+@pytest.mark.requirement("TC-CAL-130")
+@pytest.mark.priority("P2")
+def test_tc_cal_130_flats_start_values_are_saved_per_pier_and_method(settings_db):
+    """CAL-130: the starting exposure/LED level are remembered per Pier and flat method, with defaults until saved."""
+    from types import SimpleNamespace
+    from galileo.observatory import FLATS_DEFAULT_EXPOSURE_S, FLATS_DEFAULT_LED_LEVEL, get_flats_start, set_flats_start
+
+    one, two = SimpleNamespace(id=1, name="A"), SimpleNamespace(id=2, name="B")
+    assert get_flats_start(one, "Flat Panel") == (FLATS_DEFAULT_EXPOSURE_S, FLATS_DEFAULT_LED_LEVEL)
+    set_flats_start(one, "Flat Panel", 0.0375, 180)
+    assert get_flats_start(one, "Flat Panel") == (0.0375, 180)
+    assert get_flats_start(two, "Flat Panel") == (FLATS_DEFAULT_EXPOSURE_S, FLATS_DEFAULT_LED_LEVEL)
+    assert get_flats_start(one, "Sky Flats") == (FLATS_DEFAULT_EXPOSURE_S, FLATS_DEFAULT_LED_LEVEL)
+
+
+@pytest.fixture(autouse=True)
+def _fast_panel_cover_waits(monkeypatch):
+    cal_mod = pytest.importorskip("galileo.calibration")
+    monkeypatch.setattr(cal_mod, "_PANEL_COVER_BLIND_WAIT_S", 0)
+    monkeypatch.setattr(cal_mod, "_PANEL_COVER_SETTLE_S", 0)
+
+
+@pytest.mark.requirement("TC-CAL-130")
+@pytest.mark.priority("P2")
+async def test_tc_cal_130_panel_flats_wait_for_the_cover_to_close(mock_indi_camera, mock_flat_panel, tmp_path):
+    """CAL-130: no exposure is taken until the panel reports its cover closed (a moving cap ruins the frame)."""
+    cal_mod = pytest.importorskip("galileo.calibration")
+    states = iter(["Open", "Open", "Closed"])
+    polls = []
+
+    async def get_status():
+        polls.append(1)
+        return {"cover_state": next(states, "Closed"), "is_light_on": True}
+
+    mock_flat_panel.get_status = get_status
+    svc = cal_mod.CalibrationService(camera=mock_indi_camera, flat_panel=mock_flat_panel, output_dir=tmp_path)
+    await svc._wait_cover_closed(mock_flat_panel)
+    assert len(polls) == 3
+
+
+@pytest.mark.requirement("TC-CAL-130")
+@pytest.mark.priority("P2")
+async def test_tc_cal_130_cover_close_delay_is_waited_before_the_panel_is_lit(mock_indi_camera, mock_flat_panel, tmp_path, monkeypatch):
+    """CAL-130: the Cover Close Delay is waited after the cover is closed and before the light comes on."""
+    import numpy as np
+    cal_mod = pytest.importorskip("galileo.calibration")
+    events = []
+    real_sleep = cal_mod.asyncio.sleep
+
+    async def fake_sleep(seconds, *a, **k):
+        if seconds == 7.5:
+            events.append("delay")
+        await real_sleep(0)
+
+    monkeypatch.setattr(cal_mod.asyncio, "sleep", fake_sleep)
+    mock_flat_panel.close_cover.side_effect = lambda: events.append("close")
+    mock_flat_panel.light_on.side_effect = lambda: events.append("light")
+    mock_indi_camera.get_image_array = AsyncMock(return_value=np.full((4, 4), 30000, dtype=np.uint16))
+    svc = cal_mod.CalibrationService(camera=mock_indi_camera, flat_panel=mock_flat_panel, output_dir=tmp_path)
+    svc._register_with_library = lambda path: None
+    await svc.run_panel_flats_all_filters("Flat Panel", None, 1, max_well_depth=60000, cover_settle_s=7.5)
+    assert events.index("close") < events.index("delay") < events.index("light")
+
+
+@pytest.mark.requirement("TC-CAL-130")
+@pytest.mark.priority("P2")
+def test_tc_cal_130_flats_default_method_follows_the_equipment_flat_panel(settings_db, monkeypatch):
+    """CAL-130: the Flats Assistant defaults to the panel type set up in Equipment (None when there is none)."""
+    from types import SimpleNamespace
+    import galileo.observatory as obs
+
+    pier = SimpleNamespace(id=1, name="A")
+    monkeypatch.setattr(obs, "get_device_config", lambda p, c, slot="primary": None)
+    assert obs.configured_flat_method(pier) is None
+    monkeypatch.setattr(obs, "get_device_config", lambda p, c, slot="primary": SimpleNamespace(panel_type="Observatory Panel"))
+    assert obs.configured_flat_method(pier) == "Observatory Panel"
+    monkeypatch.setattr(obs, "get_device_config", lambda p, c, slot="primary": SimpleNamespace(panel_type="Flat Panel"))
+    assert obs.configured_flat_method(pier) == "Flat Panel"
+
+
+@pytest.mark.requirement("TC-CAL-130")
+@pytest.mark.priority("P2")
+async def test_tc_cal_130_exposure_search_does_not_flip_between_saturated_and_empty(mock_indi_camera, tmp_path):
+    """CAL-130: starting far too bright with a 0.1 s hunting step must converge, not alternate between a
+    saturated 0.101 s frame and a near-empty 0.001 s one (a minimum step as big as the exposure did that)."""
+    import numpy as np
+    cal_mod = pytest.importorskip("galileo.calibration")
+    exposures = []
+
+    async def expose(duration, **kw):
+        exposures.append(duration)
+
+    async def frame():
+        return np.full((10, 10), min(int(500 + 600000 * exposures[-1]), 65535), dtype=np.uint16)   # 30000 ADU at ~0.05 s
+
+    mock_indi_camera.start_exposure = AsyncMock(side_effect=expose)
+    mock_indi_camera.get_image_array = AsyncMock(side_effect=frame)
+    svc = cal_mod.CalibrationService(camera=mock_indi_camera, output_dir=tmp_path)
+    svc._register_with_library = lambda path: None
+    results = await svc.run_panel_flats_all_filters("Observatory Panel", None, 1, max_well_depth=60000,
+                                                    exposure_s=1.0, exposure_increment_s=0.1)
+    assert results[0].frames_captured == 1
+    assert len(exposures) <= 8, exposures
+    assert 0.04 <= results[0].final_exposure_s <= 0.06

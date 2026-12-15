@@ -50,3 +50,7 @@ Asks the connected camera for its pixel size and sensor dimensions and fills in 
 ## Add another device
 
 Adds a panel for another camera sharing the same connection, for example a second wide-field camera on a smart telescope. The first panel is the *Primary Camera*.
+
+## Delete
+
+Disconnects the camera and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device. Every camera or focuser tab on the page is cleared.

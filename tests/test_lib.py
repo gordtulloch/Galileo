@@ -2411,3 +2411,36 @@ def test_tc_lib_240_masters_screen_lists_and_deletes_with_confirmation(qt_app, l
     assert not Path(master.master_path).exists() and Masters.select().count() == 0
     assert fitsSession.get_by_id(session.fitsSessionId).fitsDarkMaster is None
     assert widget.tree.topLevelItemCount() == 0
+
+
+@pytest.mark.requirement("TC-LIB-180")
+@pytest.mark.priority("P2")
+def test_tc_lib_180_master_flat_is_calibrated_with_the_flat_dark_before_stacking(library):
+    """LIB-180: a master flat is built from flats less the matching flat-dark master (else bias), marked FLATCORR,
+    and light calibration then does not subtract the flat-dark a second time."""
+    fits = pytest.importorskip("astropy.io.fits")
+    np = pytest.importorskip("numpy")
+    from galileo.library.core.auto_calibration import create_master_frames, load_config
+    from galileo.library.core.light_calibration import _apply_flat_master
+    from galileo.library.models import Masters
+
+    write_light_frames(library.incoming)
+    write_calibration_frames(library.incoming)
+    write_flat_dark_frames(library.incoming)
+    processor, _ = ingest(library)
+    processor.createLightSessions()
+    processor.createCalibrationSessions()
+    processor.linkSessions()
+
+    assert create_master_frames(load_config()) is True
+    masters = {m.master_type: m for m in Masters.select()}
+    with fits.open(masters["flat"].master_path) as hdul:
+        header, flat = hdul[0].header, hdul[0].data.astype("float64")
+    with fits.open(masters["flatdark"].master_path) as hdul:
+        flat_dark = hdul[0].data.astype("float64")
+    assert header["FLATCORR"] == "FLATDARK"
+
+    steps: list[str] = []
+    result = _apply_flat_master(np.full(flat.shape, 1000.0), masters["flat"].master_path, steps, flat_dark)
+    assert not any(step.startswith("FLATDARK") for step in steps)      # not subtracted twice
+    assert result.shape == flat.shape

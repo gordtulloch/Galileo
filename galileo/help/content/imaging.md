@@ -189,7 +189,7 @@ Overlays a red diagonal crosshair, with a target circle at the point where the l
 
 ## More
 
-A menu of the power and dew channels you ticked **Show on imaging** on Equipment > Switches, so you can change them without leaving the frame you are taking. Each channel has an **On** / **Off** button; a dew heater also has a percentage (0 to 100) with a **Set** button. The menu stays open while you work and shows the device's present state each time it opens. It says so when no switch device is connected or no channel is ticked. Switching a channel off while a session runs asks you to confirm first. The same channels appear on the web and mobile Imaging screens.
+When a flat panel is connected the menu starts with its controls: **Park** or **Unpark** (whichever applies to the cover's present state; omitted for an Observatory Panel, which has no cover) **LED On** or **LED Off**, and **Set Brightness…**, which opens a dialog with a slider and an entry field for the panel's brightness. Below that, a menu of the power and dew channels you ticked **Show on imaging** on Equipment > Switches, so you can change them without leaving the frame you are taking. Each channel has an **On** / **Off** button; a dew heater also has a percentage (0 to 100) with a **Set** button. The menu stays open while you work and shows the device's present state each time it opens. It says so when no switch device is connected or no channel is ticked. Switching a channel off while a session runs asks you to confirm first. The same channels appear on the web and mobile Imaging screens.
 
 ## Framing
 
@@ -202,6 +202,10 @@ Opens the Flats Assistant, which captures a set of flat frames for you — autom
 ## Darks
 
 Opens the Darks Assistant, which captures one dark frame at each exposure length you list.
+
+## Refocus
+
+Opens the Refocus dialog, where you choose when a running Capture or Loop refocuses by itself — after a temperature change, when the stars get bigger, and/or every set number of exposures. See the Refocus dialog help for each option.
 
 ## Stretch
 

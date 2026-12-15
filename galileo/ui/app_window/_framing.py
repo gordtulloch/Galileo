@@ -69,7 +69,8 @@ class AppWindowFramingMixin:
             return None
         return current.name, current.ra_deg, current.dec_deg
 
-    def _open_framing_dialog(self: AppWindowState, service) -> None:
+    def _open_framing_dialog(self: AppWindowState, service, *, image_block=None,
+                             initial_target=None, parent=None) -> None:
         """Open the Framing Assistant against the Imaging tab's own optical train
         (IMG-180's Framing… control): compute the FOV, or define and run a mosaic
         grid directly from this tab (traces to FRAME-090). Shows the survey image
@@ -93,7 +94,13 @@ class AppWindowFramingMixin:
         the mosaic panel grid, or a single (possibly tilted) frame rectangle when
         unchecked — never what's actually captured on accept: an explicit or
         rotation-fallback mosaic is still used whenever one is needed, whether or
-        not its panels are shown here."""
+        not its panels are shown here.
+
+        The Sessions screen's Image block opens this same dialog (SES-130, FRAME-070) by
+        passing *image_block* (its own mosaic is pre-filled and, on OK, replaced), an
+        *initial_target* ``(name, ra, dec)`` and a *parent* widget; *service* is then
+        ``None``, so there is no Imaging frame to solve and the rotator is never moved —
+        the block only stores the mosaic."""
         import asyncio
         from PySide6.QtWidgets import (
             QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QHBoxLayout, QLabel,
@@ -101,13 +108,17 @@ class AppWindowFramingMixin:
         )
         from galileo.planning.framing import MosaicSettings
 
-        assistant = service.open_framing_assistant(profile=self._imaging_optical_profile())
+        if image_block is not None:
+            from galileo.planning.framing import open_from_session_image_block
+            assistant = open_from_session_image_block(image_block, profile=self._imaging_optical_profile())
+        else:
+            assistant = service.open_framing_assistant(profile=self._imaging_optical_profile())
         rotator_state = self._device_pages.get("rotator") or {}
         rotator_adapter = rotator_state.get("adapter")
         rotator_connected = rotator_adapter is not None
 
         from galileo.ui.help import tag_help_screen
-        dialog = tag_help_screen(QDialog(self._window), "imaging.framing")
+        dialog = tag_help_screen(QDialog(parent or self._window), "imaging.framing")
         dialog.setWindowTitle("Framing Assistant")
         outer = QHBoxLayout(dialog)
 
@@ -132,7 +143,8 @@ class AppWindowFramingMixin:
         dec_spin.setSuffix(" °")
         form.addRow("Dec", dec_spin)
 
-        initial_target = self._framing_dialog_initial_target()
+        if initial_target is None and image_block is None:
+            initial_target = self._framing_dialog_initial_target()
         if initial_target is not None:
             name_edit.setText(initial_target[0])
             ra_spin.setValue(initial_target[1])
@@ -159,7 +171,7 @@ class AppWindowFramingMixin:
             if position is not None:
                 known_rotation, known_rotation_source = float(position) % 360.0, "the rotator"
         if known_rotation is None:
-            last_solve = getattr(service, "last_solve", None)
+            last_solve = getattr(service, "last_solve", None) if service is not None else None
             if last_solve is not None and getattr(last_solve, "success", False) and last_solve.rotation_deg is not None:
                 known_rotation = float(last_solve.rotation_deg) % 360.0
                 known_rotation_source = "the last plate solve"
@@ -190,6 +202,9 @@ class AppWindowFramingMixin:
         rows_spin.setRange(1, 20)
         rows_spin.setValue(1)
         form.addRow("Mosaic rows", rows_spin)
+        if image_block is not None and image_block.has_mosaic:
+            cols_spin.setValue(image_block.mosaic.cols)
+            rows_spin.setValue(image_block.mosaic.rows)
 
         overlap_spin = QDoubleSpinBox()
         overlap_spin.setRange(0.0, 90.0)
@@ -215,6 +230,9 @@ class AppWindowFramingMixin:
             "earlier plate solve."
         )
         form.addRow(determine_rotation_btn)
+        if service is None:
+            determine_rotation_btn.setEnabled(False)
+            determine_rotation_btn.setToolTip("Needs a captured frame on the Imaging tab.")
 
         fov_label = QLabel("")
         fov_label.setProperty("helpKey", "field of view")
@@ -292,7 +310,7 @@ class AppWindowFramingMixin:
         rotation_threads: set = set()
 
         def determine_rotation() -> None:
-            if service.current_frame is None:
+            if service is None or service.current_frame is None:
                 rotator_status.setText("Determine Rotation needs a captured frame on the Imaging tab first.")
                 return
             from galileo.observatory import make_pier_solver
@@ -355,6 +373,22 @@ class AppWindowFramingMixin:
 
         grid = effective_grid()
         auto_mosaic = grid is not None and mosaic_grid() is None
+        if image_block is not None:
+            # Session Image block: store (or clear) the block's own mosaic; nothing is captured
+            # or moved now.
+            if grid is None:
+                image_block.set_mosaic(None)
+            else:
+                cols, rows, overlap_pct = grid
+                mosaic = assistant.create_mosaic(
+                    center_ra=ra_spin.value(), center_dec=dec_spin.value(),
+                    cols=cols, rows=rows, overlap_pct=overlap_pct,
+                    rotation_deg=0.0 if auto_mosaic else rotation_spin.value(),
+                )
+                assistant.set_mosaic(mosaic)
+                image_block.set_mosaic(mosaic)
+            assistant.close()
+            return
         if grid is None:
             # A previously active mosaic (from an earlier visit to this dialog) no longer applies
             # once the user dials the grid back down to a single frame — Capture must not keep

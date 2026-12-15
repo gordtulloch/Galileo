@@ -700,6 +700,65 @@ def set_use_filter_offsets(pier: PierRecord | None, enabled: bool) -> None:
     set_setting("imaging", "use_filter_offsets", bool(enabled), scope=str(pier_key(pier)))
 
 
+# Flats Assistant starting points, kept per Pier and per flat method (a sky exposure and a panel
+# exposure have nothing in common). Written when a run completes, so the next run starts from a
+# known good value.
+FLATS_DEFAULT_EXPOSURE_S = 1.0
+FLATS_DEFAULT_LED_LEVEL = 128
+FLATS_DEFAULT_COVER_SETTLE_S = 5.0
+
+
+def get_flats_start(pier: PierRecord | None, method: str) -> tuple[float, int]:
+    """``(initial exposure in seconds, initial LED level)`` the Flats Assistant starts *method* from on *pier*."""
+    from galileo.settings_store import get_setting
+    scope = str(_flats_scope(pier))
+    exposure = get_setting("flats", f"{method}.initial_exposure", None, scope=scope)
+    level = get_setting("flats", f"{method}.initial_led_level", None, scope=scope)
+    exposure = float(exposure) if isinstance(exposure, (int, float)) and exposure > 0 else FLATS_DEFAULT_EXPOSURE_S
+    level = int(level) if isinstance(level, (int, float)) and 1 <= level <= 255 else FLATS_DEFAULT_LED_LEVEL
+    return exposure, level
+
+
+def set_flats_start(pier: PierRecord | None, method: str, exposure_s: float, led_level: int | None = None) -> None:
+    """Remember the starting exposure (and, if given, LED level) for *method* on *pier*."""
+    from galileo.settings_store import set_setting
+    scope = str(_flats_scope(pier))
+    set_setting("flats", f"{method}.initial_exposure", round(float(exposure_s), 6), scope=scope)
+    if led_level is not None:
+        set_setting("flats", f"{method}.initial_led_level", int(led_level), scope=scope)
+
+
+def get_flats_cover_settle(pier: PierRecord | None) -> float:
+    """Extra seconds the Flats Assistant waits after a flat panel's cover is reported closed."""
+    from galileo.settings_store import get_setting
+    value = get_setting("flats", "cover_settle_s", None, scope=str(_flats_scope(pier)))
+    return float(value) if isinstance(value, (int, float)) and value >= 0 else FLATS_DEFAULT_COVER_SETTLE_S
+
+
+def set_flats_cover_settle(pier: PierRecord | None, seconds: float) -> None:
+    from galileo.settings_store import set_setting
+    set_setting("flats", "cover_settle_s", round(float(seconds), 3), scope=str(_flats_scope(pier)))
+
+
+def configured_flat_method(pier: PierRecord | None) -> str | None:
+    """The flat method matching the flat panel set up for *pier* in Equipment ("Flat Panel" or
+    "Observatory Panel"), or ``None`` if no flat panel has been set up."""
+    if pier is None:
+        return None
+    try:
+        cfg = get_device_config(pier, "flat_panel")
+    except Exception:
+        return None
+    if cfg is None:
+        return None
+    return "Observatory Panel" if (getattr(cfg, "panel_type", "") or "") == "Observatory Panel" else "Flat Panel"
+
+
+def _flats_scope(pier: PierRecord | None):
+    from galileo.current_object import pier_key
+    return pier_key(pier) if pier is not None else ""
+
+
 # Safety devices (weather stations, safety monitors) and their rules belong to the Observatory,
 # not to a Pier: one station watches the sky over every Pier under the roof (OBS-030).
 

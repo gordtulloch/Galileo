@@ -3001,3 +3001,65 @@ async def test_dark_subtract_reaches_stack_and_solver_but_not_saved_subs(monkeyp
     assert seen == [400.0] and float(service.current_frame.mean()) == 500.0
     assert float(service._frame_for_stack().mean()) == 400.0
     assert service.stack_metadata()["dark_master"] == "D.fits" and float(raw.mean()) == 500.0
+
+
+@pytest.mark.requirement("TC-IMG-230")
+@pytest.mark.priority("P2")
+def test_tc_img_230_refocus_monitor_triggers():
+    """IMG-230: refocus on a temperature change, an HFR above the threshold, or every N exposures."""
+    from galileo.refocus import RefocusMonitor, RefocusSettings
+    m = RefocusMonitor(RefocusSettings(temp_enabled=True, temp_delta_c=1.0, temp_source="focuser"))
+    assert m.check(temperature=10.0) is None            # first reading is the baseline
+    assert m.check(temperature=10.6) is None
+    assert "temperature" in m.check(temperature=8.9)
+    m = RefocusMonitor(RefocusSettings(hfr_enabled=True, hfr_threshold=4.0))
+    assert m.check(hfr=3.9, star_count=50) is None
+    assert m.check(hfr=6.0, star_count=2) is None       # too few stars to trust
+    assert "HFR" in m.check(hfr=4.5, star_count=50)
+    m.reset()
+    assert m.check(hfr=9.0, star_count=50) is None      # cooldown right after a refocus
+    m = RefocusMonitor(RefocusSettings(frames_enabled=True, frames_every=3))
+    assert [m.check() is not None for _ in range(3)] == [False, False, True]
+    assert RefocusSettings.from_dict({"hfr_threshold": -1, "frames_every": "x"}).hfr_threshold == 4.0
+
+
+@pytest.mark.requirement("TC-IMG-230")
+@pytest.mark.priority("P2")
+async def test_tc_img_230_series_runs_autofocus_between_exposures(imaging_service, monkeypatch):
+    """IMG-230: a due refocus runs between exposures, measuring each frame's HFR, and the series carries on."""
+    import numpy as np
+    from galileo.refocus import RefocusMonitor, RefocusSettings
+    imaging_service._camera.get_image_array = AsyncMock(return_value=np.full((8, 8), 100, dtype=np.uint16))
+    imaging_service.auto_save_to_library = False
+    monkeypatch.setattr("galileo.autofocus._measure_stars", lambda frame: (5.0, 40))
+    reasons = []
+
+    async def runner(reason):
+        reasons.append(reason)
+        return True
+
+    imaging_service.refocus_monitor = RefocusMonitor(RefocusSettings(hfr_enabled=True, hfr_threshold=4.0))
+    imaging_service.refocus_runner = runner
+    await imaging_service.capture_series(2, 1.0, frame_type="Light")
+    assert len(reasons) == 1 and "HFR 5.00" in reasons[0] and imaging_service.series_done == 2
+    reasons.clear()
+    await imaging_service.capture_series(1, 1.0, frame_type="Dark")
+    assert reasons == []
+
+
+@pytest.mark.requirement("TC-IMG-030")
+@pytest.mark.priority("P2")
+async def test_tc_img_030_manual_flat_posts_its_average_adu(imaging_service, monkeypatch):
+    """IMG-030: a flat taken on the Imaging screen announces its average ADU; other frame types do not."""
+    import numpy as np
+    posted = []
+    monkeypatch.setattr("galileo.notices.post_notice", lambda *a, **k: posted.append((a, k)))
+    imaging_service._camera.get_image_array = AsyncMock(return_value=np.full((8, 8), 1234, dtype=np.uint16))
+
+    await imaging_service.capture_and_preview(duration=2.0, filter_name="L", frame_type="Flat")
+    assert len(posted) == 1 and "Average ADU 1234" in posted[0][0][2] and "L" in posted[0][0][2]
+
+    posted.clear()
+    for other in ("Light", "Dark", "Flat Dark"):
+        await imaging_service.capture_and_preview(duration=2.0, frame_type=other)
+    assert posted == []

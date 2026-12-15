@@ -138,6 +138,69 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
             logger.exception("Error finding matching master")
             return None
 
+    # Exposure difference (seconds) within which a flat-dark master is taken to match a flat session.
+    _FLAT_DARK_EXPOSURE_TOLERANCE_S = 0.001
+
+    def _find_flat_correction(self, session) -> tuple[str, str] | None:
+        """The master to subtract from each frame of a flat session before stacking: ``(path, kind)``.
+
+        A flat-dark master (a dark at the flats' exposure, so it holds their bias *and* thermal
+        signal) is preferred; failing that the bias master. Both must come from the same telescope,
+        camera and binning, and a flat-dark's exposure must match the flats'. ``None`` if neither exists."""
+        def usable(master) -> bool:
+            return bool(master and master.master_path and os.path.exists(master.master_path))
+
+        base = (Masters.telescope == session.fitsSessionTelescope) & (Masters.instrument == session.fitsSessionImager) \
+            & (Masters.binning_x == session.fitsSessionBinningX) & (Masters.binning_y == session.fitsSessionBinningY) \
+            & (Masters.soft_delete == False)  # noqa: E712 - peewee expression
+        try:
+            wanted = float(session.fitsSessionExposure)
+        except (TypeError, ValueError):
+            wanted = None
+        if wanted is not None:
+            for master in Masters.select().where(base & (Masters.master_type == 'flatdark')) \
+                    .order_by(Masters.creation_date.desc()):
+                try:
+                    close = abs(float(master.exposure_time) - wanted) <= self._FLAT_DARK_EXPOSURE_TOLERANCE_S
+                except (TypeError, ValueError):
+                    continue
+                if close and usable(master):
+                    return master.master_path, 'flatdark'
+        bias = Masters.select().where(base & (Masters.master_type == 'bias')).order_by(Masters.creation_date.desc()).first()
+        if usable(bias):
+            return bias.master_path, 'bias'
+        return None
+
+    @staticmethod
+    def _calibrated_flat_copies(file_paths: list[str], correction_path: str, work_dir: str) -> list[str] | None:
+        """Write each flat less the *correction_path* master as a float32 FITS in *work_dir* and return
+        the copies' paths; ``None`` (nothing to use) if the master or any flat can't be read or the
+        shapes differ, so a master is never half corrected."""
+        import numpy as np
+        from astropy.io import fits
+        try:
+            with fits.open(correction_path) as hdul:
+                correction = next(h.data for h in hdul if h.data is not None and h.data.ndim == 2).astype(np.float32)
+        except Exception:
+            logger.exception("Could not read the flat correction master %s", correction_path)
+            return None
+        copies = []
+        for index, path in enumerate(file_paths):
+            try:
+                with fits.open(path) as hdul:
+                    data = next(h.data for h in hdul if h.data is not None and h.data.ndim == 2)
+                if data.shape != correction.shape:
+                    logger.warning("Flat %s is %s but the correction master is %s; flats are left uncorrected",
+                                   os.path.basename(path), data.shape, correction.shape)
+                    return None
+                out = os.path.join(work_dir, f"flat_{index:04d}.fits")
+                fits.PrimaryHDU(data.astype(np.float32) - correction).writeto(out)
+                copies.append(out)
+            except Exception:
+                logger.exception("Could not calibrate flat %s", path)
+                return None
+        return copies
+
     def create_master_from_session(self, session_id: str, cal_type: str,
                                  min_files: int = 2,
                                  progress_callback: Callable | None = None,
@@ -223,8 +286,33 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
             if progress_callback:
                 progress_callback(20, 100, "Creating master frame with internal stacking...")
 
+            # Flats carry their own bias and thermal signal: take it out before stacking, so the master
+            # flat is purely the illumination pattern. Light calibration is told (FLATCORR) not to
+            # subtract the flat-dark a second time.
+            flat_correction = None
+            work_dir = None
+            if cal_type.lower() == 'flat':
+                found = self._find_flat_correction(session)
+                if found is None:
+                    logger.warning("No flat-dark or bias master matches flat session %s; its flats are stacked "
+                                   "uncorrected. Create the flat-dark/bias masters first and use Force to redo it.",
+                                   session_id)
+                else:
+                    import tempfile
+                    work_dir = tempfile.mkdtemp(prefix="galileo_flats_")
+                    copies = self._calibrated_flat_copies(file_paths, found[0], work_dir)
+                    if copies:
+                        file_paths, flat_correction = copies, found
+                        logger.info("Flats for session %s are calibrated with the %s master %s before stacking",
+                                    session_id, found[1], os.path.basename(found[0]))
+
             # Create master frame using internal sigma-clipped stacking
-            success = self._create_master_sigma_clip(file_paths, output_path, cal_type, progress_callback)
+            try:
+                success = self._create_master_sigma_clip(file_paths, output_path, cal_type, progress_callback)
+            finally:
+                if work_dir:
+                    import shutil
+                    shutil.rmtree(work_dir, ignore_errors=True)
 
             if not success or not os.path.exists(output_path):
                 logger.error(f"Failed to create master {cal_type} frame")
@@ -235,6 +323,11 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
 
             # Update FITS header with metadata
             self._update_master_header(output_path, session, files, cal_type)
+            if flat_correction is not None:
+                from astropy.io import fits
+                with fits.open(output_path, mode='update') as hdul:
+                    hdul[0].header['FLATCORR'] = (flat_correction[1].upper(), 'Subtracted from each flat before stacking')
+                    hdul[0].header['FLATCORF'] = (os.path.basename(flat_correction[0])[:68], 'Correction master used')
 
             if progress_callback:
                 progress_callback(90, 100, "Saving master frame record...")

@@ -54,3 +54,7 @@ Voltage, current, power, temperatures and humidity as the device reports them. A
 ## Other
 
 Every control the device's driver offers that has no place in the sections above, laid out as the driver defines it: mode selectors, setpoints, calibration, reboot, and so on. Nothing the driver offers is hidden. If a device is not recognised as a power device, all of its controls are listed here.
+
+## Delete
+
+Disconnects the switch and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device.

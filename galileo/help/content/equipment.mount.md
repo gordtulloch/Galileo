@@ -188,3 +188,7 @@ Reverses the east/west buttons. Tick this if pressing E moves the image the wron
 ## Secondary reversed
 
 Reverses the north/south buttons, for the same reason as **Primary reversed**.
+
+## Delete
+
+Disconnects the mount and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device.

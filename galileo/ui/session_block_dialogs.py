@@ -292,105 +292,12 @@ def _edit_image_block(parent, block, region, window) -> bool:
 
 
 def _open_framing_assistant_for_block(parent, image_block, region, window) -> None:
-    """Framing Assistant, opened against this Image block's own stored framing
-    definition (SES-130, FRAME-070) — independent state from the Imaging tab's
-    own Framing… control, per ``docs/SDD.md`` §4.9's "one design, two callers"
-    note. Builds/updates the block's mosaic via the same ``FramingAssistant``
-    model the Imaging tab uses, without that tab's rotator control (an
-    ``ImageBlock`` has no rotation field of its own)."""
-    from galileo.planning.framing import MosaicSettings, open_from_session_image_block
-
-    profile_getter = getattr(window, "_imaging_optical_profile", None)
-    profile = profile_getter() if callable(profile_getter) else None
-    assistant = open_from_session_image_block(image_block, profile=profile)
-
-    dialog = QDialog(parent)
-    dialog.setWindowTitle("Framing / Mosaic")
-    form = QFormLayout(dialog)
-
+    """Open the Imaging screen's own Framing / Mosaic dialog (SES-130, FRAME-070) for this
+    Image block: same dialog, but it edits the block's stored mosaic instead of starting a
+    capture, and defaults to the session's preceding target."""
     target = _preceding_target(region, image_block)
-    ra_spin = QDoubleSpinBox()
-    ra_spin.setObjectName("ra_spin")
-    ra_spin.setRange(0.0, 360.0)
-    ra_spin.setDecimals(4)
-    ra_spin.setSuffix(" °")
-    ra_spin.setValue(target.ra_deg if target is not None else 0.0)
-    form.addRow("Centre RA", ra_spin)
-
-    dec_spin = QDoubleSpinBox()
-    dec_spin.setObjectName("dec_spin")
-    dec_spin.setRange(-90.0, 90.0)
-    dec_spin.setDecimals(4)
-    dec_spin.setSuffix(" °")
-    dec_spin.setValue(target.dec_deg if target is not None else 0.0)
-    form.addRow("Centre Dec", dec_spin)
-
-    cols_spin = QSpinBox()
-    cols_spin.setObjectName("cols_spin")
-    cols_spin.setRange(1, 20)
-    rows_spin = QSpinBox()
-    rows_spin.setObjectName("rows_spin")
-    rows_spin.setRange(1, 20)
-    if image_block.has_mosaic:
-        cols_spin.setValue(image_block.mosaic.cols)
-        rows_spin.setValue(image_block.mosaic.rows)
-    else:
-        cols_spin.setValue(1)
-        rows_spin.setValue(1)
-    form.addRow("Mosaic cols", cols_spin)
-    form.addRow("Mosaic rows", rows_spin)
-
-    overlap_spin = QDoubleSpinBox()
-    overlap_spin.setObjectName("overlap_spin")
-    overlap_spin.setRange(0.0, 90.0)
-    overlap_spin.setValue(MosaicSettings.instance().pane_overlap_pct)
-    overlap_spin.setSuffix(" %")
-    form.addRow("Overlap", overlap_spin)
-
-    info_label = QLabel()
-    info_label.setObjectName("StatusHint")
-    info_label.setWordWrap(True)
-    form.addRow(info_label)
-
-    def refresh_info() -> None:
-        fov = assistant.compute_fov()
-        if cols_spin.value() > 1 or rows_spin.value() > 1:
-            width_deg, height_deg = assistant.mosaic_footprint_deg(
-                cols_spin.value(), rows_spin.value(), overlap_spin.value())
-            info_label.setText(
-                f"Frame FOV {fov.width_deg:.3f}° × {fov.height_deg:.3f}°  —  "
-                f"mosaic footprint {width_deg:.3f}° × {height_deg:.3f}° "
-                f"({cols_spin.value()}×{rows_spin.value()})"
-            )
-        else:
-            info_label.setText(f"Frame FOV {fov.width_deg:.3f}° × {fov.height_deg:.3f}° (no mosaic)")
-
-    cols_spin.valueChanged.connect(lambda _: refresh_info())
-    rows_spin.valueChanged.connect(lambda _: refresh_info())
-    overlap_spin.valueChanged.connect(lambda _: refresh_info())
-    refresh_info()
-
-    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-    buttons.accepted.connect(dialog.accept)
-    buttons.rejected.connect(dialog.reject)
-    form.addRow(buttons)
-
-    if dialog.exec() != QDialog.DialogCode.Accepted:
-        assistant.close()
-        return
-
-    MosaicSettings.instance().set_pane_overlap_pct(overlap_spin.value())
-    if cols_spin.value() > 1 or rows_spin.value() > 1:
-        assistant.set_target(ra_spin.value(), dec_spin.value())
-        mosaic = assistant.create_mosaic(
-            center_ra=ra_spin.value(), center_dec=dec_spin.value(),
-            cols=cols_spin.value(), rows=rows_spin.value(), overlap_pct=overlap_spin.value(),
-        )
-        assistant.set_mosaic(mosaic)
-        image_block.set_mosaic(mosaic)
-    else:
-        image_block.set_mosaic(None)
-    assistant.close()
+    initial = (target.name, target.ra_deg, target.dec_deg) if target is not None else None
+    window._open_framing_dialog(None, image_block=image_block, initial_target=initial, parent=parent)
 
 
 def _edit_filter_change_block(parent, block, region, window) -> bool:

@@ -7,11 +7,19 @@ Do flats with the same optical train, focus and camera angle as your lights. Pic
 
 ## Flat Method
 
-How the light source is provided. **Sky Flats**: Galileo waits for twilight, points the mount at a star-poor patch of sky and adjusts each exposure to the right brightness. **Observatory Panel**: a fixed light panel or dome screen you have already pointed the scope at; Galileo only adjusts the exposure towards 50% of the max well depth. **Flat Panel**: a motorised cover with a built-in light (Equipment › Flat Panel); Galileo opens it, switches the light on, tunes the exposure (and the panel brightness if the exposure alone cannot reach the target) and closes it afterwards. Flat Panel is greyed out unless a flat panel is connected. If the target brightness cannot be reached, the run stops and says why.
+Starts on the kind of flat panel set up on Equipment › Flat Panel (Flat Panel or Observatory Panel; a Flat Panel only when it is connected), otherwise Sky Flats. How the light source is provided. **Sky Flats**: Galileo waits for twilight, points the mount at a star-poor patch of sky and adjusts each exposure to the right brightness. **Observatory Panel**: a fixed light panel or dome screen you have already pointed the scope at; Galileo only adjusts the exposure towards 50% of the max well depth. **Flat Panel**: a motorised cover with a built-in light (Equipment › Flat Panel); Galileo opens it, switches the light on, tunes the exposure (and the panel brightness if the exposure alone cannot reach the target) and closes it afterwards. Flat Panel is greyed out unless a flat panel is connected. If the target brightness cannot be reached, the run stops and says why.
 
-## Exposure
+## Initial Exposure
 
-The exposure time of each flat. Leave it at **Calculate** to have Galileo work out the exposure from the camera's max well depth, or set a value to fix it.
+The exposure the run starts from, saved for this Pier and flat method. For a panel (Flat Panel or Observatory Panel) the exposure is never allowed to climb above **5 times** this: if the target brightness needs more, a Flat Panel is made brighter instead, and an Observatory Panel run stops and says so. Coming back down is not limited. After a successful run the final exposure is saved here, so the next run starts from a value that worked; a stopped or failed run saves nothing. Flats exposures vary with the light, so start near what normally works.
+
+## Initial LED Level
+
+Flat Panel only (greyed out for the other methods): the panel brightness, 1 to 255, that the run starts at. Galileo closes the cover, sets this level, switches the light on, waits 2 seconds for it to come up and checks it reports being lit before the first exposure, switching it on again if not. The level is raised or lowered during the run when the exposure alone cannot reach the target. After a successful run the final level is saved here for this Pier.
+
+## Cover Close Delay
+
+Flat Panel only (greyed out for the other methods): an extra pause, in seconds, after the cover is reported closed and before Galileo switches the light on and starts the first exposure. Some panels report "closed" while the cover is still moving; raise this if the first frame is taken before it is fully shut. Saved for this Pier each time you press Start.
 
 ## Number of Frames
 
@@ -25,9 +33,9 @@ Which filter to take flats with. **All** repeats the run for every filter in the
 
 How the brightness (ADU) of a flat is measured when hunting for the right exposure: **Average** of all pixels, or the **Median**, which ignores stray bright stars.
 
-## Exposure Increment
+## Take dark flats afterwards
 
-The smallest exposure step, in seconds, taken while hunting for the right exposure. A smaller step is more precise but slower to converge.
+When ticked, once every filter's flats are done Galileo takes the same number of **dark flats** per filter: dark frames at that filter's final flat exposure, with the same gain and binning and at the sensor's temperature at that moment. They are filed in the Library as flat darks and linked to their flats by exposure and temperature, so the flats can have their bias offset and thermal signal removed before they calibrate your lights. The sensor must see no light: with **Flat Panel** the panel is switched off and its cover stays closed; with any other method Galileo asks you to confirm that the scope is capped (or that the camera's shutter closes for dark frames) before it starts. For Sky Flats the exposures differ from frame to frame, so the dark flats use the last one for each filter.
 
 ## Start
 

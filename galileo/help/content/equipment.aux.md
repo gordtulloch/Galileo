@@ -20,3 +20,7 @@ Each tab holds the driver's own controls. A coloured dot beside a property shows
 ## Set
 
 Sends the value typed in the field, or set on the slider, beside it to the device.
+
+## Delete
+
+Disconnects the Control Panel server and forgets its saved settings for the selected Pier, after asking. The page goes back to blank defaults, so you can set up a different device.

@@ -11,7 +11,7 @@ What to do:
 
 - **All (complete workflow)**: the whole auto-calibration workflow. It has no dry run, so it makes changes straight away.
 - **Analyze opportunities**: report which sessions are ready to become masters, and the calibration state of your light frames. Changes nothing.
-- **Create masters**: build master calibration frames.
+- **Create masters**: build master calibration frames. Bias, dark and flat-dark sessions are done first; each flat is then calibrated with the matching flat-dark master (same exposure) or, failing that, the bias master before the flats are stacked, so the master flat holds only the illumination pattern. If neither exists the flats are stacked as they are and the log says so; make the others first and use **Force** to redo the flat.
 - **Calibrate light frames**: apply the masters to light frames.
 - **Assess quality**: measure star sizes, star counts and noise, and save the results to the catalog.
 - **Clear all masters**: permanently delete every master frame, including all files in the repository's Masters folder. You are asked to confirm unless **Dry run** is ticked.

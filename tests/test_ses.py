@@ -717,11 +717,12 @@ def test_edit_parameters_dialog_updates_image_block_fields(qapp, monkeypatch):
     assert block.frame_type == "Dark"
 
 
-def test_edit_parameters_dialog_framing_button_builds_a_mosaic(qapp, monkeypatch):
-    """The Image block's own Framing / Mosaic… control (SES-130, FRAME-070) is
-    reachable from its parameter dialog and, once a grid bigger than 1×1 is
-    set, stores a real Mosaic on the block — not just a logged no-op."""
-    from PySide6.QtWidgets import QDialog, QPushButton, QSpinBox
+def test_edit_parameters_dialog_framing_button_opens_the_imaging_framing_dialog(qapp, monkeypatch):
+    """The Image block's Framing / Mosaic… control (SES-130, FRAME-070) opens the Imaging
+    screen's own Framing dialog (``window._open_framing_dialog``) in image-block mode,
+    seeded with the preceding Target's name and coordinates."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QDialog, QPushButton
     ui_mod = pytest.importorskip("galileo.ui.sessions")
     dlg_mod = pytest.importorskip("galileo.ui.session_block_dialogs")
 
@@ -730,20 +731,27 @@ def test_edit_parameters_dialog_framing_button_builds_a_mosaic(qapp, monkeypatch
     block = ui_mod.ImageBlock()
     region.insert_block(block)
 
+    calls = []
+
+    def fake_framing(service, *, image_block=None, initial_target=None, parent=None):
+        calls.append((service, image_block, initial_target))
+        image_block.set_mosaic(
+            __import__("galileo.planning.framing", fromlist=["x"]).FramingAssistant._default()
+            .create_mosaic(center_ra=83.8, center_dec=-5.4, cols=3, rows=2, overlap_pct=10.0))
+
+    window = SimpleNamespace(_open_framing_dialog=fake_framing)
+
     def fake_exec(self):
-        if self.windowTitle() == "Framing / Mosaic":
-            self.findChild(QSpinBox, "cols_spin").setValue(3)
-            self.findChild(QSpinBox, "rows_spin").setValue(2)
-            return QDialog.DialogCode.Accepted
         if self.windowTitle() == "Image Parameters":
             self.findChild(QPushButton, "framing_btn").click()
             return QDialog.DialogCode.Accepted
         return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(QDialog, "exec", fake_exec)
-    changed = dlg_mod.open_block_parameter_dialog(None, block, region, window=None)
+    changed = dlg_mod.open_block_parameter_dialog(None, block, region, window=window)
 
     assert changed is True
+    assert calls == [(None, block, ("M42", 83.8, -5.4))]
     assert block.has_mosaic is True
     assert block.mosaic.cols == 3 and block.mosaic.rows == 2
     assert block.execution_model() == "mosaic_round_robin"
