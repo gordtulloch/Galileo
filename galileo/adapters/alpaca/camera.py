@@ -44,14 +44,15 @@ class AlpacaCameraAdapter(AlpacaAdapter):
             except Exception:
                 logger.warning("Could not set offset %s on %s; exposing with its current offset", offset, self.base_url)
         binning = int(kwargs.get("binning") or 1)
-        if binning != getattr(self, "_binning", 1):
+        binning_y = int(kwargs.get("binning_y") or binning)
+        if (binning, binning_y) != getattr(self, "_binning", (1, 1)):
             try:
                 await self._put("binx", BinX=binning)
-                await self._put("biny", BinY=binning)
-                self._binning = binning
+                await self._put("biny", BinY=binning_y)
+                self._binning = (binning, binning_y)
             except Exception:
                 logger.warning("Could not set %sx%s binning on %s; exposing with its current binning",
-                               binning, binning, self.base_url)
+                               binning, binning_y, self.base_url)
         # ASCOM's Light flag is False for frames taken with the shutter closed.
         dark = any(word in frame_type.lower() for word in ("dark", "bias"))
         await self._put("startexposure", Duration=duration, Light=not dark)

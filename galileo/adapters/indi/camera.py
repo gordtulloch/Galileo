@@ -77,7 +77,7 @@ class IndiCameraAdapter(IndiAdapter):
                 self._select(prop, wanted)
 
     async def start_exposure(self, duration: float, gain: int = 0, offset: int = 0,
-                              binning: int = 1, frame_type: str = "Light") -> None:
+                              binning: int = 1, frame_type: str = "Light", binning_y: int = 0) -> None:
         self._log_interaction("start_exposure", duration=duration, gain=gain, offset=offset,
                                binning=binning, frame_type=frame_type)
         self._require("CCD_EXPOSURE")
@@ -98,8 +98,10 @@ class IndiCameraAdapter(IndiAdapter):
             else:
                 logger.warning("%s has no offset control; exposing without setting offset %s",
                                self.device_name, offset)
-        if self._has("CCD_BINNING") and self._num("CCD_BINNING", "HOR_BIN") != binning:
-            self._set_num("CCD_BINNING", {"HOR_BIN": binning, "VER_BIN": binning})
+        binning_y = binning_y or binning
+        if self._has("CCD_BINNING") and (self._num("CCD_BINNING", "HOR_BIN") != binning
+                                          or self._num("CCD_BINNING", "VER_BIN") != binning_y):
+            self._set_num("CCD_BINNING", {"HOR_BIN": binning, "VER_BIN": binning_y})
         if self._has("CCD_FRAME_TYPE"):
             self._select("CCD_FRAME_TYPE", self._frame_type_element(frame_type))
         self._exposure_s = float(duration)

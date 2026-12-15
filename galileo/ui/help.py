@@ -33,15 +33,37 @@ try:
     from PySide6.QtWidgets import (
         QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QFormLayout,
         QGridLayout, QBoxLayout, QGroupBox, QHBoxLayout, QLabel, QLayout, QLineEdit, QPushButton, QRadioButton, QSplitter,
+        QStyle, QProxyStyle,
         QTabBar, QTableWidget, QTextBrowser, QToolButton, QTreeWidget, QTreeWidgetItem,
         QVBoxLayout, QWidget,
     )
     _HAS_QT = True
 except ImportError:  # pragma: no cover - Qt is optional for headless use of the core
     _HAS_QT = False
-    QObject = QWidget = object  # type: ignore[misc,assignment]
+    QObject = QWidget = QProxyStyle = object  # type: ignore[misc,assignment]
 
 logger = logging.getLogger(__name__)
+
+#: How long the pointer must rest on a control before its help tooltip appears.
+TOOLTIP_DELAY_MS = 2000
+
+
+class _TooltipDelayStyle(QProxyStyle):  # type: ignore[misc,valid-type]
+    """The application's own style, with a longer wait before a tooltip shows."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):  # Qt signature
+        if hint == QStyle.StyleHint.SH_ToolTip_WakeUpDelay:
+            return TOOLTIP_DELAY_MS
+        if hint == QStyle.StyleHint.SH_ToolTip_FallAsleepDelay:
+            return 0     # moving on to the next control waits the full delay again
+        return super().styleHint(hint, option, widget, returnData)
+
+
+def _install_tooltip_delay() -> None:
+    app = QApplication.instance()
+    if app is None or isinstance(app.style(), _TooltipDelayStyle):
+        return
+    app.setStyle(_TooltipDelayStyle(app.style().objectName()))
 
 # The default link colours (blue / purple when visited) are unreadable on the dark themes.
 _LINK_COLOR = "#d0d0d0"
@@ -554,6 +576,7 @@ class HelpController(QObject):
         self._manual_url = manual_url
         self._window: HelpWindow | None = None
         self._picking = False
+        _install_tooltip_delay()
         self._tip_timer = QTimer(self)
         self._tip_timer.timeout.connect(self.apply_tooltips)
         self._tip_timer.start(_TIP_INTERVAL_MS)

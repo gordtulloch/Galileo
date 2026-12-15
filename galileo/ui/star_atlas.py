@@ -152,7 +152,12 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
         self.show_ground = True
         self.show_background = True     # real sky from survey tiles, fetched as they come into view (SKYMAP-100)
         self._survey = sky_survey.SurveyTiles(on_arrival=self.surveyTileArrived.emit)
-        self.surveyTileArrived.connect(self.update)
+        # Tiles arrive in bursts and each one invalidates the rendered background: repaint at most every 250 ms.
+        self._tile_repaint = QTimer(self)
+        self._tile_repaint.setSingleShot(True)
+        self._tile_repaint.setInterval(250)
+        self._tile_repaint.timeout.connect(self.update)
+        self.surveyTileArrived.connect(self._on_tile_arrived)
         self._background_frame: tuple[tuple, QImage] | None = None
         self.daylight_sky = False
         self.show_horizon = False       # shade the horizon obstructions (Options > Star Atlas)
@@ -203,6 +208,11 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
         self._subscribe_saved_targets()
 
         self._recompute()
+
+    def _on_tile_arrived(self) -> None:
+        """A survey tile is ready: schedule one repaint for the whole burst rather than one per tile."""
+        if not self._tile_repaint.isActive():
+            self._tile_repaint.start()
 
     # -- public API ----------------------------------------------------------
 

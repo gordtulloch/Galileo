@@ -1480,7 +1480,7 @@ def test_star_atlas_failing_minor_kind_does_not_hide_the_others(view, monkeypatc
 @pytest.mark.parametrize("parked, label", [(False, "Park"), (True, "Unpark")])
 def test_star_atlas_has_no_details_column_and_parked_mount_greys_slew_actions(window, monkeypatch, parked, label):
     """SKYMAP-020: there is no right-hand details column; the right-click menu has Info, and while the mount is
-    parked Goto, Goto and Centre and Sync are disabled and a "Telescope is parked" notice is shown."""
+    parked Goto, Goto and Centre and Sync are disabled and no notice is shown."""
     from unittest.mock import MagicMock
     from PySide6 import QtCore, QtWidgets
     from galileo.ui.star_atlas import StarAtlasView
@@ -1507,7 +1507,7 @@ def test_star_atlas_has_no_details_column_and_parked_mount_greys_slew_actions(wi
     vega = {"name": "Vega", "ra_deg": 279.2347, "dec_deg": 38.7837, "alt": 60.0, "type": "Star"}
     view.contextMenuRequested.emit(vega, QtCore.QPoint(10, 10), None)
     actions = {a.text(): a for a in captured["menu"].actions() if not a.isSeparator()}
-    assert actions["Info"].isEnabled() and label in actions
+    assert actions["Info"].isEnabled() and actions[label].isEnabled()
     for name in ("Goto", "Goto and Centre", "Sync"):
         assert actions[name].isEnabled() is (not parked)
-    assert window._notice_toasts.notify.called is parked
+    assert not window._notice_toasts.notify.called

@@ -339,9 +339,9 @@ class AppWindowStarAtlasPageMixin:
             return bool((status or {}).get("at_park"))
 
         def show_context_menu(obj, global_pos, sky_point=None) -> None:
-            parked = mount_parked()
-            if parked and obj is not None:
-                self._notice_toasts.notify("Telescope is parked", "Cannot slew.", "warning")
+            mount_status = panel_mount_ops.status()
+            connected = (self._device_pages.get("mount") or {}).get("adapter") is not None
+            parked = bool((mount_status or {}).get("at_park"))
             menu = QMenu(view)
             info = menu.addAction("Info")
             info.setToolTip("Show the details of this object")
@@ -377,16 +377,14 @@ class AppWindowStarAtlasPageMixin:
             # disabled (with the reason) when no mount is connected. A mount that doesn't report its park
             # state is offered as "Park".
             from galileo.mount_ops import MountOps
-            mount_ops = MountOps(lambda: (self._device_pages.get("mount") or {}).get("adapter"))
-            mount_status = mount_ops.status()
-            at_park = bool((mount_status or {}).get("at_park"))
-            logger.info("Star Atlas menu: mount status %s, at_park=%s",
-                        "unavailable" if mount_status is None else "read", at_park)
+            mount_ops = panel_mount_ops
+            at_park = parked
+            logger.info("Star Atlas menu: mount %s, at_park=%s", "connected" if connected else "not connected", at_park)
             menu.addSeparator()
             park_action = menu.addAction("Unpark" if at_park else "Park")
-            park_action.setEnabled(mount_status is not None)
+            park_action.setEnabled(connected)
             park_action.setToolTip(
-                ("Unpark" if at_park else "Park") + " the current Pier's mount" if mount_status is not None
+                ("Unpark" if at_park else "Park") + " the current Pier's mount" if connected
                 else "No mount is connected — connect it on Equipment > Mount")
 
             def do_park() -> None:

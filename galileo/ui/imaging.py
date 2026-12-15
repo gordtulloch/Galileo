@@ -146,7 +146,8 @@ class ImagingService:
         # as configured".
         self.gain: int = 0
         self.offset: int = 0
-        self.binning: int = 1                  # only passed to the camera when above 1, as the Solve screen does
+        self.binning: int = 1                  # X binning; only passed to the camera when above 1, as the Solve screen does
+        self.binning_y: int = 1                # Y binning (IMG-150); the Imaging page sets it independently of X
         self.frame_context: dict = {}          # what the page knows about the rig: telescope, site, ...
         self.last_shot: dict = {}              # when and how the frame in ``current_frame`` was taken
         # Series capture and Library auto-save (IMG-150).
@@ -313,8 +314,8 @@ class ImagingService:
                 meta["gain"] = shot["gain"]
             if shot.get("offset") is not None:
                 meta["offset"] = shot["offset"]
-            meta.setdefault("binning_x", 1)
-            meta.setdefault("binning_y", 1)
+            meta.setdefault("binning_x", self.binning)
+            meta.setdefault("binning_y", self.binning_y)
             # Only light frames are of the object; the Library files calibration frames under their type.
             if frame_type.lower().startswith("light"):
                 if self.object_name:
@@ -853,8 +854,9 @@ class ImagingService:
             options["gain"] = int(gain)
         if offset:
             options["offset"] = int(offset)
-        if self.binning > 1:
+        if self.binning > 1 or self.binning_y > 1:
             options["binning"] = int(self.binning)
+            options["binning_y"] = int(self.binning_y)
         self.exposure_started_at, self.exposure_seconds = time.time(), float(duration)
         try:
             await self._camera.start_exposure(duration=duration, frame_type=frame_type, **options)

@@ -33,6 +33,10 @@ The camera's offset (black level) for each exposure — keeps the darkest pixels
 
 The saved frame's GAIN and OFFSET header cards are read back from the camera after the exposure, so they show what it really used (a value of 0 is recorded as 0). If a camera can't report a value, what you entered is recorded instead.
 
+## Binning
+
+Two boxes, **X** and **Y**, set the camera's binning for each exposure — how many sensor pixels are combined into one along each axis. 1 is unbinned; 2 combines 2×2 for more sensitivity at lower resolution. Usually both are the same, but a camera that allows it can take an asymmetric bin such as 2×1. The saved frame's XBINNING and YBINNING header cards record the values used, and the dark-master lookup matches them.
+
 ## Type
 
 What kind of frame this is: **Light** (the sky), **Dark** (shutter closed), **Flat** (evenly lit) or **Bias** (shortest possible exposure, shutter closed). The type is written into the saved file so the Library can sort and calibrate it. For a dark or bias, cover the telescope yourself — or use the Darks and Flats assistants, which handle that.

@@ -111,6 +111,19 @@ class AppWindowImagingPageMixin:
         offset_spin.setToolTip("Camera offset for each exposure. 0 leaves the camera as it is configured (IMG-150).")
         capture_form.addRow("Offset", offset_spin)
 
+        bin_x_spin, bin_y_spin = QSpinBox(), QSpinBox()
+        for spin, axis in ((bin_x_spin, "X"), (bin_y_spin, "Y")):
+            spin.setRange(1, 8)
+            spin.setValue(1)
+            spin.setPrefix(f"{axis} ")
+            spin.setToolTip(f"{axis} binning for each exposure; 1 is unbinned (IMG-150).")
+        bin_row = QWidget()
+        bin_layout = QHBoxLayout(bin_row)
+        bin_layout.setContentsMargins(0, 0, 0, 0)
+        bin_layout.addWidget(bin_x_spin)
+        bin_layout.addWidget(bin_y_spin)
+        capture_form.addRow("Binning", bin_row)
+
         frame_type_combo = QComboBox()
         frame_type_combo.addItems(["Light", "Dark", "Flat", "Bias"])
         capture_form.addRow("Type", frame_type_combo)
@@ -819,7 +832,7 @@ class AppWindowImagingPageMixin:
             status line alone, so a capture's countdown is not overwritten."""
             service = _current_service()
             telescope, instrument = _dark_rig()
-            exposure, binning = exposure_spin.value(), service.binning
+            exposure, binning = exposure_spin.value(), bin_x_spin.value()
             available = show_dark_availability(dark_available_label, telescope, instrument, exposure,
                                                binning, binning)
             dark_choice["setup"] = (telescope, instrument, exposure, binning)
@@ -1130,7 +1143,7 @@ class AppWindowImagingPageMixin:
             "histogram": histogram, "stretch_slider": stretch_slider, "progress": progress_widget,
             "orientation_check": orientation_check, "orientation_combo": orientation_combo,
             "apply_orientation": lambda: _apply_orientation(_current_service()), "layout_state": layout_state,
-            "quantity": quantity_spin, "gain": gain_spin, "offset": offset_spin, "auto_save": auto_save_check,
+            "quantity": quantity_spin, "gain": gain_spin, "offset": offset_spin, "bin_x": bin_x_spin, "bin_y": bin_y_spin, "auto_save": auto_save_check,
             "target_temp": target_temp_spin, "cooler_check": cooler_check,
             "more_button": more_btn, "more_menu": more_menu, "capture_button": capture_btn, "loop_button": loop_btn, "stop_button": stop_capture_btn, "status": status_label,
             "annotate_button": annotate_btn, "annotate_status": annotate_status,
@@ -1361,6 +1374,7 @@ class AppWindowImagingPageMixin:
             filter_name = filter_combo.currentText().strip()
             service.gain = gain_spin.value()
             service.offset = offset_spin.value()
+            service.binning, service.binning_y = bin_x_spin.value(), bin_y_spin.value()
             service.auto_save_to_library = auto_save_check.isChecked()
             self._attach_refocus(service)
             service.live_stack_enabled = live_stack_check.isChecked()

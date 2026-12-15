@@ -135,7 +135,7 @@ Right-click an object and choose Info to open a dialog with its name (and catalo
 
 ## Goto
 
-Slews the current Pier's mount to the object. Greyed out while the mount is parked (right-clicking an object then says "Telescope is parked"). The mount must be connected and unparked, and the target above any limits set on the Mount page. The object becomes the Pier's current object.
+Slews the current Pier's mount to the object. Greyed out while the mount is parked. The mount must be connected and unparked, and the target above any limits set on the Mount page. The object becomes the Pier's current object.
 
 ## Goto and Centre
 

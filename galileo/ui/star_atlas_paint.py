@@ -131,7 +131,11 @@ class StarAtlasPaintMixin(_MixinBase):
         """Real sky from survey tiles behind everything (SKYMAP-100), fading out as a daylight sky brightens."""
         if not self.show_background or brightness >= 1.0:
             return
-        key = (vp.alt0, vp.az0, vp.fov_deg, vp.width, vp.height, round(self._lst, 2), self.latitude, self._survey.generation)
+        # The sky turns with the clock, but re-rendering is costly: re-render only once it has drifted a screen pixel
+        # (never finer than 0.01 deg), instead of every ~2.4 s of sidereal time whatever the zoom.
+        lst_step = max(0.01, math.degrees(1.0 / vp.scale))
+        key = (vp.alt0, vp.az0, vp.fov_deg, vp.width, vp.height, round(self._lst / lst_step), lst_step,
+               self.latitude, self._survey.generation)
         if self._background_frame is None or self._background_frame[0] != key:
             pixels = sky_survey.render_view(self._survey, vp, self._lst, self.latitude, self._jd)
             height, width = pixels.shape[:2]
