@@ -141,6 +141,23 @@ class AppWindowAuxPageMixin:
             button.style().unpolish(button)
             button.style().polish(button)
 
+        def _element_rows(row, multi: bool, label_widgets=()):
+            """Return a factory for the layout each element goes in: the property's own row for a single
+            element, or a fresh line in a column to the right of the name for several (one per row)."""
+            if not multi:
+                return lambda: row
+            column = QVBoxLayout()
+            column.setSpacing(2)
+            row.addLayout(column)
+            for w in label_widgets:
+                row.setAlignment(w, Qt.AlignmentFlag.AlignTop)
+
+            def _new_line():
+                line = QHBoxLayout()
+                column.addLayout(line)
+                return line
+            return _new_line
+
         def _build_switch_row(prop, write) -> tuple[QWidget, Callable]:
             row_widget = QWidget()
             row = QHBoxLayout(row_widget)
@@ -157,13 +174,16 @@ class AppWindowAuxPageMixin:
             group = QButtonGroup(row_widget)
             group.setExclusive(exclusive)
             buttons: list[tuple[Any, str]] = []
+            line_for = _element_rows(row, len(prop.elements) > 2, (dot, name_label))
             for el in prop.elements:
                 btn = QPushButton(el.label)
                 btn.setCheckable(True)
                 btn.setChecked(bool(el.value))
                 btn.setEnabled(prop.perm != "ro")
                 group.addButton(btn)
-                row.addWidget(btn)
+                _line = line_for()
+                _line.addWidget(btn)
+                _line.addStretch(1)
                 buttons.append((btn, el.name))
                 _set_accent(btn, bool(el.value))
 
@@ -200,9 +220,11 @@ class AppWindowAuxPageMixin:
             multi = len(prop.elements) > 1
             # (slider, spin, element name, numeric minimum, numeric maximum)
             controls: list[tuple[Any, Any, str, float, float]] = []
+            line_for = _element_rows(row, multi, (dot, name_label))
             for el in prop.elements:
+                line = line_for()
                 if multi:
-                    row.addWidget(QLabel(el.label))
+                    line.addWidget(QLabel(el.label))
                 lo = el.min if el.min is not None and math.isfinite(el.min) else 0.0
                 raw_value = float(el.value) if el.value is not None else lo
                 value = raw_value if math.isfinite(raw_value) else lo
@@ -238,8 +260,8 @@ class AppWindowAuxPageMixin:
                 )
 
                 slider.setFixedWidth(_PROP_SLIDER_WIDTH)
-                row.addWidget(slider)
-                row.addWidget(spin)
+                line.addWidget(slider)
+                line.addWidget(spin)
                 controls.append((slider, spin, el.name, lo, hi))
 
             set_btn = QPushButton("Set")
@@ -289,12 +311,14 @@ class AppWindowAuxPageMixin:
             row.addWidget(name_label)
 
             edits: list[tuple[Any, str]] = []
+            line_for = _element_rows(row, len(prop.elements) > 1, (dot, name_label))
             for el in prop.elements:
+                line = line_for()
                 if len(prop.elements) > 1:
-                    row.addWidget(QLabel(el.label))
+                    line.addWidget(QLabel(el.label))
                 edit = QLineEdit(str(el.value) if el.value is not None else "")
                 edit.setEnabled(prop.perm != "ro")
-                row.addWidget(edit, 1)
+                line.addWidget(edit, 1)
                 edits.append((edit, el.name))
 
             set_btn = QPushButton("Set")
@@ -332,11 +356,14 @@ class AppWindowAuxPageMixin:
             name_label.setToolTip(prop.label)
             row.addWidget(name_label)
             element_dots = []
+            line_for = _element_rows(row, len(prop.elements) > 1, (dot, name_label))
             for el in prop.elements:
-                row.addWidget(QLabel(el.label))
+                line = line_for()
+                line.addWidget(QLabel(el.label))
                 el_dot = QLabel("●")
                 el_dot.setFixedWidth(16)
-                row.addWidget(el_dot)
+                line.addWidget(el_dot)
+                line.addStretch(1)
                 element_dots.append((el_dot, el.name))
 
             def _refresh(p) -> None:
