@@ -8,7 +8,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from galileo.autoconfigure import AUTO_KINDS, Cancelled, apply_choices, detect
+from galileo.autoconfigure import (
+    AUTO_KINDS, IGNORE, PRIMARY, SECONDARY, Cancelled, apply_choices, detect, devices_from_roles,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +24,7 @@ class AppWindowAutoConfigureMixin:
         one where the server has several), then save and connect everything found."""
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import (
-            QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QInputDialog, QLabel,
+            QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
             QLineEdit, QMessageBox, QSpinBox, QVBoxLayout,
         )
         from galileo.ui.help import tag_help_screen
@@ -99,10 +101,44 @@ class AppWindowAutoConfigureMixin:
         dialog.rejected.connect(lambda: run.__setitem__("cancelled", True))
 
         def choose(kind, names: list[str]):
-            name, ok = QInputDialog.getItem(
-                dialog, f"Choose {kind.label}", f"The server has {len(names)} devices of this type.\nWhich is the {kind.label}?",
-                names, 0, False)
-            return name if ok else None
+            """Ask for a role for each of the several devices of *kind*: Primary, Secondary (where the Pier can
+            have more than one) or Ignore. ``None`` when the person cancels."""
+            from PySide6.QtWidgets import QButtonGroup, QGridLayout, QRadioButton
+            roles = [PRIMARY, SECONDARY, IGNORE] if kind.multi else [PRIMARY, IGNORE]
+            ask = QDialog(dialog)
+            ask.setWindowTitle(f"Choose {kind.label}")
+            box = QVBoxLayout(ask)
+            box.addWidget(QLabel(f"The server has {len(names)} devices of this type. Give each a role."))
+            grid = QGridLayout()
+            groups: dict[str, QButtonGroup] = {}
+            for col, role in enumerate(roles, start=1):
+                grid.addWidget(QLabel(role), 0, col)
+            for row, name in enumerate(names, start=1):
+                grid.addWidget(QLabel(name), row, 0)
+                group = groups[name] = QButtonGroup(ask)
+                for col, role in enumerate(roles, start=1):
+                    radio = QRadioButton()
+                    radio.setProperty("role", role)
+                    radio.setChecked(role == (PRIMARY if row == 1 else IGNORE))
+                    group.addButton(radio)
+                    grid.addWidget(radio, row, col)
+            box.addLayout(grid)
+            ok = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+            box.addWidget(ok)
+            ok.rejected.connect(ask.reject)
+
+            def accept() -> None:
+                picked = {n: g.checkedButton().property("role") for n, g in groups.items()}
+                if devices_from_roles(picked) is None:
+                    QMessageBox.information(ask, "AutoConfigure", "Choose at most one Primary, and a Primary "
+                                            "if you choose any Secondary.")
+                    return
+                ask.accept()
+
+            ok.accepted.connect(accept)
+            if not ask.exec():
+                return None
+            return devices_from_roles({n: g.checkedButton().property("role") for n, g in groups.items()})
 
         def progress(text: str) -> None:
             status.setText(text)
@@ -142,7 +178,10 @@ class AppWindowAutoConfigureMixin:
                 return
             dialog.accept()
             self._autoconfigure_connect(saved)
-            lines = [f"{k.label}: {result.chosen[k.key]}" for k in AUTO_KINDS if k.key in result.chosen]
+            lines = []
+            for k in AUTO_KINDS:
+                for i, name in enumerate(result.chosen.get(k.key, [])):
+                    lines.append(f"{k.label}{' (secondary)' if i else ''}: {name}")
             if result.missing:
                 lines.append("Not found: " + ", ".join(result.missing))
             if result.failed:

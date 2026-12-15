@@ -49,7 +49,19 @@ Tick if the server has a power box or switch device.
 
 ## Detect
 
-Looks on the server for each ticked kind of equipment. A kind with one device is taken at once; a kind with several asks you to choose. When every kind has been looked at, the devices found are saved to the Pier and connected, and a summary lists what was found and what was not. A device already saved for the Pier is replaced by the one found.
+Looks on the server for each ticked kind of equipment. A kind with one device is taken at once; a kind with several opens a list of its devices where you give each one a role (Primary, Secondary or Ignore). When every kind has been looked at, the devices found are saved to the Pier and connected, and a summary lists what was found and what was not. A device already saved for the Pier is replaced by the one found.
+
+## Primary
+
+In the list shown when the server has several devices of one kind: the device Galileo uses as that kind's main device. Choose at most one. The first device is Primary to begin with.
+
+## Secondary
+
+An additional device of the same kind, saved after the Primary (for example a second camera). Only Camera and Focuser can have Secondary devices; a Secondary needs a Primary. Devices of that kind saved earlier that are no longer chosen are removed.
+
+## Ignore
+
+Leave this device out. Everything not given a role is ignored.
 
 ## Cancel
 

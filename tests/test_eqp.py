@@ -2064,18 +2064,18 @@ def test_tc_eqp_080_autoconfigure_detects_asks_and_saves(settings_db, monkeypatc
     from galileo import autoconfigure
     from galileo.observatory import create_observatory, create_pier, get_device_config
 
-    scans = {"CAMERA": ["CCD Simulator", "Guide Simulator"], "MOUNT": ["Telescope Simulator"],
+    scans = {"CAMERA": ["CCD Simulator", "Guide Simulator", "Spare"], "MOUNT": ["Telescope Simulator"],
              "FILTER_WHEEL": [], "FOCUSER": None}      # None: the scan itself failed
     monkeypatch.setattr(autoconfigure, "scan_devices", lambda category, driver, server, port: scans[category.name])
     asked = []
 
     def choose(kind, names):
         asked.append((kind.key, names))
-        return names[1]
+        return [names[1], names[0]]         # Guide Simulator Primary, CCD Simulator Secondary, Spare ignored
 
     result = autoconfigure.detect(["camera", "mount", "filter_wheel", "focuser"], "INDI", "pi.local", 7624, choose)
-    assert asked == [("camera", ["CCD Simulator", "Guide Simulator"])]
-    assert result.chosen == {"camera": "Guide Simulator", "mount": "Telescope Simulator"}
+    assert asked == [("camera", ["CCD Simulator", "Guide Simulator", "Spare"])]
+    assert result.chosen == {"camera": ["Guide Simulator", "CCD Simulator"], "mount": ["Telescope Simulator"]}
     assert result.missing == ["Filter Wheel"] and result.failed == ["Focuser"]
 
     obs = create_observatory("Home")
@@ -2083,6 +2083,13 @@ def test_tc_eqp_080_autoconfigure_detects_asks_and_saves(settings_db, monkeypatc
     assert autoconfigure.apply_choices(pier, "INDI", "pi.local", 7624, result.chosen) == ["camera", "mount"]
     cfg = get_device_config(pier, "camera")
     assert (cfg.driver, cfg.server, cfg.port, cfg.device_name) == ("INDI", "pi.local", 7624, "Guide Simulator")
+    assert get_device_config(pier, "camera", slot="camera_2").device_name == "CCD Simulator"
+
+    # Roles: one Primary at most, and no Secondary without one.
+    roles = autoconfigure.devices_from_roles
+    assert roles({"a": "Secondary", "b": "Primary", "c": "Ignore"}) == ["b", "a"]
+    assert roles({"a": "Primary", "b": "Primary"}) is None and roles({"a": "Secondary"}) is None
+    assert roles({"a": "Ignore"}) == []
 
     # Backing out of the choice, or cancelling between kinds, aborts the run.
     with pytest.raises(autoconfigure.Cancelled):
