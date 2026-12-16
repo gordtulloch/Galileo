@@ -111,6 +111,16 @@ class LibraryRegistrar:
             fitsSessionFilter=first.fitsFileFilter,
         ).where(fitsSession.fitsSessionId == session_id).execute()
 
+    def create_new_sessions(self) -> int:
+        """Make imaging sessions for every catalogued frame that has none yet, light and calibration, with the
+        same grouping as Library > Sessions (LIB-160). Existing sessions are left alone. Returns how many were made."""
+        from galileo.library.core import fitsProcessing
+
+        processor = fitsProcessing()
+        lights = processor.createLightSessions() or []
+        calibrations = processor.createCalibrationSessions() or []
+        return len(lights) + len(calibrations)
+
     def get_sequence_sessions(self) -> list[SessionContainer]:
         """Every session-created session container, with its current frame count."""
         containers = []

@@ -672,3 +672,29 @@ def test_tc_ses_380_failed_block_fails_the_session_and_is_reported(tmp_path):
     assert page._session_combo.currentText().startswith("Error: VS")
     assert not page._error.isHidden() and "not on the wheel" in page._error.text()
     assert "not on the wheel" in page._log.toPlainText()
+
+
+@pytest.mark.requirement("TC-LIB-160")
+@pytest.mark.priority("MVP")
+def test_tc_lib_160_a_finished_run_makes_library_sessions_for_new_frames(tmp_path):
+    """LIB-160: when a run ends, catalogued frames that have no session get one; a run with no frames makes none."""
+    from galileo.library.database import db, init_db
+    from galileo.library.models import fitsFile, fitsSession
+
+    init_db(tmp_path / "lib160.db")
+    try:
+        for n, band in enumerate(("Red", "Red", "Blue")):
+            fitsFile.create(fitsFileId=f"f{n}", fitsFileName=f"{n}.fits", fitsFileType="LIGHT", fitsFileObject="AG Dra",
+                            fitsFileFilter=band, fitsFileExpTime="30.0", fitsFileDate="2026-12-16")
+
+        ctx, _frames = make_context()
+        run(SessionExecutor(ctx), [sessions.NotificationBlock(message="nothing imaged")])
+        assert not list(fitsSession.select())
+
+        result = run(SessionExecutor(ctx, name="VS"), [sessions.ImageBlock(exposure=30.0, count=1)])
+        assert result.state == RunState.COMPLETED
+        assert sorted((r.fitsSessionObjectName, r.fitsSessionFilter) for r in fitsSession.select()) == [
+            ("AG Dra", "Blue"), ("AG Dra", "Red")]
+        assert all(f.fitsFileSession for f in fitsFile.select())
+    finally:
+        db.close()

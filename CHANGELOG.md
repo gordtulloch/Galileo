@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **VS Targets (plugin): Dither is no longer a per-target option;** `VST-100` and its design note say so. Details are in the plugin's changelog.
 
 ### Fixed
+- **Frames taken by a session run now appear as imaging sessions in the Library** (`LIB-160`), so variable stars show up under VS Analysis. They were catalogued but never grouped. When a run ends, however it ends, sessions are made for every frame that has none yet, as Library > Sessions does; frames from earlier runs are picked up by the next one.
 - **Running the test suite no longer writes into your History.** Tests isolated the settings folder but not the data folder, so test sessions ("Could not start: No camera connected") appeared under Planning > History. Entries already there can be removed with Delete Session.
 - **Control Panel: filter names show their current value after Set.** The text beside each name box was the driver's fixed label (the CCD Simulator keeps "Red" after the slot is renamed), so it looked as if Set had done nothing. It is now the slot number and the name the driver holds (`EQP-AUX-020`). Inline help updated.
 - **Control Panel: values you are entering are no longer put back.** The two-second refresh only spared the field with the cursor in it, so moving on to another filter's name or colour, or pressing **Set**, could restore the old value. Refreshing now pauses from your first change until you press **Set** (`EQP-AUX-020`). Inline help updated.

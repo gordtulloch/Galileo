@@ -594,6 +594,8 @@ class SessionExecutor:
                 self.context.history.end_session()
             except Exception:
                 logger.exception("Could not save the session history")
+        if self.frames_captured:
+            await asyncio.to_thread(self._create_library_sessions)
         await self._notify_outcome()
         return SessionRunResult(
             state=self.state, frames_captured=self.frames_captured, log=list(self.log),
@@ -859,6 +861,16 @@ class SessionExecutor:
                                  hfr, stars, rms_ra, rms_dec)
         except Exception:
             logger.exception("Could not record the frame in the session history")
+
+    def _create_library_sessions(self) -> None:
+        """LIB-160: once a run ends, however it ended, its new frames become Library sessions, which is what the
+        Library and variable-star analysis list. A failure is logged and never changes the run's outcome."""
+        try:
+            from galileo.library.registrar import LibraryRegistrar
+            made = LibraryRegistrar().create_new_sessions()
+            logger.info("Session %r: %d Library session(s) created for new frames.", self.name, made)
+        except Exception:
+            logger.exception("Could not create Library sessions for the new frames")
 
     def _start_history(self) -> None:
         """Open this run's history entry, once, under a name no earlier run has."""
