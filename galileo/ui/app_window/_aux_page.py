@@ -135,6 +135,9 @@ class AppWindowAuxPageMixin:
         state: dict[str, Any] = {"server": None}
         from galileo.current_object import pier_key
         servers_by_pier: dict[Any, Any] = {}  # INDI server panels, one per Pier (EQP-AUX-020)
+        # Rows holding input not yet sent with Set. Polling is paused while there are any, so a
+        # refresh cannot put the old value back over what the user is entering.
+        editing: set[Any] = set()
 
         def _set_accent(button, active: bool) -> None:
             button.setObjectName("AccentButton" if active else "")
@@ -300,8 +303,16 @@ class AppWindowAuxPageMixin:
                 set_btn.hide()  # nothing to send for a read-only property (never setVisible(True): a parentless widget would flash as a window)
             row.addWidget(set_btn)
 
+            def _hold(*_args) -> None:
+                editing.add(row_widget)
+
+            for _slider, spin, _name, _lo, _hi in controls:
+                spin.valueChanged.connect(_hold)           # arrows, wheel and slider
+                spin.lineEdit().textEdited.connect(_hold)  # typing, before it parses as a value
+
             def _on_set() -> None:
                 values = {name: spin.value() for _slider, spin, name, _lo, _hi in controls}
+                editing.discard(row_widget)
                 write(prop.name, values)
 
             set_btn.clicked.connect(_on_set)
@@ -359,6 +370,7 @@ class AppWindowAuxPageMixin:
                     edit.setWordWrap(True)
                 else:
                     edit = QLineEdit(str(el.value) if el.value is not None else "")
+                    edit.textEdited.connect(lambda _text: editing.add(row_widget))
                 line.addWidget(edit, 1)
                 edits.append((edit, el.name))
 
@@ -369,7 +381,9 @@ class AppWindowAuxPageMixin:
             row.addWidget(set_btn)
 
             def _on_set() -> None:
-                write(prop.name, {name: edit.text() for edit, name in edits})
+                values = {name: edit.text() for edit, name in edits}
+                editing.discard(row_widget)
+                write(prop.name, values)
 
             set_btn.clicked.connect(_on_set)
 
@@ -472,6 +486,7 @@ class AppWindowAuxPageMixin:
         state["indi"] = {"outer": None, "devices": {}}
 
         def _clear_container() -> None:
+            editing.clear()  # the rows go, and any unsent input with them
             while panel_container.count():
                 widget = take_widget(panel_container)
                 if widget is not None:
@@ -538,7 +553,7 @@ class AppWindowAuxPageMixin:
             panel_container.addWidget(outer)
 
         def _refresh_server_panel() -> None:
-            if state.get("server") is None:
+            if state.get("server") is None or editing:
                 return
             snapshot = server_ops.read_devices()
             if snapshot is None:

@@ -1415,3 +1415,36 @@ def test_tc_ses_190_engine_template_uses_its_saved_target_or_the_chosen_one(tmp_
             load_template("Old", None)
     finally:
         db.close()
+
+
+@pytest.mark.requirement("TC-SES-370")
+@pytest.mark.priority("MVP")
+def test_tc_ses_370_variable_star_session_designates_its_targets(tmp_path):
+    """SES-370: a session is Normal unless made a VariableStar one, which keeps its type across a
+    reload and adds its targets to the variable-star targets."""
+    from galileo.library.database import db, init_db
+    from galileo.library.models import VariableStars
+    from galileo.scheduler import ObservatoryScheduler
+    from galileo.ui.sessions import SessionRegion, SessionType, TargetBlock, restore_regions
+
+    init_db(tmp_path / "ses370.db")
+    try:
+        plain = SessionRegion("Plain")
+        plain.insert_block(TargetBlock(name="M31", ra_deg=10.7, dec_deg=41.3))
+        plain.save()
+        assert plain.session_type == "Normal"
+        assert VariableStars.select().count() == 0
+
+        VariableStars.create(target_name="r leo")
+        stars = SessionRegion("Stars")
+        stars.session_type = SessionType.VARIABLE_STAR
+        for name in ("R Leo", "Mira"):
+            stars.insert_block(TargetBlock(name=name, ra_deg=1.0, dec_deg=2.0))
+        stars.save()
+        stars.save()
+        assert sorted(v.target_name for v in VariableStars.select()) == ["Mira", "r leo"]
+
+        restored = {r.name: r.session_type for r in restore_regions(None, ObservatoryScheduler())}
+        assert restored == {"Plain": "Normal", "Stars": "VariableStar"}
+    finally:
+        db.close()

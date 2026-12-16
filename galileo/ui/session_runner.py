@@ -41,6 +41,7 @@ from galileo.session_exec import (
     SessionProgress,
     SessionRunResult,
     preflight,
+    report_not_started,
 )
 
 logger = logging.getLogger(__name__)
@@ -353,6 +354,7 @@ class SessionRunController(QObject):
         context = build_session_context(self._window, camera_slot=getattr(region, "camera_slot", None))
         problems = preflight(region.blocks, context)
         if problems:
+            report_not_started(context, region.name, problems)
             return problems, []
         scheduler = region._scheduler
         reason = scheduler.safety_block_reason() if scheduler is not None else ""
@@ -581,6 +583,7 @@ class SessionRunController(QObject):
                 job.run_log = ["Could not start:", *problems]
                 scheduler.save()
                 logger.warning("Scheduled session %r could not start: %s", job.name, "; ".join(problems))
+                report_not_started(context, job.name, problems, notify=True)
                 self.changed.emit(key)
                 continue
             region._job = job

@@ -109,7 +109,7 @@ PLANNING_ITEMS = [
     ("history", "History", "sessions"),
 ]
 # Science has no built-in items: every entry comes from an installed plugin (VSTarget adds
-# "Variable Stars"), and the whole Science section is hidden while none is installed.
+# "VS Targets"), and the whole Science section is hidden while none is installed.
 SCIENCE_ITEMS: list[tuple[str, str, str]] = []
 # The Library is AstroFiler's screens: the image catalog, the imaging sessions
 # built from it, header-value mappings, duplicate/merge clean-up, and cloud

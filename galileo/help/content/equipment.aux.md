@@ -15,8 +15,8 @@ A plugin that adds to this page, such as **INDI Server**, appears as its own tab
 
 ## Device panel
 
-Each tab holds the driver's own controls. A coloured dot beside a property shows the driver's state for it: grey idle, green OK, yellow busy, red alert. Buttons are switches — click to turn one on or off; some properties allow only one choice at a time. Read-only items cannot be changed. The panel refreshes every two seconds without losing the tab you have open or a value you are typing.
+Each tab holds the driver's own controls. A coloured dot beside a property shows the driver's state for it: grey idle, green OK, yellow busy, red alert. Buttons are switches — click to turn one on or off; some properties allow only one choice at a time. Read-only items cannot be changed. The panel refreshes every two seconds without losing the tab you have open. As soon as you change a value that needs **Set**, refreshing pauses (the dots and readings stop updating too) so that nothing you have entered is put back; it resumes when you press **Set**. If you changed several properties, it resumes once each has been set. Disconnecting and connecting again discards unsent values.
 
 ## Set
 
-Sends the value typed in the field, or set on the slider, beside it to the device.
+Sends the value typed in the field, or set on the slider, beside it to the device, and resumes the refreshing that was paused while you were entering it.

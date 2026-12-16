@@ -308,3 +308,37 @@ def test_tc_eqp_aux_020_has_no_save_or_delete_button(window):
     page = window._build_aux_page()
     texts = {b.text() for b in page.findChildren(QtWidgets.QPushButton)}
     assert not texts & {"Save", "Delete"}
+
+@pytest.mark.requirement("TC-EQP-AUX-020")
+@pytest.mark.priority("P2")
+def test_tc_eqp_aux_020_refresh_pauses_while_entering_values(window):
+    """EQP-AUX-020: unsent input survives the timer's refresh, even without focus, until each row is Set."""
+    server = FakeServer()
+    server.snapshot["CCD Simulator"][0].properties.append(devices.AuxProperty(
+        name="FILTER_NAME", label="Filter", kind="text", group="Main Control",
+        elements=[devices.AuxElement(name="SLOT_1", label="Slot 1", value="Red"),
+                  devices.AuxElement(name="SLOT_2", label="Slot 2", value="Green")],
+    ))
+    page = _connect(window, server)
+    tab = _device_tabs(page).widget(0)
+    first, second = (_find(tab, QtWidgets.QLineEdit, text) for text in ("Red", "Green"))
+    spin = tab.findChildren(QtWidgets.QDoubleSpinBox)[0]
+    refresh = window._device_pages["aux"]["refresh"]  # the page's 2 s timer tick
+
+    for edit, text in ((first, "Luminance"), (second, "Blue")):
+        edit.selectAll()
+        edit.insert(text)
+        edit.textEdited.emit(text)  # insert() alone does not count as the user typing
+    spin.setValue(12.0)
+    refresh()
+    assert (first.text(), second.text(), spin.value()) == ("Luminance", "Blue", 12.0)
+
+    set_buttons = [b for b in tab.findChildren(QtWidgets.QPushButton) if b.text() == "Set"]
+    set_buttons[-1].click()  # the filter names
+    assert ("CCD Simulator", "FILTER_NAME", {"SLOT_1": "Luminance", "SLOT_2": "Blue"}) in server.calls
+    refresh()
+    assert spin.value() == 12.0  # still unsent, so still paused
+
+    set_buttons[0].click()  # the number
+    refresh()
+    assert (first.text(), second.text(), spin.value()) == ("Red", "Green", 5.0)  # the fake keeps its old values

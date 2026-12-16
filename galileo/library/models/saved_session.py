@@ -17,6 +17,7 @@ class SavedSessionRecord(BaseModel):
     pier_name = pw.CharField(default="", index=True)
     name = pw.CharField()
     camera_slot = pw.CharField(default="primary")
+    session_type = pw.CharField(default="Normal")   # galileo.ui.sessions.SessionType (SES-370)
     blocks_json = pw.TextField(default="[]")
 
     class Meta:

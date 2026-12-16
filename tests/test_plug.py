@@ -753,6 +753,31 @@ def test_tc_plug_070_plugin_declares_its_menu_location(plugin_manager):
 
 @pytest.mark.requirement("TC-PLUG-070")
 @pytest.mark.priority("MVP")
+def test_tc_plug_070_package_panels_follow_definition_order(plugin_manager, tmp_path):
+    """PLUG-070: the panels of a package holding several plugin classes are listed in the order it
+    declares them, not alphabetically by class name."""
+    source = "from galileo.plugins import PluginBase\n" + "".join(
+        f"class {name}(PluginBase):\n"
+        f"    name = '{name}'\n    panel_level = 'science'\n    panel_label = '{name}'\n"
+        "    def activate(self, ctx): pass\n    def deactivate(self): pass\n"
+        for name in ("ZuluPlugin", "AlphaPlugin")
+    )
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as zf:
+        zf.writestr("plugin.toml", MINIMAL_TOML.replace('entry_point = "TestPlugin"', 'entry_point = "OrderPkg"'))
+        zf.writestr("OrderPkg/__init__.py", source)
+    archive = tmp_path / "order.zip"
+    archive.write_bytes(data.getvalue())
+
+    with patch("galileo.platform.get_plugins_dir", return_value=tmp_path / "plugins"):
+        plugin_manager.install(archive)
+
+    labels = [p.label for p in plugin_manager.get_ui_registry().get_science_panels()]
+    assert labels == ["ZuluPlugin", "AlphaPlugin"]
+
+
+@pytest.mark.requirement("TC-PLUG-070")
+@pytest.mark.priority("MVP")
 def test_tc_plug_070_control_panel_page_shows_plugin_panels_as_tabs(tmp_path, monkeypatch):
     """PLUG-070: an "equipment:aux" panel appears on the Control Panel, beside its property browser."""
     pytest.importorskip("PySide6.QtWidgets")

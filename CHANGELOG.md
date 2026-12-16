@@ -10,7 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Sessions have a type: Normal, or VariableStar (`SES-370`).** Saving a VariableStar session, as the VSTarget plugin's Create Session does, adds its targets to the variable-star targets, so their captured images are listed for analysis. Adds database migration 044; existing sessions are Normal.
+
+### Fixed
+- **Control Panel: values you are entering are no longer put back.** The two-second refresh only spared the field with the cursor in it, so moving on to another filter's name or colour, or pressing **Set**, could restore the old value. Refreshing now pauses from your first change until you press **Set** (`EQP-AUX-020`). Inline help updated.
+- **A session that fails now says so.** A block that failed (such as a filter that is not on the wheel) was only logged: the run ended "completed", a Run session was deleted, no notification went out and History showed nothing. The run now ends in error (`SES-380`) and the session is kept. A failed slew or other essential step no longer ends the run on the spot: imaging is skipped, but park, dome close, stop guiding, warm camera and notification blocks still run; each error appears as an on-screen panel (`NOTE-070`); the configured notification channels are told; and History lists the run in red with its error and log, even with no frames (`HIST-060`). Sessions that cannot start are reported the same way.
+- **The main window fits a 1080p screen again.** The Star Atlas criteria panel and the Solve screen's left column now scroll; their full height had set the window's minimum above what the screen holds, which printed a `QWindowsWindow::setGeometry: Unable to set geometry` warning and pushed the bottom of the window off screen.
+- **VS Targets (plugin): Create Session works again;** it failed with an error and left an unsaved session behind.
+
 ### Changed
+- **Options > Planning: the Astrospheric and DarkSkySites API keys save automatically** when you press Enter or leave the field; their two Save buttons are gone. Inline help updated.
+- **VS Targets (plugin): the Download button is now "Submit Query", on the row of filter checkboxes under the Sections panel.**
+- **VS Targets (plugin): Plate solve, Autofocus, Dither and Guiding are chosen per target,** as tick-box columns in the plan; `VST-100` and its design note say so. Details are in the plugin's changelog.
+- **A plugin package's menu items now appear in the order the plugin declares them,** not alphabetically by internal class name. With VSTarget installed, the Science menu lists planning (renamed "VS Targets" in the updated plugin) above VS Analysis.
 - **Equipment pages save automatically; the Save button is gone.** Camera, Mount, Filter Wheel, Focuser, Rotator, Dome, Flat Panel, Switches, Weather/Safety, Optics and the other device pages now store their settings under the selected Pier as soon as you finish editing a field (leave it, press Enter, pick a combo entry or tick a box), and when you remove a camera, focuser or tube panel. It is one small database write per finished edit, not per keystroke, so half-typed host names are never stored. Choosing a scanned device saves it too. With no Pier selected the status bar says so instead of a dialog interrupting each edit. Shared logic is in `galileo/ui/app_window/_autosave.py`. Options/Settings pages keep their Save buttons. Inline help, the wiki and the equipment tests (which now call `tests/autosave_util.save_page`) were updated.
 
 ## Releases

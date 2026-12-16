@@ -445,7 +445,7 @@ def test_star_atlas_section_sits_above_planning():
 def test_planning_and_science_sections_carry_their_own_menus(window):
     """Planning opens onto What's Up Tonight (first, WUT-070), Targets (the catalog lookup), Sessions
     and Schedule (the per-Pier job-queue timeline — there is no separate Scheduler table screen any
-    more, removed once Schedule existed); Science holds Variable Stars; Library holds AstroFiler's
+    more, removed once Schedule existed); Science holds VS Targets; Library holds AstroFiler's
     screens. None of those is a top-level section any more."""
     from galileo.ui.app_window import LIBRARY_ITEMS, PLANNING_ITEMS, PRIMARY_SECTIONS, SCIENCE_ITEMS
     ids = [s[0] for s in PRIMARY_SECTIONS]
@@ -454,7 +454,7 @@ def test_planning_and_science_sections_carry_their_own_menus(window):
         ("whats_up", "What's Up Tonight"), ("search", "Search"), ("targets", "Targets"), ("sessions", "Sessions"),
         ("schedule", "Schedule"), ("history", "History"),
     ]
-    # Science has no built-in items; Variable Stars comes only from the VSTarget plugin.
+    # Science has no built-in items; VS Targets comes only from the VSTarget plugin.
     assert SCIENCE_ITEMS == []
     assert [i[:2] for i in LIBRARY_ITEMS] == [
         ("images", "Images"), ("sessions", "Sessions"), ("calibration", "Calibration"), ("masters", "Masters"), ("mappings", "Mappings"), ("dedup", "Dedup"), ("merge", "Merge Objects"), ("cloud", "Cloud"),
@@ -1511,3 +1511,12 @@ def test_star_atlas_has_no_details_column_and_parked_mount_greys_slew_actions(wi
     for name in ("Goto", "Goto and Centre", "Sync"):
         assert actions[name].isEnabled() is (not parked)
     assert not window._notice_toasts.notify.called
+
+
+@pytest.mark.requirement("TC-UI-010")
+@pytest.mark.priority("MVP")
+def test_tc_ui_010_tall_side_panels_scroll_instead_of_growing_the_window(window):
+    """UI-010: the Star Atlas criteria panel and the Solve column scroll, so no page forces the
+    window taller than a 1080p screen."""
+    for section in ("star_atlas", "solve"):
+        assert window._primary_pages[section].minimumSizeHint().height() < 860, section

@@ -7,9 +7,15 @@ The chart plots HFR (blue, left axis) and star count (orange, right axis) agains
 
 Sessions are named after the session that produced them plus the date and time they started.
 
+A session that failed is listed even if it took no frames. Its entry is marked **Error** on a red background, with what went wrong above the run's log.
+
 ## Session
 
 Chooses which recorded session to show, most recent first, with its frame count. The summary line above the chart gives the mean, best and worst HFR, the mean star count and, if guiding was running, the mean guide RMS.
+
+## Session log
+
+Shown for a failed session: everything the run did, in order, with the error where it happened.
 
 ## Refresh
 

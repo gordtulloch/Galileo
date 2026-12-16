@@ -570,8 +570,9 @@ class PluginManager:
             return
 
         record.help_dir = self._register_help(mod)
-        for attr_name in dir(mod):
-            cls = getattr(mod, attr_name)
+        # Definition order, not dir()'s alphabetical order: it is the order a package's panels
+        # appear in the menus, so the plugin author chooses it.
+        for cls in list(vars(mod).values()):
             if (
                 isinstance(cls, type)
                 and issubclass(cls, PluginBase)

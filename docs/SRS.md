@@ -307,6 +307,8 @@ The former `SEQ-ADV` domain is retired as a **separate** editor/mode — there i
 | SES-340 | The system shall allow a plugin to register a new instruction, condition, or trigger block type that appears alongside built-in ones in the palette (traces to `PLUG-020`). | P2 |
 | SES-350 | The system shall visually indicate the currently executing block during a running session. | P2 |
 | SES-360 | The system shall allow editing of a session's not-yet-executed blocks while the session is running. | P3 |
+| SES-370 | Each session shall have a `SessionType`, `Normal` by default, kept with the saved session. A session of type `VariableStar` (as created by the VSTarget plugin) shall add each of its targets to the Library's variable-star targets when saved, so their captured sessions are listed for analysis. | MVP |
+| SES-380 | A session in which any block failed shall carry on with its remaining blocks (`SES-080`), or, when the failed block is one the rest depends on (slew, plate solve, meridian flip, park, unpark, dome open), with its shutdown blocks only (park, dome close, stop guiding, warm camera, notification), and shall end in the `error` state, not `completed`, and so be kept (`SES-210`) and reported (`NOTIF-010`). | MVP |
 
 ### 4.7 `SKY` — Sky Atlas / Targets
 
@@ -537,6 +539,7 @@ Within a multi-Pier Observatory, safety devices are Observatory-scoped (shared, 
 | HIST-030 | The system shall retain session-history data across application restarts, associated with the sequence/session that produced it. | P2 |
 | HIST-040 | The system shall allow exporting session-history data to a portable format (e.g. CSV) for external analysis. | P3 |
 | HIST-050 | The system shall export and import session-history and metric records in a transfer form identified by `(origin_node_id, local_key)`, so that a Master can hold the history of every node with no key collision and an import is an idempotent upsert. | MVP |
+| HIST-060 | The system shall keep a history entry for every session run that fails or cannot start, with its errors and run log, whether or not it captured a frame, and shall show it marked as an error on a red background. | MVP |
 
 ### 4.17 `META` — Image Metadata
 
@@ -648,6 +651,7 @@ Significant events are announced as brief floating panels instead of being read 
 | NOTE-040 | The Control Surface event feed shall carry notices, and Connect Link shall deliver each to a connected mobile app as a `notice` stream frame, which the app shows as the same kind of panel (`MAPP-OVR-090`). | MVP |
 | NOTE-050 | Identical notices posted within a moment of each other shall be shown once, and posting a notice shall never raise into, or delay, the code that posted it. | P2 |
 | NOTE-060 | Notices shall not be announced while the application is starting up: from launch until the start-up splash and its status display have finished, notices are dropped, not queued, so initial equipment connections are not replayed once the window is up. | MVP |
+| NOTE-070 | Every error a running session records, and every session that cannot start, shall raise an error notice (`NOTE-010`). | MVP |
 
 ### 4.22 `LIB` — Image Library & Repository Management (merged from AstroFiler)
 

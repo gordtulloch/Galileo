@@ -27,7 +27,9 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -45,6 +47,8 @@ _COLUMNS = ("Time", "HFR", "Stars", "Guide RA", "Guide Dec")
 # arcseconds are both small numbers); star count is scaled onto its own right-hand axis.
 _HFR_COLOUR = QColor("#4fc3f7")
 _STAR_COLOUR = QColor("#ffb74d")
+_FAILED_BG = "#b71c1c"      # a failed session's entry (HIST-060)
+_FAILED_FG = "#ffffff"
 
 
 def summarise(frames: list[dict]) -> str:
@@ -147,6 +151,8 @@ class HistoryPageWidget(QWidget):
         row = QHBoxLayout()
         self._session_combo = QComboBox()
         self._session_combo.setMinimumWidth(320)
+        # The stylesheet's own item delegate ignores an item's background colour.
+        self._session_combo.setItemDelegate(QStyledItemDelegate(self._session_combo))
         self._session_combo.currentIndexChanged.connect(self._show_selected)
         row.addWidget(self._session_combo, 1)
         self._refresh_btn = QPushButton("Refresh")
@@ -159,6 +165,16 @@ class HistoryPageWidget(QWidget):
             row.addWidget(button)
         form.addRow("Session", row)
         layout.addLayout(form)
+
+        self._error = QLabel("")
+        self._error.setWordWrap(True)
+        self._error.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._error.setStyleSheet(f"background: {_FAILED_BG}; color: {_FAILED_FG}; padding: 8px; border-radius: 4px;")
+        layout.addWidget(self._error)
+        self._log = QPlainTextEdit()
+        self._log.setReadOnly(True)
+        self._log.setProperty("helpKey", "session log")
+        layout.addWidget(self._log, 2)
 
         self._summary = QLabel("")
         self._summary.setWordWrap(True)
@@ -186,14 +202,21 @@ class HistoryPageWidget(QWidget):
 
     def reload(self) -> None:
         """Re-read the session list (keeping the selection) and redraw the selected session."""
-        names = [s["name"] for s in self.history.list_sessions() if s["frame_count"]]
-        names.reverse()                                   # most recent first
+        sessions = [s for s in self.history.list_sessions() if s["frame_count"] or s.get("status")]
+        sessions.reverse()                                # most recent first
+        names = [s["name"] for s in sessions]
         current = self._session_combo.currentData()
         self._session_combo.blockSignals(True)
         self._session_combo.clear()
-        for name in names:
-            count = len(self.history.get_frames_for_session(name))
-            self._session_combo.addItem(f"{name}  ({count} frame{'s' if count != 1 else ''})", name)
+        for entry in sessions:
+            name, count = entry["name"], entry["frame_count"]
+            text = f"{name}  ({count} frame{'s' if count != 1 else ''})"
+            failed = entry.get("status") == "error"
+            self._session_combo.addItem(f"Error: {text}" if failed else text, name)
+            if failed:
+                last = self._session_combo.count() - 1
+                self._session_combo.setItemData(last, QColor(_FAILED_BG), Qt.ItemDataRole.BackgroundRole)
+                self._session_combo.setItemData(last, QColor(_FAILED_FG), Qt.ItemDataRole.ForegroundRole)
         index = self._session_combo.findData(current) if current is not None else -1
         self._session_combo.setCurrentIndex(index if index >= 0 else (0 if names else -1))
         self._session_combo.blockSignals(False)
@@ -214,6 +237,14 @@ class HistoryPageWidget(QWidget):
                 if column:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self._table.setItem(row, column, item)
+        outcome = self.history.get_outcome(name) if name else {"status": "", "errors": [], "log": []}
+        failed = outcome["status"] == "error"
+        self._session_combo.setStyleSheet(
+            f"QComboBox {{ background: {_FAILED_BG}; color: {_FAILED_FG}; }}" if failed else "")
+        self._error.setText("This session failed.\n" + "\n".join(outcome["errors"]) if failed else "")
+        self._error.setVisible(failed)
+        self._log.setPlainText("\n".join(outcome["log"]))
+        self._log.setVisible(failed)
         has = bool(self._frames)
         self._export_btn.setEnabled(has)
         self._delete_btn.setEnabled(name is not None)
@@ -221,7 +252,7 @@ class HistoryPageWidget(QWidget):
     def _tick(self) -> None:
         """Pick up frames a running session has added since the last look."""
         name = self._session_combo.currentData()
-        total = len(self.history.list_sessions())
+        total = sum(1 for s in self.history.list_sessions() if s["frame_count"] or s.get("status"))
         if total != self._session_combo.count() or (
                 name and len(self.history.get_frames_for_session(name)) != len(self._frames)):
             self.reload()

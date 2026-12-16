@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QRadioButton, QSpinBox, QSplitter, QTableWidget, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QScrollArea, QFrame, QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QRadioButton, QSpinBox, QSplitter, QTableWidget, QTabWidget, QVBoxLayout, QWidget
 from galileo.platesolve import SolveAction
 from galileo.ui._image_view import build_zoom_toolbar
 from galileo.ui.frame_layout import FrameLayoutChoice
@@ -112,6 +112,13 @@ class SolveBuildMixin(_MixinBase):
         self._left_layout = box
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(6)
+
+        # The column scrolls, so its boxes never make the whole window too tall for the screen.
+        scroll = QScrollArea()
+        scroll.setFixedWidth(342)    # the column plus room for the scroll bar
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         title = QLabel("Solve")
         title.setObjectName("PageTitle")
@@ -310,7 +317,8 @@ class SolveBuildMixin(_MixinBase):
         box.addWidget(mode)
 
         box.addStretch(1)
-        return column
+        scroll.setWidget(column)
+        return scroll
 
     def _add_plugin_modes(self) -> list[QRadioButton]:
         """Bring the plugin solvers' buttons (PLUG-220), e.g. Skyshot, in line with what is offered
