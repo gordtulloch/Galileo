@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Equipment pages save automatically; the Save button is gone.** Camera, Mount, Filter Wheel, Focuser, Rotator, Dome, Flat Panel, Switches, Weather/Safety, Optics and the other device pages now store their settings under the selected Pier as soon as you finish editing a field (leave it, press Enter, pick a combo entry or tick a box), and when you remove a camera, focuser or tube panel. It is one small database write per finished edit, not per keystroke, so half-typed host names are never stored. Choosing a scanned device saves it too. With no Pier selected the status bar says so instead of a dialog interrupting each edit. Shared logic is in `galileo/ui/app_window/_autosave.py`. Options/Settings pages keep their Save buttons. Inline help, the wiki and the equipment tests (which now call `tests/autosave_util.save_page`) were updated.
+
 ## Releases
 
 | Version | Date | Notes |

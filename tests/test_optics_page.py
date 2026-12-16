@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 
 import pytest
+from tests.autosave_util import save_page
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
@@ -119,7 +120,7 @@ def test_tc_prof_100_save_and_reload_round_trips_tubes_and_associations(window, 
     )
     _button(page, "+", 1).click()  # tube 1's Associated "+"
     _button(page, "+", 1).click()
-    _button(page, "Save").click()
+    save_page(page)
 
     tubes = list_optical_tubes(window.pier)
     assert [(t.name, t.focal_length_mm, t.aperture_mm, t.optical_system) for t in tubes] == [
@@ -257,7 +258,7 @@ def test_tc_prof_110_saving_optics_refreshes_the_selector(window):
     """PROF-110: tubes saved on the Optics page appear in the selector without a restart."""
     page = window._build_optics_page()
     next(e for e in page.findChildren(QtWidgets.QLineEdit) if e.placeholderText()).setText("Refractor")
-    _button(page, "Save").click()
+    save_page(page)
     combo = window._optics_combo
     assert [combo.itemText(i) for i in range(combo.count())] == ["Refractor"]
     assert combo.isEnabled()

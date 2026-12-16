@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 
 import pytest
+from tests.autosave_util import save_page
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
@@ -112,7 +113,7 @@ def test_tc_eqp_wx_020_page_keeps_the_shared_connection_line(window):
     page = window._build_weather_page()
     table = page.findChildren(QtWidgets.QTableWidget)[0]
     assert table.horizontalHeaderItem(0).text() == "Driver"
-    for text in ("Scan", "Connect", "Save"):
+    for text in ("Scan", "Connect"):
         _button(page, text)
 
 
@@ -223,7 +224,7 @@ def test_tc_eqp_wx_020_extra_devices_and_their_rules_persist_per_slot(window):
     _add_device(page, window, "Safety Monitor")
     monitor_tab = _tabs(page).widget(1)
     next(c for c in monitor_tab.findChildren(QtWidgets.QComboBox) if c.isEditable()).setEditText("Roof Sensor")
-    _button(monitor_tab, "Save").click()
+    save_page(monitor_tab)
 
     assert get_safety_device_config(observatory, "safety_monitor", slot="safety_monitor_2").device_name == "Roof Sensor"
     assert get_weather_safety_rules(observatory, slot="safety_monitor_2")[0].parameter == "is_safe"
@@ -284,7 +285,7 @@ def test_tc_obs_030_saved_safety_settings_follow_the_observatory(window):
     from galileo.observatory import create_pier, get_safety_device_config, get_weather_safety_rules
     page = window._build_weather_page()
     next(c for c in page.findChildren(QtWidgets.QComboBox) if c.isEditable()).setEditText("Roof Station")
-    _button(page, "Save").click()
+    save_page(page)
     observatory = window._current_pier.observatory
     assert get_safety_device_config(observatory, "weather").device_name == "Roof Station"
     assert any(r.parameter == "rain" and r.safety_related for r in get_weather_safety_rules(observatory))

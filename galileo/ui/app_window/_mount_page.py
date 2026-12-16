@@ -17,6 +17,7 @@ from galileo.mount_ops import (
 )
 
 from ._hold_to_move import HoldToMove, combo_rate, combo_rate_index, sync_rate_combo
+from ._autosave import install_autosave
 from ._common import _when_visible, _DEFAULT_PORTS, _PARKED_MESSAGE, _OBSTRUCTED_MESSAGE, QLabel, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 
 logger = logging.getLogger(__name__)
@@ -778,20 +779,16 @@ class AppWindowMountPageMixin:
 
         set_rate_btn.clicked.connect(_set_tracking_rate_clicked)
 
-        save_row = QHBoxLayout()
-        save_row.addStretch(1)
+        footer_row = QHBoxLayout()
+        footer_row.addStretch(1)
         from ._common import add_delete_button
-        add_delete_button(self, save_row, "mount", "mount", lambda: self._device_pages.get("mount"))
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        save_btn.setToolTip("Save this device's settings under the selected Observatory and Pier.")
-        save_row.addWidget(save_btn)
-        layout.addLayout(save_row)
+        add_delete_button(self, footer_row, "mount", "mount", lambda: self._device_pages.get("mount"))
+        layout.addLayout(footer_row)
 
         # Every labelled button gets the same size (the square N/S/E/W jog pad keeps its own).
         text_buttons = [scan_btn, connect_btn, ra_slew_btn, dec_slew_btn, alt_slew_btn, az_slew_btn,
                         set_rate_btn, tracking_on_btn, tracking_off_btn,
-                        home_btn, set_home_btn, park_btn, unpark_btn, set_park_btn, save_btn]
+                        home_btn, set_home_btn, park_btn, unpark_btn, set_park_btn]
         # Extra width because sizeHint can under-measure the longest label under the app stylesheet (clipped text).
         uniform = QSize(max(b.sizeHint().width() for b in text_buttons) + 24,
                         max(b.sizeHint().height() for b in text_buttons))
@@ -800,9 +797,8 @@ class AppWindowMountPageMixin:
 
         def save_mount_config() -> None:
             if self._current_pier is None:
-                QMessageBox.warning(
-                    self._window, "No Pier selected",
-                    "Select (or create) an Observatory and Pier before saving equipment settings.",
+                self._window.statusBar().showMessage(
+                    "Select an Observatory and Pier to save equipment settings.", 4000
                 )
                 return
             from galileo.observatory import save_device_config
@@ -821,7 +817,7 @@ class AppWindowMountPageMixin:
                 f"Saved mount settings for Pier {self._current_pier.name!r}.", 4000
             )
 
-        save_btn.clicked.connect(save_mount_config)
+        install_autosave(page, save_mount_config)
 
         def reload_page() -> None:
             cfg = None

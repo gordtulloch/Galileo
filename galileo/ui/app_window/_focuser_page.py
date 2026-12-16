@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
+from ._autosave import install_autosave
 from ._common import _new_form_layout, _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 from galileo.focuser_settings import (
     MODE_ABSOLUTE, MODE_PULSE, MODES, PULSE_MIDDLE, PULSE_RANGE_MAX, FocuserSettings,
@@ -576,7 +577,7 @@ class AppWindowFocuserPageMixin:
             _renumber_panels()
             _populate_device_combo(panel["device"], last_scanned_devices)
             if panel["remove_btn"] is not None:
-                panel["remove_btn"].clicked.connect(lambda: _remove_panel(panel))
+                panel["remove_btn"].clicked.connect(lambda: (_remove_panel(panel), autosave.trigger()))
             panel["connect_btn"].clicked.connect(lambda: _toggle_clicked(panel))
             _sync_panel_button(panel)
             panel["device"].activated.connect(lambda _index: _lookup_panel_driver_info(panel))
@@ -631,24 +632,19 @@ class AppWindowFocuserPageMixin:
 
         scan_btn.clicked.connect(run_scan)
 
-        save_row = QHBoxLayout()
-        save_row.addStretch(1)
+        footer_row = QHBoxLayout()
+        footer_row.addStretch(1)
         from ._common import add_delete_button
-        add_delete_button(self, save_row, "focuser", "focuser", lambda: self._device_pages.get("focuser"))
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        save_btn.setToolTip("Save every focuser's settings under the selected Observatory and Pier.")
-        save_row.addWidget(save_btn)
-        layout.addLayout(save_row)
+        add_delete_button(self, footer_row, "focuser", "focuser", lambda: self._device_pages.get("focuser"))
+        layout.addLayout(footer_row)
 
         def _slot_for_index(i: int) -> str:
             return "primary" if i == 0 else f"focuser_{i + 1}"
 
         def save_focuser_config() -> None:
             if self._current_pier is None:
-                QMessageBox.warning(
-                    self._window, "No Pier selected",
-                    "Select (or create) an Observatory and Pier before saving equipment settings.",
+                self._window.statusBar().showMessage(
+                    "Select an Observatory and Pier to save equipment settings.", 4000
                 )
                 return
 
@@ -682,7 +678,7 @@ class AppWindowFocuserPageMixin:
                 f"Saved focuser settings for Pier {self._current_pier.name!r}.", 4000
             )
 
-        save_btn.clicked.connect(save_focuser_config)
+        autosave = install_autosave(page, save_focuser_config)
 
         def _load_panel(panel: dict, cfg, slot: str) -> None:
             combo = panel["device"]

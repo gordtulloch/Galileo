@@ -4,6 +4,7 @@
 """IMG — Imaging Tab (TC-IMG-010 … TC-IMG-220)."""
 
 import pytest
+from tests.autosave_util import save_page
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -328,7 +329,7 @@ def test_tc_img_110_camera_page_bayer_pattern_defaults_to_rggb_and_is_saved(wind
     assert combo.currentText() == "RGGB"
 
     combo.setCurrentText("BGGR")
-    next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Save").click()
+    save_page(page)
     assert get_device_config(window.pier, "camera").bayer_pattern == "BGGR"
 
     assert _bayer_combo(window._build_camera_page(), QtWidgets).currentText() == "BGGR"
