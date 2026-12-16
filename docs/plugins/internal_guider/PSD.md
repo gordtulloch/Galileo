@@ -55,6 +55,7 @@ Requirement prefix: `NGDR`. All areas below are in the first release, and nothin
 | Guide frames | Continuous exposures from the guide camera; exposure, gain and binning settings; subframe around the guide stars where the camera supports it; saturation and lost-star detection |
 | Star selection | Automatic selection and tap-to-select; multi-star guiding with weighting and rejection of poor stars |
 | Calibration | RA and Dec calibration, orthogonality and rate sanity checks, stored per Pier and reused; adjustment for declination and pier side |
+| Calibration Assistant | Chooses a good place to calibrate (near the celestial equator and the meridian, above the horizon limits), shows it, slews there on the user's confirmation through the core slew guard, warns where conditions would spoil a calibration, then calibrates and reports the result |
 | Guiding algorithms | Selectable per axis: hysteresis, resist-switch, low-pass, and predictive periodic-error correction for RA; aggressiveness, minimum move, maximum pulse; Dec mode (off/auto/north/south) |
 | Backlash | Dec backlash measurement and compensation |
 | Dark subtraction | Master darks come from the Galileo Library, matched to the guide camera, binning and exposure and cropped to the subframe. A bad-pixel map is derived from the master. With no matching master, guiding runs without one and says so |
@@ -112,7 +113,7 @@ The stages order the work; they are not separate releases. The first release fol
 1. **Core foundations** — C1–C5 and C7, proved by sending pulses to the INDI simulator.
 2. **Basic guiding** — single star, calibration, hysteresis and resist-switch, stop/start, the Guider screen, session blocks.
 3. **Robustness** — dither and settle, multi-star, Library dark subtraction and bad-pixel map, recovery, meridian flip, guide log.
-4. **Advanced** — backlash compensation, predictive periodic-error correction, Guiding Assistant.
+4. **Advanced** — backlash compensation, predictive periodic-error correction, Guiding Assistant, Calibration Assistant.
 
 ## 12. Decisions
 
