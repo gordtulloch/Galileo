@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from galileo.history import SessionHistory, get_history
+from galileo.notices import SUCCESS, post_notice
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +144,7 @@ class HistoryPageWidget(QWidget):
 
     def __init__(self, window=None, history: SessionHistory | None = None) -> None:
         super().__init__()
+        self._window = window
         self._history = history
         self._frames: list[dict] = []
 
@@ -161,7 +163,9 @@ class HistoryPageWidget(QWidget):
         self._export_btn.clicked.connect(self._export)
         self._delete_btn = QPushButton("Delete Session")
         self._delete_btn.clicked.connect(self._delete)
-        for button in (self._refresh_btn, self._export_btn, self._delete_btn):
+        self._requeue_btn = QPushButton("Requeue Session")
+        self._requeue_btn.clicked.connect(self._requeue)
+        for button in (self._refresh_btn, self._export_btn, self._delete_btn, self._requeue_btn):
             row.addWidget(button)
         form.addRow("Session", row)
         layout.addLayout(form)
@@ -248,6 +252,10 @@ class HistoryPageWidget(QWidget):
         has = bool(self._frames)
         self._export_btn.setEnabled(has)
         self._delete_btn.setEnabled(name is not None)
+        kept = bool(name) and self.history.get_definition(name) is not None
+        self._requeue_btn.setEnabled(kept)
+        self._requeue_btn.setToolTip("" if kept or not name else
+                                     "This entry was recorded without its session's blocks, so it cannot be requeued.")
 
     def _tick(self) -> None:
         """Pick up frames a running session has added since the last look."""
@@ -280,6 +288,23 @@ class HistoryPageWidget(QWidget):
             self.history.export_csv(name, Path(path))
         except OSError as exc:
             QMessageBox.warning(self, "Export failed", str(exc))
+
+    def _requeue(self) -> None:
+        name = self._session_combo.currentData()
+        definition = self.history.get_definition(name) if name else None
+        if definition is None:
+            return
+        requeue = (getattr(self._window, "_device_pages", {}).get("sessions") or {}).get("requeue_session")
+        try:
+            if requeue is None:
+                raise ValueError("Open Planning > Sessions once, then try again.")
+            session, pier = requeue(definition)
+        except Exception as exc:
+            logger.exception("Could not requeue %r", name)
+            QMessageBox.warning(self, "Requeue Session", f"Could not requeue this session: {exc}")
+            return
+        post_notice("session.requeued", "Session requeued",
+                    f"{session} added to Planning > Sessions on {pier}. Not scheduled yet.", SUCCESS, pier=pier)
 
     def _delete(self) -> None:
         name = self._session_combo.currentData()

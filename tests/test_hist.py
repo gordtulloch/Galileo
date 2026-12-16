@@ -251,3 +251,55 @@ def test_tc_hist_050_since_filters_and_bad_records_are_skipped_and_import_persis
     assert result == {"added": 1, "updated": 0, "skipped": 3}
     reopened = SessionHistory(tmp_path / "m.json")
     assert reopened.export_records("node-m")[0]["origin_node_id"] == "node-a"
+
+
+# ---------------------------------------------------------------------------
+# TC-HIST-070
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-HIST-070")
+@pytest.mark.priority("P2")
+def test_tc_hist_070_requeue_recreates_the_recorded_session(tmp_path, monkeypatch):
+    """HIST-070: a history entry keeps what was run, and requeueing it makes an identical saved session."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from galileo.history import SessionHistory
+    from galileo.library.database import db, init_db
+    from galileo.session_exec import session_definition
+    from galileo.ui import sessions
+    from galileo.ui.history import HistoryPageWidget
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    init_db(tmp_path / "requeue.db")
+    try:
+        blocks = [sessions.TargetBlock(name="M42", ra_deg=83.8, dec_deg=-5.4), sessions.ForFilterBlock(filters=["L", "R"]),
+                  sessions.ImageBlock(indent=1)]
+        definition = session_definition("M42 Session", blocks, pier_name="Pier A", camera_slot="secondary")
+        store = SessionHistory(db_path=tmp_path / "history.json")
+        store.start_session("M42 Session — tonight", definition=definition)
+        store.set_outcome("error", ["boom"], ["boom"])
+        store.end_session()
+
+        window = type("Window", (), {})()
+        page = sessions.SessionsPageWidget(window)
+        window._device_pages = {"sessions": {"requeue_session": page.requeue_session}}
+        told: list[str] = []
+        monkeypatch.setattr("galileo.ui.history.post_notice", lambda kind, *a, **k: told.append(kind))
+        history_page = HistoryPageWidget(window, SessionHistory(db_path=tmp_path / "history.json"))
+        button = next(b for b in history_page.findChildren(QtWidgets.QPushButton) if b.text() == "Requeue Session")
+        assert button.isEnabled()
+        button.click()
+        button.click()
+
+        kept = sessions.restore_regions("Pier A", page._scheduler_for("Pier A"))
+        assert [r.name for r in kept] == ["M42 Session", "M42 Session (2)"]
+        assert [sessions.block_to_dict(b) for b in kept[0].blocks] == definition["blocks"] and kept[0].camera_slot == "secondary"
+        assert not kept[0].is_scheduled and told == ["session.requeued"] * 2
+
+        window._current_pier = type("Pier", (), {"name": "Astroberry"})()      # "Pier A" is not a Pier any more
+        assert page.requeue_session(definition) == ("M42 Session", "Astroberry")
+        assert app is not None
+    finally:
+        db.close()

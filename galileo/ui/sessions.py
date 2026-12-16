@@ -1259,6 +1259,37 @@ class SessionsPageWidget(QWidget):
         pier = getattr(self._window, "_current_pier", None)
         return getattr(pier, "name", None)
 
+    def requeue_session(self, definition: dict) -> tuple[str, str]:
+        """A new session identical to one recorded in History (HIST-070): same blocks, camera and type, on the
+        Pier it ran on, or on the selected Pier if that one has since been renamed or removed. It is saved, not
+        scheduled. Returns ``(session name, Pier name)``."""
+        from galileo.library.models.observatory import PierRecord
+        active = self._active_pier_name()
+        pier_name = definition.get("pier_name") or active
+        if active and pier_name != active and not PierRecord.select().where(PierRecord.name == pier_name).exists():
+            pier_name = active      # a session on a Pier that no longer exists could never be seen
+        if not pier_name:
+            raise ValueError("Create a Pier before requeueing a session.")
+        blocks = [_block_from_dict(d) for d in definition["blocks"]]
+        # First, so the Pier's kept sessions are restored before this one is stored (or it would show twice).
+        scheduler = self._scheduler_for(pier_name)
+        base = definition.get("name") or "Session"
+        region = SessionRegion(base, scheduler=scheduler)
+        region.blocks = blocks
+        region._normalize_indents()
+        region.camera_slot = definition.get("camera_slot") or "primary"
+        region.session_type = definition.get("session_type") or SessionType.NORMAL
+        region._pier_name = pier_name
+        taken = {r.name for r in self.sessions_screen._sessions.get(pier_name, [])}
+        name, number = base, 1
+        while name in taken or region.saved_name_taken(name):
+            number += 1
+            name = f"{base} ({number})"
+        region.save(name)
+        self.sessions_screen.add_session(region, pier_name)
+        self._rebuild_regions()
+        return name, pier_name
+
     def create_session_for_target(self, name: str, ra_deg: float, dec_deg: float) -> None:
         """Called when a target is selected elsewhere in the app (SES-160)."""
         region = self.sessions_screen.create_session_for_target(name, ra_deg, dec_deg)

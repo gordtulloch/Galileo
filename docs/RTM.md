@@ -441,6 +441,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `HIST-040` | P3 | SDD 4.17 `galileo.history` | Test | `TC-HIST-040` |
 | `HIST-050` | MVP | SDD 4.17 `galileo.history` | Test | `TC-HIST-050` |
 | `HIST-060` | MVP | SDD 4.17 `galileo.history` / `galileo.ui.history` | Test | `TC-SES-380` |
+| `HIST-070` | P2 | SDD 4.17 `galileo.history` / `galileo.ui.history` | Test | `TC-HIST-070` |
 
 ### `META` — Image Metadata
 

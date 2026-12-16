@@ -257,7 +257,8 @@ class EngineSessions:
         if safety is not None and getattr(safety, "is_connected", False) and not safety.is_safe:
             raise SessionRefused(f"Conditions are unsafe: {safety.explanation}.")
         try:
-            self._runner.start(pier, template, SessionExecutor(context, name=template), blocks, manual=True)
+            self._runner.start(pier, template, SessionExecutor(context, name=template, camera_slot=camera_slot),
+                               blocks, manual=True)
         except RunnerBusy as exc:
             raise SessionRefused(str(exc)) from exc
 

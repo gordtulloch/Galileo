@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
 import logging
@@ -35,6 +36,7 @@ class SessionRecord:
     status: str = ""                                    # "error" for a run that failed (HIST-060)
     errors: list[str] = field(default_factory=list)
     log: list[str] = field(default_factory=list)
+    definition: dict | None = None                      # what was run, to requeue it (HIST-070)
 
     @property
     def frame_count(self) -> int:
@@ -58,9 +60,9 @@ class SessionHistory:
 
     # --- Session lifecycle -----------------------------------------------
 
-    def start_session(self, name: str) -> None:
+    def start_session(self, name: str, definition: dict | None = None) -> None:
         with self._lock:
-            self._current_session = SessionRecord(name=name, frames=[])
+            self._current_session = SessionRecord(name=name, frames=[], definition=definition)
             self._sessions[name] = self._current_session
 
     def end_session(self) -> None:
@@ -82,6 +84,12 @@ class SessionHistory:
             if s is None:
                 return {"status": "", "errors": [], "log": []}
             return {"status": s.status, "errors": list(s.errors), "log": list(s.log)}
+
+    def get_definition(self, name: str) -> dict | None:
+        """What a recorded session ran (``session_exec.session_definition``); ``None`` if it was not kept."""
+        with self._lock:
+            s = self._sessions.get(name)
+            return None if s is None or s.definition is None else copy.deepcopy(s.definition)
 
     # --- Frame recording (HIST-010) -------------------------------------
 
@@ -222,7 +230,7 @@ class SessionHistory:
     def _flush(self) -> None:
         data = {
             name: {"name": s.name, "frames": [asdict(f) for f in s.frames],
-                   "status": s.status, "errors": s.errors, "log": s.log}
+                   "status": s.status, "errors": s.errors, "log": s.log, "definition": s.definition}
             for name, s in self._sessions.items()
         }
         self._path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -236,7 +244,7 @@ class SessionHistory:
                 frames = [FrameRecord(**f) for f in d.get("frames", [])]
                 self._sessions[name] = SessionRecord(
                     name=name, frames=frames, status=d.get("status", ""),
-                    errors=d.get("errors", []), log=d.get("log", []))
+                    errors=d.get("errors", []), log=d.get("log", []), definition=d.get("definition"))
         except Exception:
             logger.exception("Failed to load session history from %s", self._path)
 

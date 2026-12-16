@@ -28,3 +28,7 @@ Saves the selected session's frames (timestamp, HFR, star count, guide RMS) as a
 ## Delete Session
 
 Removes the selected session's recorded history after you confirm. The images themselves are not touched.
+
+## Requeue Session
+
+Makes a new session under Planning > Sessions identical to the one shown: the same blocks, camera and session type, on the Pier it ran on (or on the selected Pier, if that one has been renamed or removed). It is saved but not scheduled, so use **Run** or **Schedule** there. An on-screen panel confirms it, naming the new session and its Pier. If a session of that name is still there, the new one is numbered "(2)". The button is greyed out for entries recorded before Galileo kept each session's blocks, and for history received from another node.

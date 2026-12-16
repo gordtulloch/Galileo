@@ -540,6 +540,7 @@ Within a multi-Pier Observatory, safety devices are Observatory-scoped (shared, 
 | HIST-040 | The system shall allow exporting session-history data to a portable format (e.g. CSV) for external analysis. | P3 |
 | HIST-050 | The system shall export and import session-history and metric records in a transfer form identified by `(origin_node_id, local_key)`, so that a Master can hold the history of every node with no key collision and an import is an idempotent upsert. | MVP |
 | HIST-060 | The system shall keep a history entry for every session run that fails or cannot start, with its errors and run log, whether or not it captured a frame, and shall show it marked as an error on a red background. | MVP |
+| HIST-070 | The system shall keep with each history entry the blocks, camera, session type and Pier of the run, and shall let the user requeue an entry as a new, saved and unscheduled session identical to it on that Pier, or on the selected Pier if that one no longer exists. | P2 |
 
 ### 4.17 `META` — Image Metadata
 

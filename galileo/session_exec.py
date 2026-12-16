@@ -26,7 +26,9 @@ image the wrong sky or move equipment into an unsafe state.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime
+import json
 import logging
 import threading
 from collections.abc import Awaitable, Callable
@@ -319,14 +321,29 @@ def _history_name(history: Any, name: str) -> str:
     return unique
 
 
-def report_not_started(context: SessionContext, name: str, problems: list[str], *, notify: bool = False) -> None:
+def session_definition(name: str, blocks: list, *, pier_name: str = "", camera_slot: str = "primary",
+                       session_type: str = "Normal") -> dict | None:
+    """What a run was asked to do, in the saved-session block encoding, so History can requeue it (HIST-070).
+    ``None`` if a block cannot be written down; never raises."""
+    try:
+        encoded = [{**dataclasses.asdict(b), "_type": type(b).__name__} for b in blocks]
+        json.dumps(encoded)
+    except (TypeError, ValueError):
+        logger.warning("Session %r cannot be kept for requeueing", name, exc_info=True)
+        return None
+    return {"name": name, "pier_name": pier_name, "camera_slot": camera_slot,
+            "session_type": str(session_type), "blocks": encoded}
+
+
+def report_not_started(context: SessionContext, name: str, problems: list[str], *, notify: bool = False,
+                       definition: dict | None = None) -> None:
     """A session that could not even start: show it on screen and keep it in the history. With *notify* (an
     unattended, scheduled start) the Observatory's notification channels are told too. Never raises."""
     detail = "Could not start: " + "; ".join(problems)
     try:
         _post_error(name, detail, context.pier_name)
         if context.history is not None:
-            context.history.start_session(_history_name(context.history, name))
+            context.history.start_session(_history_name(context.history, name), definition=definition)
             context.history.set_outcome("error", [detail], [detail])
             context.history.end_session()
         service = context.notify_service
@@ -352,9 +369,14 @@ class SessionExecutor:
         context: SessionContext,
         on_progress: Callable[[SessionProgress], None] | None = None,
         name: str = "",
+        camera_slot: str = "primary",
+        session_type: str = "Normal",
     ) -> None:
         self.context = context
         self.name = name
+        self.camera_slot = camera_slot
+        self.session_type = session_type
+        self._definition: dict | None = None
         self._on_progress = on_progress
         self.state = RunState.IDLE
         self.log: list[str] = []
@@ -509,6 +531,9 @@ class SessionExecutor:
     async def _run(self, blocks: list) -> SessionRunResult:
         self._loop = asyncio.get_running_loop()
         blocks = list(blocks)
+        self._definition = session_definition(
+            self.name, blocks, pier_name=self.context.pier_name, camera_slot=self.camera_slot,
+            session_type=self.session_type)     # as asked for, before anything runs
         tree = build_tree(blocks)
         self._block_total = len(blocks)
         self._frames_total = estimate_frames(tree)
@@ -838,7 +863,8 @@ class SessionExecutor:
     def _start_history(self) -> None:
         """Open this run's history entry, once, under a name no earlier run has."""
         if not self._history_started:
-            self.context.history.start_session(_history_name(self.context.history, self.name))
+            self.context.history.start_session(_history_name(self.context.history, self.name),
+                                               definition=self._definition)
             self._history_started = True
 
     # --- Block handlers -----------------------------------------------------

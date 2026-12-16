@@ -356,11 +356,19 @@ class AppWindowAuxPageMixin:
             line_for = _element_rows(row, len(prop.elements) > 1, (dot, name_label))
             _fm = name_label.fontMetrics()
             _label_w = max((_fm.horizontalAdvance(e.label) for e in prop.elements), default=0) + 12
-            for el in prop.elements:
+            # A filter-name element's label is fixed when the driver defines it (the CCD Simulator keeps
+            # "Red" after the slot is renamed), so show the name the driver holds now instead.
+            slot_labels: dict[str, tuple[Any, int]] = {}
+            if prop.name == "FILTER_NAME":
+                _label_w = max(_label_w, 130)  # room for a renamed slot
+            for slot, el in enumerate(prop.elements, 1):
                 line = line_for()
                 line.setSpacing(10)  # padding between a field's label and its box
                 if len(prop.elements) > 1:
                     _el_label = QLabel(el.label)
+                    if prop.name == "FILTER_NAME":
+                        _el_label.setText(f"{slot}: {el.value or ''}")
+                        slot_labels[el.name] = (_el_label, slot)
                     _el_label.setFixedWidth(_label_w)  # aligns the boxes into one column
                     line.addWidget(_el_label)
                 if prop.perm == "ro":
@@ -390,6 +398,8 @@ class AppWindowAuxPageMixin:
             def _refresh(p) -> None:
                 dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: 14px;")
                 live = {el.name: el.value for el in p.elements}
+                for name, (label, slot) in slot_labels.items():
+                    label.setText(f"{slot}: {live.get(name) or ''}")
                 for edit, name in edits:
                     if edit.hasFocus():
                         continue

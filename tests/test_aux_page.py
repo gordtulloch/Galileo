@@ -342,3 +342,21 @@ def test_tc_eqp_aux_020_refresh_pauses_while_entering_values(window):
     set_buttons[0].click()  # the number
     refresh()
     assert (first.text(), second.text(), spin.value()) == ("Red", "Green", 5.0)  # the fake keeps its old values
+
+
+@pytest.mark.requirement("TC-EQP-AUX-020")
+@pytest.mark.priority("P2")
+def test_tc_eqp_aux_020_filter_name_labels_follow_the_current_value(window):
+    """EQP-AUX-020: beside each filter-name box is the name the driver holds now, not its fixed element label."""
+    server = FakeServer()
+    slots = [devices.AuxElement(name="SLOT_1", label="Red", value="Red"),
+             devices.AuxElement(name="SLOT_2", label="Green", value="Green")]
+    server.snapshot["CCD Simulator"][0].properties.append(devices.AuxProperty(
+        name="FILTER_NAME", label="Filter", kind="text", group="Main Control", elements=slots))
+    page = _connect(window, server)
+    tab = _device_tabs(page).widget(0)
+    _find(tab, QtWidgets.QLabel, "1: Red")
+    slots[0].value = "B"  # the driver accepts the new name; its element label stays "Red"
+    window._device_pages["aux"]["refresh"]()
+    _find(tab, QtWidgets.QLabel, "1: B")
+    _find(tab, QtWidgets.QLineEdit, "B")
