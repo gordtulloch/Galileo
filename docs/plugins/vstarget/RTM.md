@@ -43,6 +43,7 @@ This RTM maps every numbered requirement in [this plugin's SRS](SRS.md) to the S
 | `VST-080` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-080` |
 | `VST-090` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-090` |
 | `VST-100` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-100` |
+| `VST-110` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-110` |
 
 ### `VST-AN` — Variable Star Analysis & Photometry
 
@@ -57,6 +58,8 @@ This RTM maps every numbered requirement in [this plugin's SRS](SRS.md) to the S
 | `VST-AN-080` | P2 | SDD 3.2 `galileo.plugins.vstarget.analysis` | Test | `TC-VST-AN-080` |
 | `VST-AN-090` | P2 | SDD 3.2 `galileo.plugins.vstarget.analysis` | Test | `TC-VST-AN-090` |
 | `VST-AN-100` | MVP | SDD 3.2 `galileo.plugins.vstarget.analysis` | Test | `TC-VST-AN-100` |
+| `VST-AN-110` | MVP | SDD 3.2 `galileo.plugins.vstarget.analysis` | Test | `TC-VST-AN-110` |
+| `VST-AN-120` | MVP | SDD 3.2 `galileo.plugins.vstarget.analysis` | Test | `TC-VST-AN-120` |
 
 ---
 
@@ -65,8 +68,8 @@ This RTM maps every numbered requirement in [this plugin's SRS](SRS.md) to the S
 | Domain | Requirements | MVP | P2 | P3 |
 |---|---|---|---|---|
 | `VST-EXT` | 1 | 1 | 0 | 0 |
-| `VST` | 10 | 9 | 1 | 0 |
-| `VST-AN` | 9 | 5 | 4 | 0 |
+| `VST` | 11 | 10 | 1 | 0 |
+| `VST-AN` | 10 | 6 | 4 | 0 |
 | **Total** | **20** | **15** | **5** | **0** |
 
 ---

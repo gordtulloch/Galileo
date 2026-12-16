@@ -1560,3 +1560,23 @@ def test_tc_plug_210_plugin_tile_icon(tmp_path):
     (tmp_path / "icon.svg").unlink()
     (tmp_path / "icon.png").unlink()
     assert record("third_party").icon_path is None
+
+
+@pytest.mark.requirement("TC-PLUG-230")
+@pytest.mark.priority("MVP")
+def test_tc_plug_230_current_pier_comes_from_the_host_and_survives_a_bad_provider(plugin_manager):
+    """PLUG-230: ctx.current_pier() returns what the main window's provider reports; None when
+    there is no provider or it fails."""
+    plugins = pytest.importorskip("galileo.plugins")
+    ctx = plugin_manager.create_context(plugin_name="PierPlugin")
+    assert ctx.current_pier() is None
+
+    pier = plugins.PierInfo("North", "Home", (plugins.PierTelescope("RC8", 1624.0, 203.0),))
+    plugin_manager.pier_provider = lambda: pier
+    assert ctx.current_pier() is pier
+
+    def _broken():
+        raise RuntimeError("no database")
+
+    plugin_manager.pier_provider = _broken
+    assert ctx.current_pier() is None

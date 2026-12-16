@@ -746,13 +746,13 @@ class ImagesWidget(QWidget):
             try:
                 # Keep the UI responsive during master scan/move
                 if progress_dialog:
-                    progress_dialog.setLabelText("Registering master calibration frames...")
+                    progress_dialog.setLabelText("Scanning for Masters...")
                     # Indeterminate range; we don't pre-count (faster, avoids UI freeze)
                     progress_dialog.setRange(0, 0)
                     progress_dialog.setValue(0)
                     QApplication.processEvents()
 
-                def update_master_progress(_current, _total, filename):
+                def update_master_progress(_current, _total, _filename):
                     nonlocal was_cancelled
                     try:
                         if was_cancelled:
@@ -761,7 +761,7 @@ class ImagesWidget(QWidget):
                             was_cancelled = True
                             return False
                         if progress_dialog:
-                            progress_dialog.setLabelText(f"Registering master: {os.path.basename(filename)}")
+                            # No filenames here; just keep the UI (and Cancel) responsive.
                             QApplication.processEvents()
                             if progress_dialog.wasCanceled():
                                 was_cancelled = True

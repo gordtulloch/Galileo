@@ -490,6 +490,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PLUG-210` | P2 | SDD 4.20 `galileo.plugins` | Test | `TC-PLUG-210` |
 | `PLUG-210` | P2 | SDD 4.20 `galileo.plugins` (profile registration); SDD 4.2a | Test | `TC-PLUG-210` |
 | `PLUG-220` | P2 | SDD 4.20 `galileo.plugins` (solver backend registration); SDD 4.12 `galileo.platesolve` | Test | `TC-PLUG-220` |
+| `PLUG-230` | MVP | SDD 4.20 `galileo.plugins` | Test | `TC-PLUG-230` |
 
 ### `LINK` — Connect Link
 

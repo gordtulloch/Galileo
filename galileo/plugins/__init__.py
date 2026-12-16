@@ -294,6 +294,24 @@ def set_published_on_dashboard(plugin: PluginBase, published: bool) -> None:
     PluginSettings(f"plugin.{plugin.name}").set(PUBLISH_ON_DASHBOARD_KEY, bool(published))
 
 
+@dataclass(frozen=True)
+class PierTelescope:
+    """One optical tube of a Pier, as plugins see it."""
+
+    name: str
+    focal_length_mm: float = 0.0
+    aperture_mm: float = 0.0
+
+
+@dataclass(frozen=True)
+class PierInfo:
+    """The Pier selected in the top bar, as plugins see it (PLUG-230)."""
+
+    name: str
+    observatory: str = ""
+    telescopes: tuple[PierTelescope, ...] = ()
+
+
 class PluginContext:
     """Provides a controlled API surface for a plugin to call core services."""
 
@@ -326,6 +344,17 @@ class PluginContext:
             return provider()
         except Exception:
             logger.exception("Site-location provider failed")
+            return None
+
+    def current_pier(self) -> PierInfo | None:
+        """The Pier selected in the top bar with its optical tubes, or ``None`` when none is (PLUG-230)."""
+        provider = getattr(self._host, "pier_provider", None)
+        if provider is None:
+            return None
+        try:
+            return provider()
+        except Exception:
+            logger.exception("Current-Pier provider failed")
             return None
 
     def set_dock_visible(self, visible: bool) -> None:
@@ -457,6 +486,7 @@ class PluginManager:
         self._ui_registry = UiRegistry()
         # Set by the main window once it exists; plugins reach them through PluginContext.
         self.site_provider: Callable[[], Any] | None = None
+        self.pier_provider: Callable[[], PierInfo | None] | None = None
         self.dock_controller: Callable[[str, bool], None] | None = None
         self._listeners: list[Callable[[], None]] = []
 

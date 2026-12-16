@@ -10,6 +10,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **VS Analysis marks analyzed sessions and can hide them** (`VST-AN-110`; code in Galileo-Plugins); the Gain column is dropped. Requirements and design updated in `docs/plugins/vstarget/`.
+- **VSTarget plate-solves and measures one image per session** (`VST-AN-020`; code in Galileo-Plugins): the stack, or the only frame. Requirements and design updated in `docs/plugins/vstarget/`.
+- **VSTarget can plate-solve with a solver plugin** (`VST-AN-120`; code in Galileo-Plugins). Requirements, design and traceability are in `docs/plugins/vstarget/`; `AST-010`, `SKY-020` and `T3S-010` now require the image's orientation (CD matrix) in a solution.
+- **Plugin zips are now rebuilt whenever plugin code changes, without asking first** (a working rule in `CLAUDE.md`). Installing the zip remains a manual step.
+- **Library › Images › Load New no longer lists filenames while it looks for masters.** The progress dialog now reads "Scanning for Masters..." for that step, then shows file progress while loading as before.
+- **Plugins can now read the selected Pier** (`PluginContext.current_pier()`, `PLUG-230`): its name, Observatory and optical tubes. VSTarget uses it in place of its own telescope settings. Needs Galileo restarted.
+- **VSTarget plugin documents now describe a session-based VS Analysis screen** (`docs/plugins/vstarget/`: PSD goal G5, new requirement `VST-AN-110` with SDD and RTM entries). The screen itself is in the Galileo-Plugins repository; reinstall the plugin from its zip to get it.
+
 ### Added
 - **Sessions have a type: Normal, or VariableStar (`SES-370`).** Saving a VariableStar session, as the VSTarget plugin's Create Session does, adds its targets to the variable-star targets, so their captured images are listed for analysis. Adds database migration 044; existing sessions are Normal.
 
