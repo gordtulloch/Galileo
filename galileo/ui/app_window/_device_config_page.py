@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
+from ._autosave import install_autosave
 from ._common import _CATEGORY_ENUM, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 
 logger = logging.getLogger(__name__)
@@ -26,8 +27,8 @@ class AppWindowDeviceConfigMixin:
     def _build_device_config_page(self: AppWindowState, cat_id: str, label: str) -> QWidget:
         """One Equipment device-category page: Driver/Server table + scan (ARCH-050)."""
         from PySide6.QtWidgets import (
-            QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTableWidget,
-            QComboBox, QLineEdit, QSpinBox, QPushButton, QListWidget, QListWidgetItem, QHeaderView,
+            QWidget, QVBoxLayout, QLabel, QTableWidget,
+            QHBoxLayout, QComboBox, QLineEdit, QSpinBox, QPushButton, QListWidget, QListWidgetItem, QHeaderView,
         )
         from PySide6.QtCore import Qt
 
@@ -202,6 +203,8 @@ class AppWindowDeviceConfigMixin:
             # "No devices found" / "Scan failed" info rows above.
             if item.data(Qt.ItemDataRole.UserRole):
                 page_state["selected_device"] = item.text()
+                if "autosave" in page_state:
+                    page_state["autosave"].save_now()
                 apply_driver_info(self._lookup_driver_info(
                     _CATEGORY_ENUM[cat_id], driver_combo.currentText(),
                     server_edit.text().strip(), port_spin.value(), item.text(),
@@ -209,16 +212,14 @@ class AppWindowDeviceConfigMixin:
 
         results.itemClicked.connect(_on_result_clicked)
 
-        save_row = QHBoxLayout()
-        save_row.addStretch(1)
+        footer_row = QHBoxLayout()
+        footer_row.addStretch(1)
         from ._common import add_delete_button
-        add_delete_button(self, save_row, cat_id, label, lambda: self._device_pages.get(cat_id))
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        save_btn.setToolTip("Save this device's settings under the selected Observatory and Pier.")
-        save_btn.clicked.connect(lambda: self._save_device_config(cat_id, page_state))
-        save_row.addWidget(save_btn)
-        layout.addLayout(save_row)
+        add_delete_button(self, footer_row, cat_id, label, lambda: self._device_pages.get(cat_id))
+        layout.addLayout(footer_row)
+        page_state["autosave"] = install_autosave(
+            page, lambda: self._save_device_config(cat_id, page_state)
+        )
 
         page_state["reload"] = lambda: self._load_device_config_into_page(cat_id, page_state)
         self._device_pages[cat_id] = page_state
@@ -281,14 +282,11 @@ class AppWindowDeviceConfigMixin:
             port_spin.blockSignals(False)
 
     def _save_device_config(self: AppWindowState, cat_id: str, state: dict) -> None:
-        """Save button handler: persist one device-category page's settings
+        """Auto-save handler: persist one device-category page's settings
         under the currently selected Observatory and Pier."""
         if self._current_pier is None:
-            from PySide6.QtWidgets import QMessageBox
-            QMessageBox.warning(
-                self._window,
-                "No Pier selected",
-                "Select (or create) an Observatory and Pier before saving equipment settings.",
+            self._window.statusBar().showMessage(
+                "Select an Observatory and Pier to save equipment settings.", 4000
             )
             return
 

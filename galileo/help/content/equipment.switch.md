@@ -15,10 +15,6 @@ Queries the server and lists the switch devices it offers in the **Device** box.
 
 Connects the device named in **Device** and builds its control panel. The panel then refreshes itself every couple of seconds, so changes made at the box or by another program appear here. A coloured dot beside a control shows the driver's state for it: grey idle, green OK, yellow busy, red alert.
 
-## Save
-
-Remembers the driver, server, port and device for the selected Observatory and Pier, so the device connects again when that Pier is opened.
-
 ## Ports and groups
 
 Each group of ports (DC, USB, dew heaters, adjustable outputs) has its own section. Each port has an **On** / **Off** button. A port the hardware cannot switch (a 12 V output wired straight to the supply, for example) is shown as *not switchable* with no button. A control the driver is not offering right now is greyed out, with the reason as a tooltip: a dew heater's duty, for instance, is unavailable while the heater is in an automatic mode.

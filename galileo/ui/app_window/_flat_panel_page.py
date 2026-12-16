@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
+from ._autosave import install_autosave
 from ._common import _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
 from galileo.device_ops import NOT_CONNECTED, disconnect_all, scan_devices
@@ -352,21 +353,16 @@ class AppWindowFlatPanelPageMixin:
         scan_btn.clicked.connect(run_scan)
 
         # --- footer: Save + Log ---------------------------------------------
-        save_row = QHBoxLayout()
-        save_row.addStretch(1)
+        footer_row = QHBoxLayout()
+        footer_row.addStretch(1)
         from ._common import add_delete_button
-        add_delete_button(self, save_row, "flat_panel", "flat panel", lambda: self._device_pages.get("flat_panel"))
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        save_btn.setToolTip("Save this device's settings under the selected Observatory and Pier.")
-        save_row.addWidget(save_btn)
-        layout.addLayout(save_row)
+        add_delete_button(self, footer_row, "flat_panel", "flat panel", lambda: self._device_pages.get("flat_panel"))
+        layout.addLayout(footer_row)
 
         def save_flat_panel_config() -> None:
             if self._current_pier is None:
-                QMessageBox.warning(
-                    self._window, "No Pier selected",
-                    "Select (or create) an Observatory and Pier before saving equipment settings.",
+                self._window.statusBar().showMessage(
+                    "Select an Observatory and Pier to save equipment settings.", 4000
                 )
                 return
             from galileo.observatory import save_device_config
@@ -386,7 +382,7 @@ class AppWindowFlatPanelPageMixin:
                 f"Saved flat panel settings for Pier {self._current_pier.name!r}.", 4000
             )
 
-        save_btn.clicked.connect(save_flat_panel_config)
+        install_autosave(page, save_flat_panel_config)
 
         def reload_page() -> None:
             cfg = None
