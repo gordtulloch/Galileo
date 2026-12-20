@@ -878,8 +878,8 @@ class FocusPage(QWidget):
         from galileo.observatory import set_emergency_focus
         if not set_emergency_focus(pier, int(position)):
             QMessageBox.information(
-                self._window._window, "Save the focuser first",
-                "Save the focuser's settings on Equipment > Focuser first; the emergency focus is kept with them.",
+                self._window._window, "Focuser not saved yet",
+                "Pick the focuser in Device on Equipment > Focuser first; the emergency focus is kept with its settings.",
             )
             return
         logger.info("Emergency focus saved at position %d.", position)

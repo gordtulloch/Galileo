@@ -132,8 +132,8 @@ def create_symlink(src_path: str, dest_path: str) -> bool:
         if sys.platform == 'win32':
             import subprocess
 
-            result = subprocess.run(
-                ["cmd", "/c", "mklink", dest_path, src_path],
+            result = subprocess.run(  # noqa: S603 -- fixed argument list, no shell
+                ["cmd", "/c", "mklink", dest_path, src_path],  # noqa: S607 -- tool found on PATH
                 capture_output=True,
                 text=True,
             )

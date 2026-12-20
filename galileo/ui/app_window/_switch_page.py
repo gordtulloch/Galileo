@@ -557,7 +557,7 @@ class AppWindowSwitchPageMixin:
 
         scan_btn.clicked.connect(run_scan)
 
-        # --- footer: Save + Log ---------------------------------------------
+        # --- footer: Log ---------------------------------------------
         footer_row = QHBoxLayout()
         footer_row.addStretch(1)
         from ._common import add_delete_button

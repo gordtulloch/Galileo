@@ -3,7 +3,7 @@
 
 The Rotator page controls a camera rotator, which turns the camera so that your framing stays as planned. The panel below the connection line shows its position, direction and backlash.
 
-Set-up: choose the **Driver**, **Server**, press **Scan**, pick the rotator, **Connect**, then **Save**.
+Set-up: choose the **Driver**, **Server**, press **Scan**, pick the rotator, **Connect**. Each change is saved as you make it, under the Pier selected in the top bar; there is no Save button.
 
 ## Backlash
 

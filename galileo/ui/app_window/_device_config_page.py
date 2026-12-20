@@ -28,7 +28,7 @@ class AppWindowDeviceConfigMixin:
         """One Equipment device-category page: Driver/Server table + scan (ARCH-050)."""
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QLabel, QTableWidget,
-            QHBoxLayout, QComboBox, QLineEdit, QSpinBox, QPushButton, QListWidget, QListWidgetItem, QHeaderView,
+            QHBoxLayout, QComboBox, QSpinBox, QPushButton, QListWidget, QListWidgetItem, QHeaderView,
         )
         from PySide6.QtCore import Qt
 

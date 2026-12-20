@@ -328,7 +328,7 @@ class AppWindowPluginsPageMixin:
                                  daemon=True).start()
 
             def _guarded_run(self) -> None:
-                try:
+                try:  # noqa: SIM105 -- comment explains the pass
                     self.run()
                 except RuntimeError:
                     pass   # the QObject was deleted while the request was in flight

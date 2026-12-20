@@ -18,6 +18,7 @@ Two halves, both free of Qt and of any socket code (that lives in
 
 from __future__ import annotations
 
+import contextlib
 import base64
 import logging
 import math
@@ -289,10 +290,8 @@ class GuideModel:
         if "step" in e:
             text += f", step {e['step']}"
         if "dist" in e:
-            try:
+            with contextlib.suppress(TypeError, ValueError):
                 text += f" (moved {float(e['dist']):.1f} px)"
-            except (TypeError, ValueError):
-                pass
         self.calibration_status = text
         if phase and phase != self._cal_phase:      # one log line per phase, not per step
             self._cal_phase = phase

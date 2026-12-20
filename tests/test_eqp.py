@@ -2012,7 +2012,7 @@ async def test_tc_eqp_cam_050_engine_connect_cools_and_survives_a_refusal(tmp_pa
 def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
     """EQP-CAM-050: the Camera page's checkbox is saved, and connecting ticks the Imaging page's Cooler on box."""
     from unittest.mock import AsyncMock, MagicMock
-    from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QPushButton
+    from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox
     from galileo.observatory import get_device_config, save_device_config
     pier = window._current_pier
     save_device_config(pier, "camera", driver="Alpaca", server="", port=1)

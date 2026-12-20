@@ -25,7 +25,7 @@ class AppWindowAutoConfigureMixin:
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import (
             QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
-            QLineEdit, QMessageBox, QSpinBox, QVBoxLayout,
+            QMessageBox, QSpinBox, QVBoxLayout,
         )
         from galileo.ui.help import tag_help_screen
         from ._common import _DEFAULT_PORTS, DEFAULT_SERVER, ServerEdit

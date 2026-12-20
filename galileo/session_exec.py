@@ -640,7 +640,7 @@ class SessionExecutor:
         skip; the boundary ones leave it for the next block to take (``_run_node``)."""
         if skippable and self._skip.is_set():
             raise _Skipped
-        while not self._resume.is_set():
+        while not self._resume.is_set():  # noqa: ASYNC110 -- polls a flag set from another thread
             await asyncio.sleep(_POLL_S)
         if self._stop.is_set():
             raise _Stopped

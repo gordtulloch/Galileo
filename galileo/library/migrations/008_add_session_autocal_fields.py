@@ -7,7 +7,7 @@ This migration adds new fields to track auto-calibration status and relationship
 for sessions in the auto-calibration system:
 - is_auto_calibration: Flag indicating if session uses auto-calibration
 - auto_calibration_dark_session_id: ID of dark session used for calibration
-- auto_calibration_flat_session_id: ID of flat session used for calibration  
+- auto_calibration_flat_session_id: ID of flat session used for calibration
 - auto_calibration_bias_session_id: ID of bias session used for calibration
 - master_dark_created: Flag indicating if master dark was created for this session
 - master_flat_created: Flag indicating if master flat was created for this session

@@ -5,11 +5,11 @@ The Focuser page connects Galileo to the motorised focuser (or focusers) on your
 
 The first row (Driver, Server, Port, Scan) is shared by every focuser panel. Below it each focuser has its own panel with its own Device, Connect button and readouts, which refresh every two seconds while connected.
 
-Typical set-up: choose the **Driver**, enter the **Server**, press **Scan**, pick your focuser in **Device**, press **Connect**, then **Save**.
+Typical set-up: choose the **Driver**, enter the **Server**, press **Scan**, pick your focuser in **Device**, press **Connect**. Each change is saved as you make it, under the Pier selected in the top bar; there is no Save button.
 
 ## Mode
 
-How Galileo moves this focuser. **Absolute** (the default) is for focusers whose driver reports and accepts positions — nearly all of them. **Pulse** is for simple focusers that can only be told to run their motor for a number of milliseconds (INDI's `FOCUS_TIMER`) and cannot say where they are; Galileo then keeps the position itself, counting each completed pulse as one step per millisecond on a 0–50000 scale. Pulse needs an **INDI** driver and is not offered for Alpaca. Press **Save** to keep the mode.
+How Galileo moves this focuser. **Absolute** (the default) is for focusers whose driver reports and accepts positions — nearly all of them. **Pulse** is for simple focusers that can only be told to run their motor for a number of milliseconds (INDI's `FOCUS_TIMER`) and cannot say where they are; Galileo then keeps the position itself, counting each completed pulse as one step per millisecond on a 0–50000 scale. Pulse needs an **INDI** driver and is not offered for Alpaca. The mode is saved as you pick it.
 
 In Pulse mode, "step size" anywhere in Galileo (autofocus, the Focus screen's In/Out buttons) means milliseconds of motor run time, and pulses shorter than 32 ms are not sent.
 
@@ -55,7 +55,7 @@ The lowest position moves are allowed to reach, or — if none is set. It protec
 
 ## Set Min
 
-Remembers the focuser's current position as **Minimum Travel**. Connect the focuser first. It must stay below **Maximum Travel**. Press **Save** the first time so the limit is kept with the focuser's settings; until then it only lasts for this session.
+Remembers the focuser's current position as **Minimum Travel**. Connect the focuser first. It must stay below **Maximum Travel**. The limit is kept with the focuser's saved settings; until a focuser has been picked in **Device** on this Pier it only lasts for this session.
 
 ## Maximum Travel
 
@@ -71,7 +71,7 @@ Removes both travel limits, so moves are limited only by the focuser's own range
 
 ## Emergency Focus
 
-This focuser's saved emergency focus position, or — if none is set. Each focuser keeps its own. Press **Set** when focus is good to remember where the focuser is now (connect it first, and **Save** the focuser's settings at least once); press **Move** to send it back there if you are ever wildly out of focus.
+This focuser's saved emergency focus position, or — if none is set. Each focuser keeps its own. Press **Set** when focus is good to remember where the focuser is now (it must be picked in **Device** and connected first); press **Move** to send it back there if you are ever wildly out of focus.
 
 ## Temperature Compensation
 

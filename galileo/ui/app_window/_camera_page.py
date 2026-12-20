@@ -107,7 +107,7 @@ class AppWindowCameraPageMixin:
 
         # --- N independent camera panels, sharing the connection above -----
         # A scroll area since the panel count has no fixed upper bound (the
-        # connection table, Save button, and log pane below all stay fixed
+        # connection table and log pane below all stay fixed
         # in place while this area scrolls internally). Scan results aren't
         # shown here — they go to the log pane below and populate each
         # panel's Device combo directly (see run_scan/_refresh_slot_choices).
@@ -507,7 +507,7 @@ class AppWindowCameraPageMixin:
             # A newly configured camera previously stayed "not connected"
             # (Imaging tab included) until the next Pier switch or page
             # rebuild, since nothing but those two ever called autoconnect —
-            # Save is exactly when a device becomes connectable, so attempt
+            # A save is exactly when a device becomes connectable, so attempt
             # it now too. autoconnect_page() skips slots already connected,
             # so this doesn't disrupt an unrelated panel's live connection.
             autoconnect_page()
@@ -541,7 +541,7 @@ class AppWindowCameraPageMixin:
             panel["apply_driver_info"](None)
 
         def show_cool_target(slot: str, target_c: float) -> None:
-            """A Target set on the Imaging page, so that Save here does not put the old value back."""
+            """A Target set on the Imaging page, so that the next save here does not put the old value back."""
             for i, panel in enumerate(panels):
                 if _slot_for_index(i) == slot:
                     panel["cool_target"].setValue(target_c)
@@ -609,7 +609,7 @@ class AppWindowCameraPageMixin:
                 slot_label = "primary camera" if i == 0 else f"camera {i + 1}"
                 if slot_label in self._camera_backends:
                     # Already connected — called from more than just page-build/
-                    # Pier-switch now (also after Save), so this must be safe to
+                    # Pier-switch now (also after a save), so this must be safe to
                     # call again without disrupting an unrelated panel's live
                     # connection (or this one's, mid-exposure).
                     continue

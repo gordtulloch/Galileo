@@ -155,7 +155,7 @@ class LogViewerDialog(QDialog):
         self._timer.stop()
         super().done(result)
 
-    def showEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def showEvent(self, event) -> None:
         super().showEvent(event)
         if self.follow_check.isChecked():
             self._timer.start()

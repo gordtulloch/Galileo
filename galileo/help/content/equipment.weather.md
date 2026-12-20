@@ -5,11 +5,11 @@ The Safety page connects Galileo to the devices that tell it whether it is safe 
 
 For each measure you can decide which readings count as unsafe. A weather rule set to **Stop** counts exactly as much as a Safety Monitor. Only **saved** rules count. When conditions turn unsafe Galileo carries out a **protective stop**, whether or not anything is running: it starts nothing new, stops sessions and other activity including the exposure in progress, stops guiding, parks every mount and confirms it, then closes the dome. If a mount cannot be confirmed parked the roof is **left open**, the park is retried and you are alerted repeatedly. Afterwards nothing starts until conditions have been safe for a while and you press **Acknowledge safety stop** in the banner. A saved device that is not connected counts as unsafe. This cannot help if the computer loses power or its network, so keep hardware rain protection.
 
-Set-up per tab (settings are saved under the selected Observatory): choose the **Driver**, **Server**, press **Scan**, pick the device, **Connect**, tick the measures that matter and set their thresholds, then **Save**.
+Set-up per tab (settings are saved under the selected Observatory): choose the **Driver**, **Server**, press **Scan**, pick the device, **Connect**, tick the measures that matter and set their thresholds. Each change is saved as you make it.
 
 ## Poll (s)
 
-How often, in seconds (5–600), Galileo re-reads the weather station. A shorter interval reacts faster; most stations only update every minute or so. It applies at once; **Save** keeps it.
+How often, in seconds (5–600), Galileo re-reads the weather station. A shorter interval reacts faster; most stations only update every minute or so. It applies at once and is saved.
 
 ## Add safety device
 
@@ -45,7 +45,7 @@ The value at which the measure becomes unsafe, in the measure's own unit. For a 
 
 ## When breached
 
-**Stop** (the default) makes the Observatory unsafe and starts the protective stop. **Warn** only shows and reports it. Press **Save** to apply a change.
+**Stop** (the default) makes the Observatory unsafe and starts the protective stop. **Warn** only shows and reports it. A change applies, and is saved, as you make it.
 
 ## Park and stop when unsafe
 

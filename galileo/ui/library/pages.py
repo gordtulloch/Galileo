@@ -56,7 +56,7 @@ class LibraryScreens:
     def widget(self, item_id: str) -> QWidget:
         """The real screen for *item_id*, building all of them if this is the first call."""
         self._build()
-        assert self._pages is not None
+        assert self._pages is not None  # noqa: S101 -- type narrowing
         return self._pages[item_id]
 
     def _build(self) -> None:

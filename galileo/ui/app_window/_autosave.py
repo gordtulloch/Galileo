@@ -14,7 +14,7 @@ signals used here are all user-initiated ones.
 from __future__ import annotations
 
 import logging
-from typing import Callable
+from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QTimer, Slot
 from PySide6.QtWidgets import (
@@ -36,11 +36,7 @@ def _is_inner_editor(widget: QWidget) -> bool:
 def _input_widgets(root: QWidget) -> list[QWidget]:
     found: list[QWidget] = []
     for w in root.findChildren(QWidget):
-        if isinstance(w, QComboBox | QAbstractSpinBox):
-            found.append(w)
-        elif isinstance(w, QLineEdit) and not _is_inner_editor(w):
-            found.append(w)
-        elif isinstance(w, QAbstractButton) and w.isCheckable():
+        if isinstance(w, QComboBox | QAbstractSpinBox) or (isinstance(w, QLineEdit) and not _is_inner_editor(w)) or (isinstance(w, QAbstractButton) and w.isCheckable()):
             found.append(w)
     return found
 

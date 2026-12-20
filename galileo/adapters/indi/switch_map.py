@@ -193,7 +193,7 @@ class _StandardMapper:
         self.claimed.update({"DEW_CHANNELS", "DEW_DUTY_CYCLES", "DEW_LABELS"})
         names, amps = _labels(self.props, "DEW_LABELS"), self._currents("DEW_CURRENTS")
         base = dsw if dsw is not None else dduty
-        assert base is not None
+        assert base is not None  # noqa: S101 -- type narrowing
         channels = []
         for element in list(base.elements):
             cid = f"dew{_suffix(element)}"
@@ -222,7 +222,7 @@ class _StandardMapper:
         names = _labels(self.props, "VARIABLE_LABELS")
         channels = []
         vbase = vsw if vsw is not None else vvolts
-        assert vbase is not None
+        assert vbase is not None  # noqa: S101 -- type narrowing
         for element in list(vbase.elements):
             cid = f"var{_suffix(element)}"
             vel = vvolts.elements.get(element) if vvolts else None

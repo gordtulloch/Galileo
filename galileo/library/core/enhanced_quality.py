@@ -710,11 +710,8 @@ class EnhancedQualityAnalyzer:
                     r1, r2 = r_centers[last_above_idx], r_centers[last_above_idx + 1]
                     v1, v2 = radial_profile[last_above_idx], radial_profile[last_above_idx + 1]
 
-                    if v1 != v2:  # Avoid division by zero
-                        # Linear interpolation to find exact crossing
-                        fwhm_radius = r1 + (half_max - v1) * (r2 - r1) / (v2 - v1)
-                    else:
-                        fwhm_radius = r1
+                    # Linear interpolation to the exact crossing; a flat step would divide by zero
+                    fwhm_radius = r1 + (half_max - v1) * (r2 - r1) / (v2 - v1) if v1 != v2 else r1
                 else:
                     fwhm_radius = r_centers[last_above_idx]
 

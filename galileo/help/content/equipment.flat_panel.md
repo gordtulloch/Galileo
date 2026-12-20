@@ -3,7 +3,7 @@
 
 The Flat Panel page controls an illuminated panel used to take flat frames: either a motorised dust cover with a built-in light (such as a Flip-Flat), or a light panel fixed in the observatory. The Flats Assistant on the Imaging screen and flat blocks in sessions use it automatically.
 
-Set-up: choose the **Driver**, **Server**, press **Scan**, pick the panel, **Connect**, then **Save**.
+Set-up: choose the **Driver**, **Server**, press **Scan**, pick the panel, **Connect**. Each change is saved as you make it, under the Pier selected in the top bar; there is no Save button.
 
 ## Panel Type
 

@@ -48,7 +48,7 @@ class AppWindowMountPageMixin:
         its icon toolbar."""
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout, QFrame,
-            QLabel, QTableWidget, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox,
+            QLabel, QTableWidget, QComboBox, QSpinBox, QDoubleSpinBox,
             QPushButton, QCheckBox, QHeaderView, QMessageBox, QScrollArea, QGroupBox,
         )
         from PySide6.QtCore import QSize, Qt, QTimer
@@ -118,7 +118,7 @@ class AppWindowMountPageMixin:
 
         # --- status (left) + manual coordinates/control (right), scrollable
         # so a shorter window scrolls just this region rather than clipping
-        # the Settings/Save/Log below it (which stay fixed at the bottom of
+        # the Settings/Log below it (which stay fixed at the bottom of
         # the page, always visible, matching the Camera/Focuser pages).
         main_content = QWidget()
         main_row = QHBoxLayout(main_content)
@@ -445,7 +445,7 @@ class AppWindowMountPageMixin:
 
         def _limits_changed(*_args) -> None:
             """Apply the page's limits to this Pier's slew guard right away, so slews are
-            checked against what is on screen (Save only makes them survive a restart)."""
+            checked against what is on screen (saving only makes them survive a restart)."""
             from galileo.core.slew_guard import get_slew_guard
             from galileo.current_object import pier_key
             for widget, enabled in (

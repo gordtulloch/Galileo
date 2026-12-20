@@ -152,7 +152,7 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
 
         base = (Masters.telescope == session.fitsSessionTelescope) & (Masters.instrument == session.fitsSessionImager) \
             & (Masters.binning_x == session.fitsSessionBinningX) & (Masters.binning_y == session.fitsSessionBinningY) \
-            & (Masters.soft_delete == False)  # noqa: E712 - peewee expression
+            & (Masters.soft_delete == False)
         try:
             wanted = float(session.fitsSessionExposure)
         except (TypeError, ValueError):

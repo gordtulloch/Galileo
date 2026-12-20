@@ -567,7 +567,7 @@ def _forget_database_between_tests():
         if not db.is_closed():
             db.close()
         db.init(None)
-    except Exception:
+    except Exception:  # noqa: S110 -- best effort
         pass
 
 

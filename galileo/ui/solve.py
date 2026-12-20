@@ -65,7 +65,7 @@ from galileo.ui.solve_build import (  # noqa: F401  (re-exported: constants/help
     _heading_box,
     _value_label,
 )
-from galileo.ui.solve_results import (  # noqa: F401  (re-exported: constants/helpers that used to live in this module)
+from galileo.ui.solve_results import (
     SolveResultsMixin,
     _ARCSEC_PER_RAD_UM_MM,
 )

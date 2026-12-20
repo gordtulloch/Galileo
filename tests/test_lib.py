@@ -673,8 +673,8 @@ def test_tc_lib_120_google_cloud_storage_content_hash_comparison(tmp_path):
     assert callable(sync_with_google_cloud_repo)
     local = tmp_path / "M42.fits"
     local.write_bytes(b"pixels")
-    same = hashlib.md5(b"pixels").hexdigest()
-    different = hashlib.md5(b"other").hexdigest()
+    same = hashlib.md5(b"pixels", usedforsecurity=False).hexdigest()
+    different = hashlib.md5(b"other", usedforsecurity=False).hexdigest()
 
     assert _should_upload_file_bulk({"M42.fits": same}, "M42.fits", str(local))[0] is False       # same content: skip
     assert _should_upload_file_bulk({"M42.fits": different}, "M42.fits", str(local))[0] is True   # changed: upload
@@ -692,7 +692,7 @@ def test_tc_lib_120_cloud_helpers_load_without_qt():
         "import sys; import galileo.commands.cloud_sync, galileo.library.services.gcs; "
         "sys.exit(1 if any(m.startswith('PySide6') for m in sys.modules) else 0)"
     )
-    assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0  # noqa: S603 -- fixed argument list, no shell
 
 
 @pytest.mark.requirement("TC-LIB-120")

@@ -101,7 +101,7 @@ class MosaicCanvas:
     # -- poses ----------------------------------------------------------------------------------
 
     def _nominal(self) -> CD:
-        assert self.pane_shape is not None
+        assert self.pane_shape is not None  # noqa: S101 -- type narrowing
         return nominal_cd(self.sky.fov_width_deg, self.sky.fov_height_deg, self.pane_shape, self.sky.rotation_deg)
 
     def _canvas_cd(self) -> CD:
@@ -124,7 +124,7 @@ class MosaicCanvas:
 
     def _extent(self, index: int) -> tuple[float, float, float, float] | None:
         """``(min_x, min_y, max_x, max_y)`` pixel edges the pane covers in canvas-plane coordinates."""
-        assert self.pane_shape is not None
+        assert self.pane_shape is not None  # noqa: S101 -- type narrowing
         height, width = self.pane_shape[:2]
         try:
             m, t = self._affine(index)
@@ -160,7 +160,7 @@ class MosaicCanvas:
     def _grow_to_fit(self, index: int) -> None:
         """Extend the canvas (by whole pixels, so nothing already placed has to move within it) if a
         pane's solved position puts part of it outside."""
-        assert self.canvas is not None
+        assert self.canvas is not None  # noqa: S101 -- type narrowing
         extent = self._extent(index)
         if extent is None:
             return
@@ -183,7 +183,7 @@ class MosaicCanvas:
     def _feather(self) -> np.ndarray:
         """Per-pixel blending weight in pane space: ramps from the pane's edge inwards over about
         the overlap width, so a seam is crossed gradually."""
-        assert self.pane_shape is not None
+        assert self.pane_shape is not None  # noqa: S101 -- type narrowing
         height, width = self.pane_shape[:2]
         ramp = max(2.0, self.overlap_pct / 100.0 * min(height, width))
         rows = np.minimum(np.arange(height) + 1, height - np.arange(height))
@@ -191,7 +191,7 @@ class MosaicCanvas:
         return np.maximum(np.clip(np.minimum(rows[:, None], cols[None, :]) / ramp, 0.0, 1.0), 1e-3).astype(np.float32)
 
     def _make_patch(self, index: int) -> _Patch | None:
-        assert self.pane_shape is not None and self.canvas is not None
+        assert self.pane_shape is not None and self.canvas is not None  # noqa: S101 -- type narrowing
         height, width = self.pane_shape[:2]
         try:
             m, t = self._place(index)
@@ -214,7 +214,7 @@ class MosaicCanvas:
 
     def _warp(self, image, feather, m, t, pane_hw) -> _Patch | None:
         from scipy import ndimage
-        assert self.canvas is not None
+        assert self.canvas is not None  # noqa: S101 -- type narrowing
         height, width = pane_hw
         canvas_h, canvas_w = self.canvas.shape[:2]
         centre = np.array([(width - 1) / 2.0, (height - 1) / 2.0])
@@ -248,7 +248,7 @@ class MosaicCanvas:
 
     def _accumulate(self, y0, y1, x0, x1, exclude: int | None = None):
         """``(sum of weight * pixel, sum of weight)`` of every patch over the canvas region."""
-        assert self.canvas is not None
+        assert self.canvas is not None  # noqa: S101 -- type narrowing
         shape = (y1 - y0, x1 - x0)
         total = np.zeros(shape + (() if self.canvas.ndim == 2 else (self.canvas.shape[2],)), dtype=np.float64)
         weight = np.zeros(shape, dtype=np.float64)
@@ -268,7 +268,7 @@ class MosaicCanvas:
         return total, weight
 
     def _render(self, y0: int, y1: int, x0: int, x1: int) -> None:
-        assert self.canvas is not None
+        assert self.canvas is not None  # noqa: S101 -- type narrowing
         total, weight = self._accumulate(y0, y1, x0, x1)
         denominator = np.where(weight > 0, weight, 1.0)
         mean = total / (denominator if total.ndim == 2 else denominator[..., None])

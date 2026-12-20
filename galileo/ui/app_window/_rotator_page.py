@@ -34,7 +34,7 @@ class AppWindowRotatorPageMixin:
         initial release; its calculations remain in ``galileo.derotation``."""
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QFrame, QLabel,
-            QTableWidget, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox,
+            QTableWidget, QComboBox, QSpinBox, QDoubleSpinBox,
             QPushButton, QCheckBox, QHeaderView, QMessageBox, QScrollArea,
             QSlider,
         )
@@ -344,7 +344,7 @@ class AppWindowRotatorPageMixin:
 
         scan_btn.clicked.connect(run_scan)
 
-        # --- footer: Save + Log ------------------------------------------
+        # --- footer: Log ------------------------------------------
         footer_row = QHBoxLayout()
         footer_row.addStretch(1)
         from ._common import add_delete_button

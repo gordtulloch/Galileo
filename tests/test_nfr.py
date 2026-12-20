@@ -443,7 +443,7 @@ async def test_tc_nfr_use_020_guided_flat_capture_no_manual_calc(mock_indi_camer
     svc = cal_mod.CalibrationService(
         camera=mock_indi_camera,
         flat_panel=mock_flat_panel,
-        output_dir="/tmp",
+        output_dir="/tmp",  # noqa: S108 -- a literal path, nothing is created there
     )
     mock_indi_camera.get_image_array = AsyncMock(return_value=np.full((100, 100), 30000, dtype=np.uint16))
 
@@ -613,7 +613,7 @@ def test_tc_nfr_install_030_selftest_passes_from_source(tmp_path):
 
     env = {k: v for k, v in os.environ.items() if k != "GALILEO_CPU_WORKERS"}  # the pool check needs the real pool
     report = tmp_path / "selftest.txt"
-    result = subprocess.run([sys.executable, "-m", "galileo.app", "--selftest", str(report)],
+    result = subprocess.run([sys.executable, "-m", "galileo.app", "--selftest", str(report)],  # noqa: S603 -- fixed argument list, no shell
                             env=env, capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "SELFTEST OK" in report.read_text(encoding="utf-8")

@@ -3,7 +3,7 @@
 
 The Optics page describes the telescope tubes (or camera lenses) on this Pier. Galileo uses the focal length to work out your image scale and field of view for framing, plate solving and the Star Atlas, and the image alignment to draw frames the right way round.
 
-Each **Optical Tube** panel is one telescope. A Pier can have several, for example a main scope and a guide scope, or two tubes on one mount. Choose which tube is in use with the Optics selector in the top bar. Press **Save** when you are done.
+Each **Optical Tube** panel is one telescope. A Pier can have several, for example a main scope and a guide scope, or two tubes on one mount. Choose which tube is in use with the Optics selector in the top bar. Each change is saved when you leave the field; there is no Save button.
 
 ## Name
 

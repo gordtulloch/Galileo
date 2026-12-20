@@ -248,7 +248,7 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
         except Exception:
             logger.exception("Could not load the constellation lines")
             lines = sa.ConstellationLines.empty()
-        try:
+        try:  # noqa: SIM105 -- comment explains the pass
             self._catalogsReady.emit(stars, dsos, bounds, lines)
         except RuntimeError:
             pass  # widget was destroyed while loading
@@ -394,7 +394,7 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
             except Exception:
                 logger.exception("Could not load %s elements", kind)
                 data = None
-            try:
+            try:  # noqa: SIM105 -- comment explains the pass
                 self._minorReady.emit(kind, data)
             except RuntimeError:
                 pass  # widget was destroyed while loading

@@ -308,13 +308,9 @@ class SessionProcessor:
             currentFile.fitsFileYBinning != currentSession.get('binningY')):
             return True
 
-        # Check gain and offset - must be identical
-        if (currentFile.fitsFileGain != currentSession.get('gain') or
-            currentFile.fitsFileOffset != currentSession.get('offset')):
-            return True
-
-        # All parameters match - use existing session
-        return False
+        # Gain and offset must be identical; if they are, every parameter matches and the existing session is used
+        return (currentFile.fitsFileGain != currentSession.get('gain') or
+            currentFile.fitsFileOffset != currentSession.get('offset'))
 
     def createCalibrationSessions(self, progress_callback=None):
         """
@@ -624,7 +620,7 @@ class SessionProcessor:
                 or flatDarkFitsFile.fitsFileXBinning != currentBinningX
                 or flatDarkFitsFile.fitsFileYBinning != currentBinningY
             ):
-                logger.debug("Creating new flat-dark session for date " + str(flatDarkFitsFile.fitsFileDate))
+                logger.debug(f"Creating new flat-dark session for date {flatDarkFitsFile.fitsFileDate}")
                 uuidStr = uuid.uuid4()
                 fitsSessionModel.create(
                     fitsSessionId=uuidStr,
@@ -661,7 +657,7 @@ class SessionProcessor:
 
             flatDarkFitsFile.fitsFileSession = uuidStr
             flatDarkFitsFile.save()
-            logger.debug("Set Session for flat-dark " + flatDarkFitsFile.fitsFileName + " to " + str(uuidStr))
+            logger.debug(f"Set Session for flat-dark {flatDarkFitsFile.fitsFileName} to {uuidStr}")
 
         # Calculate session counts by type
         bias_sessions_created = len(createdBiasSessions)
@@ -711,12 +707,9 @@ class SessionProcessor:
                                    fitsSessionModel.fitsSessionObjectName != 'FlatDark'))
 
             total_sessions = len(light_sessions)
-            current_count = 0
-
             logger.info(f"Found {total_sessions} light sessions to process for calibration linking")
 
-            for light_session in light_sessions:
-                current_count += 1
+            for current_count, light_session in enumerate(light_sessions, 1):
 
                 # Call progress callback if provided
                 if progress_callback:

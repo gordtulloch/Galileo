@@ -110,7 +110,7 @@ class AppWindowOpticsPageMixin:
             if not choices:
                 QMessageBox.information(
                     self._window, "No devices to associate",
-                    "Save a device on one of the other Equipment pages first — every "
+                    "Pick a device on one of the other Equipment pages first — every "
                     "device saved on this Pier is already associated with this tube.",
                 )
                 return

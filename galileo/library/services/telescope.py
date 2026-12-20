@@ -269,9 +269,7 @@ class SmartTelescopeManager(SmbMixin, FtpMixin, SftpMixin):
             logger.debug(f"Submitted {len(future_to_ip)} scan tasks")
 
             # Process completed scans
-            completed = 0
-            for future in as_completed(future_to_ip):
-                completed += 1
+            for completed, future in enumerate(as_completed(future_to_ip), 1):
                 if completed % 50 == 0:  # Log progress every 50 IPs
                     logger.debug(f"Scanned {completed}/{len(future_to_ip)} IPs...")
 

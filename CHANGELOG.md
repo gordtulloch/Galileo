@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Equipment help, video scripts and messages no longer tell you to press Save.** Those screens save each change as it is made; the focuser's "Save the focuser first" message and similar now say to pick the device instead. The wiki was already correct.
+- **`ruff check .` is clean.** Unused imports and other findings were fixed; deliberate cases carry a `noqa` with the reason. No effect on the application, so no help or wiki change.
 - **Camera Cool on connect wording matches auto-save**: its tooltips and help no longer say to press Save. The focus binning migration is renumbered 045, as 044 was already taken. No wiki change.
 - **Three tests brought up to date with Save Local and the Solve screen's layout button.** They still expected the old scratch-folder default and the removed **View** box. No effect on the application, so no help or wiki change.
 - **Equipment Server fields default to `localhost`, and loopback addresses are accepted.** You can now use a server on the same computer without looking up its name. The field shows `localhost` until a saved device, a server entered on another page or your own typing replaces it, including in AutoConfigure. The PHD2 host on the Guiding screen still refuses loopback addresses. If you replicate settings between nodes with NodeConnect, a `localhost` device means a different computer on each node.

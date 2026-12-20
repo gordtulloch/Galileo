@@ -176,7 +176,7 @@ class FileProcessor:
                 token in pre_imagetyp for token in ('DARK', 'FLAT', 'BIAS')
             ):
                 return None
-        except Exception:
+        except Exception:  # noqa: S110 -- best effort
             pass  # not directly readable (e.g. zip/xisf): fall through to full processing
 
         candidate_path = file_path

@@ -682,7 +682,7 @@ class ImagingService:
         """Add the frame just captured to pane *pane_index*'s own running stack within the active
         mosaic composite, and show the whole composited canvas in the frame's place — so the
         preview, statistics and histogram track the growing mosaic rather than just that pane."""
-        assert self.mosaic_stacker is not None
+        assert self.mosaic_stacker is not None  # noqa: S101 -- type narrowing
         if self.stack_started is None:
             self.stack_started = self.last_shot.get("started")
         canvas = await self.mosaic_stacker.add_async(pane_index, self._frame_for_stack(),

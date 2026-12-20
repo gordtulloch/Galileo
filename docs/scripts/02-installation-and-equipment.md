@@ -196,9 +196,9 @@ Driver chooses Alpaca or INDI. Server is the name or network address of the comp
 
 The server field starts as localhost, which is right when the server is on this computer. Otherwise enter that computer's name or its address on your network. If several Galileo installations share settings, use the real name, because localhost means a different computer on each.
 
-Then press Scan. Galileo asks the server what it offers and fills the Device list. Choose your device, press Connect, and press Save. Nothing is remembered until you press Save.
+Then press Scan. Galileo asks the server what it offers and fills the Device list. Choose your device and press Connect. There is no Save button: each choice is saved as you make it.
 
-> SCREEN: Perform Scan, choose a camera, Connect, Save.
+> SCREEN: Perform Scan, choose a camera, Connect.
 
 > PAUSE: 11
 
@@ -318,7 +318,7 @@ For anything that has no page of its own, there's the Control Panel, for INDI on
 
 > SCREEN: Equipment, Optics page.
 
-Last, and important, the Optics page. Press plus to add an optical tube. Name it, enter focal length, aperture and design. Then press the plus beside Associated and attach the camera, filter wheel, focuser and rotator that belong to that telescope. Only devices you've already saved appear in the list. Press Save.
+Last, and important, the Optics page. Press plus to add an optical tube. Name it, enter focal length, aperture and design. Then press the plus beside Associated and attach the camera, filter wheel, focuser and rotator that belong to that telescope. Only devices you've already picked appear in the list, and your changes are saved as you go.
 
 > SCREEN: Build a tube and associate devices.
 

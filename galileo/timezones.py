@@ -26,7 +26,7 @@ def _read_tab(name: str) -> list[list[str]]:
     try:
         import zoneinfo
         candidates.extend(Path(p) / name for p in zoneinfo.TZPATH)
-    except Exception:
+    except Exception:  # noqa: S110 -- best effort
         pass
     for path in candidates:
         try:

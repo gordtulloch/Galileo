@@ -384,7 +384,7 @@ def test_tc_foc_090_emergency_focus_is_saved_per_focuser_and_returned_to(window,
     assert page.emergency_label.text() == "—" and not page.emergency_go_btn.isEnabled()
     focuser.position = 5400
     page.emergency_set_btn.click()          # the focuser's settings are not saved yet
-    assert window.boxes[-1] == "Save the focuser first" and get_emergency_focus(pier) is None
+    assert window.boxes[-1] == "Focuser not saved yet" and get_emergency_focus(pier) is None
     save_device_config(pier, "focuser", driver="INDI", server="h", port=1, device_name="F1")
     save_device_config(pier, "focuser", driver="INDI", server="h", port=1, device_name="F2", slot="focuser_2")
     page.emergency_set_btn.click()

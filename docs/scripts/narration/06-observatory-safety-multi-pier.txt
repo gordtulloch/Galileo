@@ -16,7 +16,7 @@ For a weather station, tick each measure that should count. Choose how it's comp
 
 Think about each. Rain: any at all is unsafe. Wind: where does your telescope start to shake, and where does your roof become hard to move? Humidity: how close to the dew point before optics fog? Cloud: where is imaging pointless? Set limits with margin, because weather arrives faster than roofs move.
 
-Set the polling interval, from five seconds to ten minutes. Shorter reacts faster, though many stations only update about once a minute. Then Save.
+Set the polling interval, from five seconds to ten minutes. Shorter reacts faster, though many stations only update about once a minute. It is saved as you set it.
 
 A banner shows safe, or unsafe with the reasons. If a connected device can't be read, treat that as what it is: you don't know the weather. Scheduled starts count an unreadable connected device as unsafe. But if no safety device is connected at all, there is nothing to hold anything back. So check it's connected, every night.
 

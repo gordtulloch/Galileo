@@ -426,7 +426,7 @@ class IndiAdapter(DeviceBackend):
         not yet received) makes this return at once, before the operation has even started."""
         client = self._c()
         if after_seq is not None:
-            try:
+            try:  # noqa: SIM105 -- comment explains the pass
                 await asyncio.to_thread(
                     client.wait_for, lambda: client.blob_seq(self.device_name, prop) > after_seq,
                     min(timeout, self._ACK_GRACE_S), what,

@@ -36,9 +36,9 @@ In the top bar, open Observatory and choose New Observatory. Enter a name, your 
 
 ## 5. Connect
 
-> SCREEN: Equipment, Camera: Driver, Server, Port, Scan, Connect, Save.
+> SCREEN: Equipment, Camera: Driver, Server, Port, Scan, Connect.
 
-Open Equipment, Camera. Choose Alpaca or INDI. The server is already set to localhost; if it runs on another computer, enter that computer's name or network address. Check the port. Press Scan, pick your camera, press Connect, then Save. Press Download Info to fill in the sensor details.
+Open Equipment, Camera. Choose Alpaca or INDI. The server is already set to localhost; if it runs on another computer, enter that computer's name or network address. Check the port. Press Scan, pick your camera, press Connect. Galileo saves your choice as you make it. Press Download Info to fill in the sensor details.
 
 > PAUSE: 30
 

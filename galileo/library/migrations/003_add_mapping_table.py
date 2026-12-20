@@ -23,12 +23,12 @@ Some examples (model - class or model name)::
 
 """
 
+import contextlib
+
 import peewee as pw
 
-try:
-    import playhouse.postgres_ext as pw_pext
-except ImportError:
-    pass
+with contextlib.suppress(ImportError):
+    import playhouse.postgres_ext as pw_pext  # noqa: F401 -- kept from the migration template
 
 SQL = pw.SQL
 

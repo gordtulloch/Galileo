@@ -397,7 +397,7 @@ class _ThreadProcess:
     threads — for event loops that cannot spawn processes (a selector loop on Windows)."""
 
     def __init__(self, cmd: list[str]) -> None:
-        self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603 -- fixed argument list, no shell
 
     @property
     def returncode(self) -> int | None:

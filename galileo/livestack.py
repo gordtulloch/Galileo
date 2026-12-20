@@ -178,7 +178,7 @@ class LiveStacker:
     def _accumulate(self, registered: np.ndarray, valid: np.ndarray, method: str, exposure_s: float) -> None:
         """Add a registered frame to the running sum."""
         self.method = method
-        assert self._sum is not None and self._counts is not None
+        assert self._sum is not None and self._counts is not None  # noqa: S101 -- type narrowing
         self._sum += registered * (valid[..., None] if self._sum.ndim == 3 else valid)
         self._counts += valid
         self.frames += 1
@@ -294,7 +294,7 @@ class MosaicStacker:
             logger.warning("Mosaic stack: pane %d is %s, not the mosaic's %s panes; not composited.",
                            pane_index, pane_image.shape, self._pane_shape)
             return
-        assert self._canvas is not None and self._step is not None
+        assert self._canvas is not None and self._step is not None  # noqa: S101 -- type narrowing
         row, col = divmod(pane_index, self.cols)
         height, width = self._pane_shape[:2]
         y0, x0 = row * self._step[0], col * self._step[1]

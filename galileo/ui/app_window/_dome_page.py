@@ -43,7 +43,7 @@ class AppWindowDomePageMixin:
         connection or a new alerting subsystem."""
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QFrame,
-            QLabel, QTableWidget, QComboBox, QLineEdit, QSpinBox,
+            QLabel, QTableWidget, QComboBox, QSpinBox,
             QPushButton, QHeaderView, QMessageBox,
         )
         from PySide6.QtCore import QTimer, Qt
@@ -527,7 +527,7 @@ class AppWindowDomePageMixin:
 
         scan_btn.clicked.connect(run_scan)
 
-        # --- footer: Save + Log ---------------------------------------------
+        # --- footer: Log ---------------------------------------------
         footer_row = QHBoxLayout()
         footer_row.addStretch(1)
         from ._common import add_delete_button

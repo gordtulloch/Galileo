@@ -43,7 +43,7 @@ class AppWindowFocuserPageMixin:
         Camera page's shared-connection/scroll-area/scan-to-log pattern."""
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QFrame, QLabel, QTableWidget,
-            QComboBox, QLineEdit, QSpinBox, QPushButton, QCheckBox, QHeaderView,
+            QComboBox, QSpinBox, QPushButton, QCheckBox, QHeaderView,
             QScrollArea, QMessageBox,
         )
         from PySide6.QtCore import Qt, QTimer
@@ -362,7 +362,7 @@ class AppWindowFocuserPageMixin:
 
         def _persist(panel: dict, what: str) -> None:
             """Write the panel's mode/position/limits to the saved focuser now, or say they last only
-            for this session until the focuser has been Saved."""
+            for this session until a focuser has been saved on the Pier."""
             from galileo.observatory import save_focuser_settings
             slot = _slot_for_index(panels.index(panel))
             try:
@@ -374,7 +374,7 @@ class AppWindowFocuserPageMixin:
                 saved = False
             if not saved:
                 self._window.statusBar().showMessage(
-                    f"{what} applied for this session only — press Save to keep this focuser's settings.", 6000,
+                    f"{what} applied for this session only — pick the focuser in Device to keep it.", 6000,
                 )
 
         def _retain_position(panel: dict, pier, slot: str, position: int) -> None:
@@ -559,8 +559,8 @@ class AppWindowFocuserPageMixin:
                 self._current_pier, int(adapter.position), _slot_for_index(panels.index(panel)),
             ):
                 QMessageBox.information(
-                    self._window, "Save the focuser first",
-                    "Select a Pier and press Save to keep this focuser's settings; the emergency focus is kept with them.",
+                    self._window, "Focuser not saved yet",
+                    "Select a Pier and pick this focuser in Device so it is saved; the emergency focus is kept with its settings.",
                 )
                 return
             logger.info("Focuser %s: emergency focus saved at position %s", panel["title_label"].text(), adapter.position)

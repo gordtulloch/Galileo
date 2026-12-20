@@ -3,6 +3,7 @@
 
 """IMG — Imaging Tab (TC-IMG-010 … TC-IMG-220)."""
 
+import itertools
 import pytest
 from tests.autosave_util import save_page
 from types import SimpleNamespace
@@ -2280,7 +2281,7 @@ def test_tc_img_190_every_part_of_the_stretch_slider_brightens_the_background():
     data = _skewed_frame()
     medians = [float(np.median(_auto_stretch(data, level))) for level in (0, 25, 50, 75, 100)]
 
-    assert all(later - earlier > 20 for earlier, later in zip(medians, medians[1:], strict=False)), medians
+    assert all(later - earlier > 20 for earlier, later in itertools.pairwise(medians)), medians
 
 
 @pytest.mark.requirement("TC-IMG-190")
@@ -2919,7 +2920,6 @@ def test_tc_img_130_mount_control_dialog_buttons_run_the_mount_commands(window, 
 @pytest.mark.priority("P2")
 def test_tc_img_130_meridian_flip_reslews_to_the_current_position():
     """IMG-130: the manual flip slews the mount to where it points now, so it lands on the other pier side."""
-    import asyncio
     from galileo.mount_ops import MountOps
 
     class Mount:

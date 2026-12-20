@@ -40,7 +40,7 @@ class AppWindowFlatPanelPageMixin:
         level — each with its own live status readout, and a log tail."""
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QFrame,
-            QLabel, QTableWidget, QComboBox, QLineEdit, QSpinBox,
+            QLabel, QTableWidget, QComboBox, QSpinBox,
             QPushButton, QHeaderView, QMessageBox, QSlider,
         )
         from PySide6.QtCore import QTimer, Qt
@@ -351,7 +351,7 @@ class AppWindowFlatPanelPageMixin:
 
         scan_btn.clicked.connect(run_scan)
 
-        # --- footer: Save + Log ---------------------------------------------
+        # --- footer: Log ---------------------------------------------
         footer_row = QHBoxLayout()
         footer_row.addStretch(1)
         from ._common import add_delete_button

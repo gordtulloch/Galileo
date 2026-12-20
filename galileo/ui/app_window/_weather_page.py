@@ -89,7 +89,7 @@ class AppWindowWeatherPageMixin:
         Returns ``(widget, api)``."""
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout,
-            QLabel, QTableWidget, QTableWidgetItem, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox,
+            QLabel, QTableWidget, QTableWidgetItem, QComboBox, QSpinBox, QDoubleSpinBox,
             QPushButton, QHeaderView, QMessageBox, QCheckBox, QAbstractItemView,
         )
         from PySide6.QtCore import Qt
@@ -145,7 +145,7 @@ class AppWindowWeatherPageMixin:
         poll_spin.setValue(60)
         poll_spin.setToolTip(
             "How often to re-read the connected weather station (EQP-WX-010). Applies the "
-            "moment it is changed; Save also persists it with the rest of this device's settings."
+            "moment it is changed and is saved with this device's settings."
         )
         table.setCellWidget(0, 3, poll_spin)
 

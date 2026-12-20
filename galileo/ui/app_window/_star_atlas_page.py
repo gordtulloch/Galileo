@@ -32,7 +32,7 @@ class AppWindowStarAtlasPageMixin:
         import datetime as dt
         from PySide6.QtCore import QDateTime, Qt, QTimer
         from PySide6.QtWidgets import (
-            QCheckBox, QDateTimeEdit, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout,
+            QCheckBox, QDateTimeEdit, QDoubleSpinBox, QFormLayout, QHBoxLayout,
             QLabel, QLineEdit, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget,
         )
         from galileo.planning.sky_atlas import DSO_CATALOGS
@@ -376,7 +376,6 @@ class AppWindowStarAtlasPageMixin:
             # Park when the scope is unparked, Unpark when it is parked. Always present so it can be found;
             # disabled (with the reason) when no mount is connected. A mount that doesn't report its park
             # state is offered as "Park".
-            from galileo.mount_ops import MountOps
             mount_ops = panel_mount_ops
             at_park = parked
             logger.info("Star Atlas menu: mount %s, at_park=%s", "connected" if connected else "not connected", at_park)

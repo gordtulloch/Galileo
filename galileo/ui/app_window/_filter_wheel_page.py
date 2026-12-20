@@ -38,7 +38,7 @@ class AppWindowFilterWheelPageMixin:
         icon toolbar."""
         from PySide6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QFrame,
-            QLabel, QTableWidget, QComboBox, QLineEdit, QSpinBox,
+            QLabel, QTableWidget, QComboBox, QSpinBox,
             QPushButton, QHeaderView, QMessageBox, QListWidget, QListWidgetItem,
         )
         from PySide6.QtCore import QTimer

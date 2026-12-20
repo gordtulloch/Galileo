@@ -36,7 +36,7 @@ def platform_of(name: str) -> str:
 
 def fetch_releases(repo: str) -> list[dict]:
     if shutil.which("gh"):  # authenticated, and uses the system certificate store
-        out = subprocess.run(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"],
+        out = subprocess.run(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"],  # noqa: S603, S607 -- fixed argument list, no shell; gh is found on PATH
                              capture_output=True, text=True)
         if out.returncode == 0:
             return [rel for page in json.loads(out.stdout) for rel in page]
@@ -50,7 +50,7 @@ def fetch_releases(repo: str) -> list[dict]:
         token = os.environ.get("GITHUB_TOKEN")
         if token:
             req.add_header("Authorization", f"Bearer {token}")
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 -- fixed https URL
             batch = json.load(resp)
         releases += batch
         if len(batch) < 100:

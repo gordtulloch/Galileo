@@ -84,7 +84,7 @@ Driver chooses Alpaca or INDI. Server is the name or network address of the comp
 
 The server field starts as localhost, which is right when the server is on this computer. Otherwise enter that computer's name or its address on your network. If several Galileo installations share settings, use the real name, because localhost means a different computer on each.
 
-Then press Scan. Galileo asks the server what it offers and fills the Device list. Choose your device, press Connect, and press Save. Nothing is remembered until you press Save.
+Then press Scan. Galileo asks the server what it offers and fills the Device list. Choose your device and press Connect. There is no Save button: each choice is saved as you make it.
 
 If Scan finds nothing, check the address and port, check the server is running, check your firewall, and look in View Log, which will name the exact error.
 
@@ -130,7 +130,7 @@ When conditions turn unsafe, Galileo stops what it's doing, parks your mounts an
 
 For anything that has no page of its own, there's the Control Panel, for INDI only. Enter the server, connect, and every device appears as a tab with all of its driver properties, much like the INDI control panel in other software. It's also the best place to check what a driver really offers.
 
-Last, and important, the Optics page. Press plus to add an optical tube. Name it, enter focal length, aperture and design. Then press the plus beside Associated and attach the camera, filter wheel, focuser and rotator that belong to that telescope. Only devices you've already saved appear in the list. Press Save.
+Last, and important, the Optics page. Press plus to add an optical tube. Name it, enter focal length, aperture and design. Then press the plus beside Associated and attach the camera, filter wheel, focuser and rotator that belong to that telescope. Only devices you've already picked appear in the list, and your changes are saved as you go.
 
 This is how Galileo knows which camera and focuser go together, what your field of view is, and which filters to offer.
 

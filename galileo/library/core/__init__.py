@@ -303,9 +303,8 @@ class fitsProcessing:
 
             # Progress tracking
             total_operations = len(operations)
-            completed_operations = 0
 
-            for operation in operations:
+            for completed_operations, operation in enumerate(operations):
                 if progress_callback:
                     progress = int((completed_operations / total_operations) * 100)
                     progress_callback(progress, f"Running {operation} operation...")
@@ -363,10 +362,8 @@ class fitsProcessing:
                         results['message'] = error_msg
                         return results
 
-                completed_operations += 1
-
                 if progress_callback:
-                    progress = int((completed_operations / total_operations) * 100)
+                    progress = int(((completed_operations + 1) / total_operations) * 100)
                     progress_callback(progress, f"Completed {operation} operation")
 
             # Final progress update

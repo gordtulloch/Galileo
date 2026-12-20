@@ -3,7 +3,7 @@
 
 The Dome page controls an observatory dome or roll-off roof shutter, shows its state, and reports whether the whole observatory is ready to image. Sessions use it to open the shutter at the start of the night and close it at the end or when conditions turn unsafe.
 
-Set-up: choose the **Driver**, **Server**, press **Scan**, pick the dome, **Connect**, then **Save**.
+Set-up: choose the **Driver**, **Server**, press **Scan**, pick the dome, **Connect**. Each change is saved as you make it, under the Pier selected in the top bar; there is no Save button.
 
 ## Shutter
 

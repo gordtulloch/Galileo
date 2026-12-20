@@ -33,7 +33,7 @@ The sensor's full-well capacity in electrons, from its datasheet. The Flats Assi
 
 ## Default gain
 
-The gain the Imaging screen's Gain field is set to whenever this camera is selected in the top bar, the Pier changes, or you Save this page. Leave at — to keep the Imaging screen's own default.
+The gain the Imaging screen's Gain field is set to whenever this camera is selected in the top bar, the Pier changes, or you change a setting on this page. Leave at — to keep the Imaging screen's own default.
 
 ## Default offset
 

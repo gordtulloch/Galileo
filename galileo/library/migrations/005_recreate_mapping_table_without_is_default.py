@@ -42,7 +42,7 @@ def migrate(migrator: Migrator, database: pw.Database, *, fake=False):
     # Since SQLite doesn't support dropping columns, we need to recreate the table
     # First, save existing data
     migrator.sql("""
-        CREATE TABLE mapping_temp AS 
+        CREATE TABLE mapping_temp AS
         SELECT id, card, current, replace FROM mapping;
     """)
 
@@ -74,7 +74,7 @@ def rollback(migrator: Migrator, database: pw.Database, *, fake=False):
 
     # Recreate with is_default field
     migrator.sql("""
-        CREATE TABLE mapping_temp AS 
+        CREATE TABLE mapping_temp AS
         SELECT id, card, current, replace FROM mapping;
     """)
 

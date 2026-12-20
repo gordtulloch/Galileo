@@ -473,7 +473,7 @@ def save_device_config(
     cool_target_c: float | None = None,
 ) -> DeviceConfigRecord:
     """Create or update the saved device configuration for *category*/*slot*
-    on *pier* (the Equipment page's per-device Save button). *bayer_pattern*
+    on *pier* (saved by the Equipment page). *bayer_pattern*
     (cameras only) is left as it was when omitted, and starts as ``RGGB``.
     *max_well_depth* (cameras only, electrons) feeds the Flat Assistant. *default_gain* and
     *default_offset* (cameras only) initialise the Imaging page when the camera is selected.
@@ -599,7 +599,7 @@ def get_emergency_focus(pier: PierRecord | None, slot: str = "primary") -> int |
 
 def set_emergency_focus(pier: PierRecord, position: int | None, slot: str = "primary") -> bool:
     """Save (or, with ``None``, clear) the emergency position of *pier*'s focuser in *slot*.
-    Returns ``False`` if that focuser has no saved device config yet (Equipment > Focuser > Save)."""
+    Returns ``False`` if that focuser has no saved device config yet (none picked on Equipment > Focuser)."""
     record = get_device_config(pier, "focuser", slot=slot)
     if record is None:
         return False
@@ -623,7 +623,7 @@ def get_focuser_settings(pier: PierRecord | None, slot: str = "primary") -> Focu
 
 def save_focuser_settings(pier: PierRecord, settings: FocuserSettings, slot: str = "primary") -> bool:
     """Save *settings* on *pier*'s focuser in *slot*. Returns ``False`` if that focuser has no saved
-    device config yet (Equipment > Focuser > Save)."""
+    device config yet (none picked on Equipment > Focuser)."""
     record = get_device_config(pier, "focuser", slot=slot)
     if record is None:
         return False
@@ -812,8 +812,8 @@ def save_safety_device_config(
     observatory: ObservatoryRecord, category: str, driver: str, server: str, port: int,
     device_name: str | None = None, slot: str = "primary",
 ) -> SafetyDeviceConfigRecord:
-    """Create or update the safety device for *category*/*slot* on *observatory* (the Safety
-    page's Save button)."""
+    """Create or update the safety device for *category*/*slot* on *observatory* (saved by the Safety
+    page)."""
     from galileo.library.models.weather_safety_rule import SafetyDeviceConfigRecord
     fields = {"driver": driver, "server": server, "port": port, "device_name": device_name}
     record = get_safety_device_config(observatory, category, slot)
@@ -876,7 +876,7 @@ def get_weather_safety_rules(observatory: ObservatoryRecord | None, slot: str = 
 
 def save_weather_safety_rule(observatory: ObservatoryRecord, rule: WeatherSafetyRule, slot: str = "primary") -> None:
     """Create or update *observatory*'s saved rule for ``rule.parameter`` (Equipment >
-    Safety screen's Save button, EQP-WX-020)."""
+    Safety screen, EQP-WX-020)."""
     from galileo.library.models.weather_safety_rule import WeatherSafetyRuleRecord
     fields = {
         "label": rule.label, "unit": rule.unit, "safety_related": rule.safety_related,
@@ -1028,8 +1028,8 @@ def list_optical_tubes(pier: PierRecord) -> list[OpticalTubeRecord]:
 
 
 def save_optical_tubes(pier: PierRecord, tubes: list[dict]) -> None:
-    """Replace *pier*'s optical tubes with *tubes*, in order (the Optics
-    page's Save button). Each dict may carry ``name``, ``focal_length_mm``,
+    """Replace *pier*'s optical tubes with *tubes*, in order (saved by the Optics
+    page). Each dict may carry ``name``, ``focal_length_mm``,
     ``aperture_mm``, ``optical_system``, ``image_reversed``,
     ``image_inverted`` and ``associated`` (a list of ``"<category>:<slot>"``
     device keys); a tube's position is its index in the list."""
