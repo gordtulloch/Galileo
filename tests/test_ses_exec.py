@@ -698,3 +698,32 @@ def test_tc_lib_160_a_finished_run_makes_library_sessions_for_new_frames(tmp_pat
         assert all(f.fitsFileSession for f in fitsFile.select())
     finally:
         db.close()
+
+
+@pytest.mark.requirement("TC-SES-040")
+@pytest.mark.priority("MVP")
+def test_tc_ses_040_stop_interrupts_a_guide_start_still_waiting_to_settle():
+    """SES-040: Stop ends a run promptly even while Guide Start is waiting out a long calibration."""
+    class SlowGuider:
+        cancelled = False
+
+        async def start_guiding(self):
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                SlowGuider.cancelled = True
+                raise
+
+        async def stop_guiding(self):
+            pass
+
+    async def scenario():
+        ctx, _frames = make_context(guider=SlowGuider())
+        executor = SessionExecutor(ctx)
+        task = asyncio.create_task(executor.run([sessions.GuideStartBlock(), sessions.ImageBlock(count=3)]))
+        await asyncio.sleep(0.1)
+        executor.stop()
+        return await asyncio.wait_for(task, 5)
+
+    result = asyncio.run(scenario())
+    assert result.state == RunState.STOPPED and SlowGuider.cancelled and result.frames_captured == 0

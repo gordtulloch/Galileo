@@ -23,6 +23,7 @@ import json
 import logging
 import socket
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import Future
 
@@ -44,6 +45,12 @@ class Phd2Adapter:
     """One connection to one PHD2 instance (the ``GuiderAdapter`` port,
     SDD §4.14). Also usable as ``GuidingService._client``."""
 
+    #: Longest a calibration may take before the guide command is given up.
+    CALIBRATION_LIMIT_S = 900.0
+    #: Allowed beyond the settle timeout, for star selection and so PHD2's own timeout is reported first.
+    SETTLE_MARGIN_S = 30.0
+    POLL_S = 0.2
+
     def __init__(self, host: str = "localhost", port: int = DEFAULT_PORT) -> None:
         self.host = host
         self.port = port
@@ -57,6 +64,8 @@ class Phd2Adapter:
         self._next_id = 0
         self._settle_done = threading.Event()
         self._settle_result: dict | None = None
+        self._calibrating_since: float | None = None     # set while PHD2 is calibrating
+        self._calibration_seen = 0.0                     # when PHD2 last reported calibration progress
 
     # --- Connection -------------------------------------------------------
 
@@ -138,6 +147,7 @@ class Phd2Adapter:
     async def start_guiding(self, settle_pixels: float = 0.5, settle_time_s: float = 10,
                             settle_timeout_s: float = 60, recalibrate: bool = False) -> None:
         self._settle_done.clear()
+        self._calibrating_since = None
         await asyncio.to_thread(
             self.call, "guide",
             [{"pixels": settle_pixels, "time": settle_time_s, "timeout": settle_timeout_s}, recalibrate],
@@ -157,12 +167,31 @@ class Phd2Adapter:
 
     async def wait_for_settle(self, timeout_s: float = 60.0) -> bool:
         """Wait for PHD2's ``SettleDone`` after a ``guide``/``dither``. Raises
-        ``Phd2Error`` if PHD2 reports the settle failed."""
-        done = await asyncio.to_thread(self._settle_done.wait, timeout_s)
+        ``Phd2Error`` if PHD2 reports the settle failed; returns ``False`` if none arrived in time.
+
+        PHD2 starts its own settle clock only once any calibration is over, so *timeout_s* (plus a
+        margin, to let PHD2 report its own timeout first) is counted from the last calibration
+        progress, not from the command. A calibration that runs past ``CALIBRATION_LIMIT_S`` is an
+        error. Polls, so cancelling the waiting task ends the wait at once."""
+        started = time.monotonic()
+        while not self._settle_done.is_set():
+            now = time.monotonic()
+            if self._sock is None:
+                raise Phd2Error("PHD2 connection closed while waiting for guiding to settle")
+            calibrating = self._calibrating_since
+            if calibrating is not None:
+                if now - calibrating > self.CALIBRATION_LIMIT_S:
+                    raise Phd2Error(f"PHD2 calibration did not finish within {self.CALIBRATION_LIMIT_S / 60:g} minutes")
+            elif now - max(started, self._calibration_seen) > timeout_s + self.SETTLE_MARGIN_S:
+                return False
+            # PHD2 gone quiet in mid-calibration is no longer calibrating: fall back to the settle clock.
+            if calibrating is not None and now - self._calibration_seen > timeout_s + self.SETTLE_MARGIN_S:
+                return False
+            await asyncio.sleep(self.POLL_S)
         result = self._settle_result or {}
-        if done and result.get("Status", 0) != 0:
+        if result.get("Status", 0) != 0:
             raise Phd2Error(f"PHD2 settle failed: {result.get('Error', 'unknown error')}")
-        return done
+        return True
 
     # --- Reader thread ----------------------------------------------------
 
@@ -204,6 +233,7 @@ class Phd2Adapter:
         if not isinstance(message, dict):
             return
         if "Event" in message:
+            self._track_calibration(message["Event"])
             if message["Event"] == "SettleDone":
                 self._settle_result = message
                 self._settle_done.set()
@@ -225,6 +255,18 @@ class Phd2Adapter:
             future.set_exception(Phd2Error(error.get("message", str(error)) if isinstance(error, dict) else str(error)))
         else:
             future.set_result(message.get("result"))
+
+    def _track_calibration(self, event: str) -> None:
+        if event in ("StartCalibration", "Calibrating"):
+            now = time.monotonic()
+            self._calibration_seen = now
+            if self._calibrating_since is None:
+                self._calibrating_since = now
+        elif event in ("CalibrationComplete", "CalibrationFailed", "StartGuiding", "SettleBegin", "SettleDone",
+                       "GuidingStopped", "LoopingExposuresStopped"):
+            if self._calibrating_since is not None:
+                self._calibration_seen = time.monotonic()
+                self._calibrating_since = None
 
     def _fail_pending(self, error: Exception) -> None:
         with self._pending_lock:

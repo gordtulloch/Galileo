@@ -18,8 +18,9 @@ Two halves, both free of Qt and of any socket code (that lives in
 
 from __future__ import annotations
 
-import contextlib
+import asyncio
 import base64
+import contextlib
 import logging
 import math
 import threading
@@ -625,10 +626,35 @@ class GuidingService:
     # --- Commands (session-facing, async) -------------------------------
 
     async def start_guiding(self) -> None:
-        """Issue guide and wait for PHD2 to confirm it has settled (GUIDE-020)."""
-        await self._client.start_guiding()
+        """Issue guide and wait for PHD2 to confirm it has settled (GUIDE-020), calibration included.
+
+        Raises ``GuiderError`` if it does not. PHD2 is then told to stop, so the mount is not still
+        being moved by a calibration while the frames that follow are exposed; likewise if the wait
+        is cancelled. A settle that PHD2 itself reports as failed leaves it guiding."""
+        opts = _options()
+        await self._client.start_guiding(
+            settle_pixels=opts["settle_pixels"], settle_time_s=opts["settle_time_s"],
+            settle_timeout_s=opts["settle_timeout_s"],
+        )
         self._is_guiding = True
-        await self._wait_for_guiding_state()
+        try:
+            settled = await self._wait_for_guiding_state()
+        except asyncio.CancelledError:
+            await self._give_up_guiding()
+            raise
+        except GuiderError as exc:
+            if "settle failed" not in str(exc):
+                await self._give_up_guiding()
+            raise
+        if not settled:
+            await self._give_up_guiding()
+            raise GuiderError("guiding did not settle in time; PHD2 was told to stop")
+
+    async def _give_up_guiding(self) -> None:
+        try:
+            await self.stop_guiding()
+        except Exception:
+            logger.warning("Could not stop PHD2 after guiding failed to start", exc_info=True)
 
     async def stop_guiding(self) -> None:
         await self._client.stop_guiding()
@@ -649,13 +675,14 @@ class GuidingService:
             settle_pixels=settle_pixels, settle_time_s=opts["settle_time_s"],
             settle_timeout_s=settle_timeout_s,
         )
-        await self._client.wait_for_settle(settle_timeout_s)
+        if not await self._client.wait_for_settle(settle_timeout_s):
+            raise GuiderError("guiding did not settle in time after the dither")
 
     async def dither(self) -> None:
         await self.dither_and_wait()
 
     async def _wait_for_guiding_state(self) -> bool:
-        return bool(await self._client.wait_for_settle())
+        return bool(await self._client.wait_for_settle(_options()["settle_timeout_s"]))
 
     # --- Commands (Guider screen, non-blocking) ---------------------------
 

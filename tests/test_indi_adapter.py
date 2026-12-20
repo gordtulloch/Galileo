@@ -904,3 +904,75 @@ async def test_tc_img_250_a_server_elsewhere_is_downloaded_from(server, tmp_path
         assert not commands(server, CCD, "UPLOAD_SETTINGS") and cam.last_upload_file is None
     finally:
         await cam.disconnect()
+
+
+ROOF = "RollOff Simulator"
+
+
+def _roof_server(parked: bool = True, extra_props: tuple[str, ...] = ()) -> FakeIndiServer:
+    from tests.indi_fake_server import sw_vec, text_vec
+    static = [text_vec(ROOF, "DRIVER_INFO", {"DRIVER_NAME": "RollOff", "DRIVER_EXEC": "indi_rolloff_dome",
+                                             "DRIVER_VERSION": "1.0", "DRIVER_INTERFACE": "32"}),
+              sw_vec(ROOF, "CONNECTION", {"CONNECT": False, "DISCONNECT": True})]
+    on_connect = [sw_vec(ROOF, "DOME_PARK", {"PARK": parked, "UNPARK": not parked}),
+                  *[sw_vec(ROOF, p, {"A": False, "B": True}) for p in extra_props]]
+    srv = FakeIndiServer(extras={ROOF: {"static": static, "on_connect": on_connect}})
+    srv._SLOW = srv._SLOW | {"DOME_PARK"}
+    return srv
+
+
+@pytest.mark.requirement("TC-EQP-DOME-010")
+@pytest.mark.priority("P2")
+async def test_tc_eqp_dome_010_roll_off_roof_opens_and_closes_by_parking():
+    """EQP-DOME-010: a roof with no shutter is opened by unparking and closed by parking, and reads so only once there."""
+    srv = _roof_server()
+    try:
+        dome = make(indi.IndiDomeAdapter, srv, ROOF)
+        await dome.connect()
+        assert (await dome.get_status())["shutter_state"] == "Closed"
+        await dome.open_shutter()
+        assert (await dome.get_status())["shutter_state"] == "Open"
+        await dome.close_shutter()
+        status = await dome.get_status()
+        assert status["shutter_state"] == "Closed" and status["is_at_park"]
+        assert list(commands(srv, ROOF, "DOME_PARK")) == [
+            {"PARK": "Off", "UNPARK": "On"}, {"PARK": "On", "UNPARK": "Off"}]
+        srv.refusals["DOME_PARK"] = "Roof is jammed"
+        with pytest.raises(DeviceError, match="jammed"):
+            await dome.open_shutter()
+        assert (await dome.get_status())["shutter_state"] != "Closed"
+        await dome.disconnect()
+    finally:
+        srv.close()
+
+
+@pytest.mark.requirement("TC-EQP-DOME-010")
+@pytest.mark.priority("P2")
+async def test_tc_eqp_dome_010_rotating_dome_without_a_shutter_is_not_closed_by_parking():
+    """EQP-DOME-010: parking a rotating dome does not close it, so Close must not claim it did."""
+    srv = _roof_server(parked=False, extra_props=("ABS_DOME_POSITION",))
+    try:
+        dome = make(indi.IndiDomeAdapter, srv, ROOF)
+        await dome.connect()
+        with pytest.raises(DeviceError):
+            await dome.close_shutter()
+        assert not commands(srv, ROOF, "DOME_PARK")
+        await dome.disconnect()
+    finally:
+        srv.close()
+
+
+@pytest.mark.requirement("TC-EQP-MNT-010")
+@pytest.mark.priority("MVP")
+async def test_tc_eqp_mnt_010_a_park_already_under_way_is_not_sent_again(server):
+    """EQP-MNT-010: INDI reads a second park request during parking as "abort", so park() must not repeat it."""
+    server._SLOW = server._SLOW | {"TELESCOPE_PARK"}
+    mount = make(indi.IndiMountAdapter, server, MOUNT)
+    await mount.connect()
+    await mount.park()
+    assert (await mount.get_status())["at_park"] is False   # PARK is on, but it is still moving
+    await mount.park()
+    assert len(list(commands(server, MOUNT, "TELESCOPE_PARK"))) == 1
+    await asyncio.sleep(0.5)
+    assert (await mount.get_status())["at_park"] is True
+    await mount.disconnect()

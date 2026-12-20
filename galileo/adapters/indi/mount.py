@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
 from typing import Any, ClassVar
@@ -15,7 +16,7 @@ from galileo.adapters.indi._base import IndiAdapter
 from galileo.core.capabilities import DeviceCapabilities
 from galileo.core.devices import DeviceCategory
 from galileo.core.slew_guard import get_slew_guard
-from galileo.exceptions import DeviceError, DevicePropertyError, MountParkedError
+from galileo.exceptions import DeviceError, DevicePropertyError, DeviceTimeoutError, MountParkedError
 
 logger = logging.getLogger(__name__)
 
@@ -98,8 +99,19 @@ class IndiMountAdapter(IndiAdapter):
         self._set_sw("TELESCOPE_ABORT_MOTION", {"ABORT": True})
 
     async def park(self) -> None:
+        # INDI takes a park request made while the mount is already parking to mean "abort", so it is not repeated:
+        # a session's Park Mount followed by the roof interlock would otherwise stop the mount and leave the roof open.
+        if self._sw("TELESCOPE_PARK", "PARK") and self._state("TELESCOPE_PARK") == ic.BUSY:
+            return
         self._log_interaction("park")
+        seq = self._c().blob_seq(self.device_name, "TELESCOPE_PARK")
         self._set_sw("TELESCOPE_PARK", {"PARK": True, "UNPARK": False})
+        # Wait for the driver to answer, so that a second park() right behind this one can tell it is under way.
+        with contextlib.suppress(DeviceTimeoutError):   # a driver that never replies
+            await asyncio.to_thread(
+                self._c().wait_for, lambda: self._c().blob_seq(self.device_name, "TELESCOPE_PARK") > seq,
+                self._ACK_GRACE_S, "park",
+            )
 
     async def unpark(self) -> None:
         self._log_interaction("unpark")
@@ -263,6 +275,14 @@ class IndiMountAdapter(IndiAdapter):
         self._set_num("EQUATORIAL_EOD_COORD", {"RA": ra / 15.0, "DEC": dec})
         self.ra, self.dec = ra, dec
 
+    def _at_park(self) -> bool | None:
+        """Whether the mount has *finished* parking. INDI turns PARK on as soon as parking starts, with the
+        property Busy, so the switch alone would call a mount parked while it is still moving."""
+        parked = self._sw("TELESCOPE_PARK", "PARK")
+        if parked is None:
+            return None
+        return parked and self._state("TELESCOPE_PARK") not in (ic.BUSY, ic.ALERT)
+
     async def get_status(self) -> dict:
         """Live status from the standard ``INDI::Telescope`` properties. A
         property the driver doesn't define reports ``None`` (the UI treats
@@ -286,7 +306,7 @@ class IndiMountAdapter(IndiAdapter):
             "side_of_pier": {"PIER_WEST": "West", "PIER_EAST": "East"}.get(side) if side else None,
             "tracking": self._sw("TELESCOPE_TRACK_STATE", "TRACK_ON"),
             "slewing": (self._state("EQUATORIAL_EOD_COORD") == ic.BUSY) if self._has("EQUATORIAL_EOD_COORD") else None,
-            "at_park": self._sw("TELESCOPE_PARK", "PARK"),
+            "at_park": self._at_park(),
             "tracking_rate": next((n for n, el in self._TRACK_MODES.items() if self._sw("TELESCOPE_TRACK_MODE", el)),
                                   "Custom" if self._sw("TELESCOPE_TRACK_MODE", "TRACK_CUSTOM") else None),
             # Manual-motion settings the driver owns, for the Mount page to mirror (None = driver has none).

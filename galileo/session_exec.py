@@ -942,7 +942,25 @@ class SessionExecutor:
         guider = self._need("guider")
         if block.calibrate and hasattr(guider, "clear_calibration"):
             await asyncio.wrap_future(guider.clear_calibration())
-        await guider.start_guiding()
+        await self._start_guiding(guider)
+
+    async def _start_guiding(self, guider: Any) -> None:
+        """Start guiding and wait for it, in a way Stop and Skip can interrupt: a calibration takes minutes."""
+        task = asyncio.ensure_future(guider.start_guiding())
+        loop = asyncio.get_running_loop()
+
+        class _Canceller:
+            def cancel(self) -> None:
+                loop.call_soon_threadsafe(task.cancel)
+
+        try:
+            await self._run_tracked(_Canceller(), task)
+        except asyncio.CancelledError:
+            if self._stop.is_set():
+                raise _Stopped from None
+            if self._skip.is_set():
+                raise _Skipped from None
+            raise
 
     async def _do_GuideStopBlock(self, block: Any) -> None:
         await self._need("guider").stop_guiding()
@@ -1068,7 +1086,9 @@ class SessionExecutor:
         guider = self.context.guider
         if guider is not None:
             try:
-                await guider.start_guiding()
+                await self._start_guiding(guider)
+            except (_Stopped, _Skipped):
+                raise
             except Exception as exc:
                 self._record(f"Could not restart guiding after the flip: {exc}", error=True)
 

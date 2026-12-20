@@ -416,3 +416,64 @@ def test_tc_guide_080_star_leaving_its_square_during_calibration_is_not_a_lost_s
     model.apply_event({"Event": "CalibrationFailed", "Reason": "Star lost"})
     assert model.app_state != "Calibrating"
     assert model.snapshot().calibration_status == "Calibration failed: Star lost"
+
+
+def _fast_settle(monkeypatch, timeout_s: float = 0.3):
+    """Shrink the adapter's margins so a timeout takes a fraction of a second."""
+    from galileo.adapters.phd2 import Phd2Adapter
+    monkeypatch.setattr(Phd2Adapter, "SETTLE_MARGIN_S", 0.0)
+    monkeypatch.setattr(Phd2Adapter, "POLL_S", 0.01)
+    monkeypatch.setattr("galileo.guiding._options", lambda: {
+        "settle_pixels": 1.5, "settle_time_s": 1.0, "settle_timeout_s": timeout_s, "dither_amount_px": 3.0,
+        "dither_ra_only": False})
+
+
+@pytest.mark.requirement("TC-GUIDE-020")
+@pytest.mark.priority("MVP")
+async def test_tc_guide_020_no_settle_is_a_failure_and_stops_phd2(phd2, monkeypatch):
+    """GUIDE-020: guiding that never settles is an error, not a success, and PHD2 is told to stop."""
+    _fast_settle(monkeypatch)
+    phd2.responses["guide"] = phd2.responses["dither"] = phd2.responses["stop_capture"] = lambda params: 0
+    service = GuidingService("127.0.0.1", phd2.port)
+    await service.connect()
+    try:
+        with pytest.raises(GuiderError, match="did not settle"):
+            await service.start_guiding()
+        assert "stop_capture" in [m for m, _ in phd2.received]
+        assert not service.is_guiding
+        params = next(p for m, p in phd2.received if m == "guide")
+        assert params[0] == {"pixels": 1.5, "time": 1.0, "timeout": 0.3}, "Options > Guiding values are sent"
+        with pytest.raises(GuiderError, match="did not settle"):
+            await service.dither_and_wait()
+    finally:
+        await service.disconnect()
+
+
+@pytest.mark.requirement("TC-GUIDE-020")
+@pytest.mark.priority("MVP")
+async def test_tc_guide_020_waits_through_a_calibration_longer_than_the_settle_timeout(phd2, monkeypatch):
+    """GUIDE-020: the settle timeout is counted from the end of calibration, not from the guide command."""
+    _fast_settle(monkeypatch, timeout_s=1.5)   # wide enough that a busy machine cannot trip it
+
+    def calibrate():
+        phd2.push({"Event": "StartCalibration"})
+        for _ in range(25):                     # 2.5 s of calibration against a 1.5 s settle timeout
+            time.sleep(0.1)
+            phd2.push({"Event": "Calibrating"})
+        phd2.push({"Event": "CalibrationComplete"})
+        phd2.push({"Event": "SettleDone", "Status": 0})
+
+    def guide(params):
+        threading.Thread(target=calibrate, daemon=True).start()
+        return 0
+
+    phd2.responses["guide"] = guide
+    service = GuidingService("127.0.0.1", phd2.port)
+    await service.connect()
+    try:
+        started = time.monotonic()
+        await service.start_guiding()
+        assert time.monotonic() - started >= 2.5
+        assert service.is_guiding and "stop_capture" not in [m for m, _ in phd2.received]
+    finally:
+        await service.disconnect()
