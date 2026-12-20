@@ -2012,7 +2012,7 @@ async def test_tc_eqp_cam_050_engine_connect_cools_and_survives_a_refusal(tmp_pa
 def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
     """EQP-CAM-050: the Camera page's checkbox is saved, and connecting ticks the Imaging page's Cooler on box."""
     from unittest.mock import AsyncMock, MagicMock
-    from PySide6.QtWidgets import QCheckBox, QPushButton
+    from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QPushButton
     from galileo.observatory import get_device_config, save_device_config
     pier = window._current_pier
     save_device_config(pier, "camera", driver="Alpaca", server="", port=1)
@@ -2021,8 +2021,17 @@ def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
     toggle = next(b for b in page.findChildren(QCheckBox) if b.text() == "Cool on connect")
     assert not toggle.isChecked()
     toggle.setChecked(True)
+    target = next(s for s in page.findChildren(QDoubleSpinBox) if s.property("helpKey") == "cooling temperature")
+    assert target.value() == -10.0
+    target.setValue(-15.5)
     next(b for b in page.findChildren(QPushButton) if b.text() == "Save").click()
     assert get_device_config(pier, "camera").cool_on_connect
+    assert get_device_config(pier, "camera").cool_target_c == -15.5
+
+    # The Imaging page's Target is the same value: setting it there updates the Camera page.
+    window._imaging_ui["target_temp"].setValue(-5.0)
+    assert get_device_config(pier, "camera").cool_target_c == -5.0
+    assert target.value() == -5.0
 
     camera = MagicMock(set_temperature=AsyncMock(), set_cooler=AsyncMock())
     window._start_cooling_on_connect("primary", camera)

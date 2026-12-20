@@ -470,6 +470,7 @@ def save_device_config(
     panel_type: str | None = None,
     mount_limits: MountLimits | None = None,
     cool_on_connect: bool | None = None,
+    cool_target_c: float | None = None,
 ) -> DeviceConfigRecord:
     """Create or update the saved device configuration for *category*/*slot*
     on *pier* (the Equipment page's per-device Save button). *bayer_pattern*
@@ -478,7 +479,7 @@ def save_device_config(
     *default_offset* (cameras only) initialise the Imaging page when the camera is selected.
     *panel_type* (flat panel only) is left as it was when omitted, and starts
     as ``"Flat Panel"``. *mount_limits* (mount only) is left as it was when omitted, as is
-    *cool_on_connect* (cameras only, EQP-CAM-050)."""
+    *cool_on_connect* and *cool_target_c* (cameras only, EQP-CAM-050)."""
     from galileo.library.models.device_config import DeviceConfigRecord
     record = DeviceConfigRecord.get_or_none(
         (DeviceConfigRecord.pier == pier)
@@ -499,6 +500,8 @@ def save_device_config(
     fields["default_offset"] = default_offset
     if cool_on_connect is not None:
         fields["cool_on_connect"] = cool_on_connect
+    if cool_target_c is not None:
+        fields["cool_target_c"] = cool_target_c
     if mount_limits is not None:
         fields.update(dataclasses.asdict(mount_limits))
     if record is None:
@@ -565,6 +568,7 @@ def get_autofocus_params(pier: PierRecord | None) -> AutofocusParams:
     return AutofocusParams(
         step_size=record.step_size, num_points=record.num_points,
         exposure_s=record.exposure_s, backlash_compensation=record.backlash_compensation,
+        binning=record.binning,
     )
 
 
@@ -574,6 +578,7 @@ def save_autofocus_params(pier: PierRecord, params: AutofocusParams) -> None:
     fields = {
         "step_size": params.step_size, "num_points": params.num_points,
         "exposure_s": params.exposure_s, "backlash_compensation": params.backlash_compensation,
+        "binning": params.binning,
     }
     record = AutofocusSettingsRecord.get_or_none(AutofocusSettingsRecord.pier == pier)
     if record is None:

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""Imaging page: live preview, histogram, manual capture and mosaic capture."""
+"""Imaging page: live preview, histogram window, manual capture and mosaic capture."""
 
 from __future__ import annotations
 
@@ -13,8 +13,7 @@ import logging
 
 from ._common import _camera_backend_key_for_slot, _new_form_layout, _OBSTRUCTED_MESSAGE, _PARKED_MESSAGE, QWidget
 from ._hold_to_move import HoldToMove, combo_rate, combo_rate_index
-from ._threads import _PreviewRenderThread, _CaptureThread, _MosaicCaptureThread, _AnnotateThread
-from ._widgets import _HistogramWidget
+from ._threads import _PreviewRenderer, _CaptureThread, _MosaicCaptureThread, _AnnotateThread
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +29,7 @@ if TYPE_CHECKING:
 class AppWindowImagingPageMixin:
     def _build_imaging_page(self: AppWindowState) -> QWidget:
         """Imaging tab (IMG-010 … IMG-100): a live, pan/zoomable auto-stretch
-        preview with histogram, plus manual single-exposure capture —
+        preview with a Histogram window, plus manual single-exposure capture —
         modeled on the classic CCD-capture-tool
         split of capture settings on the left against preview/progress
         on the right (see assets/samples/ccd.png). Sequencing itself lives
@@ -45,9 +44,12 @@ class AppWindowImagingPageMixin:
 
         from galileo.livestack import LIVE_STACK_MIN_FRAMES
         from galileo.ui._image_view import ImagePreviewView, build_zoom_toolbar
+        from galileo.ui.histogram_window import HistogramWindow
+        from galileo.ui.help import tag_help_screen
         from galileo.ui.imaging import (
-            UNKNOWN_OBJECT, exact_object_match, DEFAULT_GAIN, DEFAULT_OFFSET, DEFAULT_STRETCH_LEVEL, ImagingService, PORTRAIT, LANDSCAPE,
+            UNKNOWN_OBJECT, exact_object_match, DEFAULT_GAIN, DEFAULT_OFFSET, ImagingService, PORTRAIT,
         )
+        from galileo.ui.frame_layout import label_orientation_button, orientation_button, toggled_override
 
         page = QWidget()
         page.setObjectName("ImagingPage")
@@ -57,7 +59,7 @@ class AppWindowImagingPageMixin:
 
         # --- left: capture + view settings ----------------------------------
         # In a scroll area because the panel also holds, for a
-        # portrait frame, the histogram and progress bar (IMG-120).
+        # portrait frame, the progress bar (IMG-120).
         settings_scroll = QScrollArea()
         settings_scroll.setFixedWidth(300)
         settings_scroll.setWidgetResizable(True)
@@ -123,6 +125,24 @@ class AppWindowImagingPageMixin:
         bin_layout.addWidget(bin_x_spin)
         bin_layout.addWidget(bin_y_spin)
         capture_form.addRow("Binning", bin_row)
+
+        from galileo.imaging_settings import UPLOAD_MODES, load_imaging_settings, save_imaging_settings
+        upload_combo = QComboBox()
+        for value, label in UPLOAD_MODES.items():
+            upload_combo.addItem(label, value)
+        upload_combo.setCurrentIndex(upload_combo.findData(load_imaging_settings()["upload_mode"]))
+        upload_combo.setToolTip(
+            "Where captured frames go (IMG-250). Save Local writes each one into the local save folder "
+            "(Options > Imaging) and the Library takes it from there; Download brings it straight to "
+            "Galileo; Both does that and keeps a copy in the folder.")
+        capture_form.addRow("Save Mode", upload_combo)
+
+        def upload_changed(index: int) -> None:
+            settings = load_imaging_settings()
+            settings["upload_mode"] = upload_combo.itemData(index)
+            save_imaging_settings(settings)
+
+        upload_combo.currentIndexChanged.connect(upload_changed)
 
         frame_type_combo = QComboBox()
         frame_type_combo.addItems(["Light", "Dark", "Flat", "Bias"])
@@ -266,19 +286,6 @@ class AppWindowImagingPageMixin:
         dark_row.addStretch(1)
         view_form.addRow(dark_row)
 
-        orientation_check = QCheckBox("Choose layout manually")
-        orientation_check.setToolTip(
-            "By default the page lays itself out for the shape of the frame: a portrait frame gets the "
-            "whole right side, with the histogram moved to the left (IMG-120). Tick this to "
-            "pick the layout yourself."
-        )
-        view_form.addRow(orientation_check)
-        orientation_combo = QComboBox()
-        orientation_combo.addItem("Landscape", LANDSCAPE)
-        orientation_combo.addItem("Portrait", PORTRAIT)
-        orientation_combo.setEnabled(False)
-        view_form.addRow("Layout", orientation_combo)
-
         settings_layout.addWidget(view_group)
 
         tools_group = QGroupBox("Tools")
@@ -331,10 +338,11 @@ class AppWindowImagingPageMixin:
             "Uses the mount connected on Equipment > Mount, with the same axis directions as its jog pad."
         )
         # The nudge pad lives in a small modeless tool dialog that floats above the main window, so
-        # it frees the settings column yet stays usable (and visible) while watching the preview.
+        # it frees the settings column yet stays usable while watching the preview. It deliberately
+        # stays open when the user moves to another screen, until they close it.
         mount_control_btn = QPushButton("Mount Control")
-        mount_control_btn.setToolTip("Open the mount nudge pad in a small window that stays in front of "
-                                     "the Imaging screen (IMG-130).")
+        mount_control_btn.setToolTip("Open the mount nudge pad in a small window that stays open "
+                                     "while you use other screens (IMG-130).")
         settings_layout.addWidget(mount_control_btn)
         nudge_dialog = QDialog(self._window)
         nudge_dialog.setObjectName("MountControlDialog")
@@ -397,7 +405,7 @@ class AppWindowImagingPageMixin:
 
         # A column between the settings and the preview, used only for a portrait
         # frame (IMG-120): it takes the width the narrow preview leaves free and
-        # holds the stretch slider, histogram and progress bar,
+        # holds the progress bar, View and Tools,
         # so the preview keeps the full height of the page.
         dock_panel = QWidget()
         dock_layout = QVBoxLayout(dock_panel)
@@ -406,7 +414,7 @@ class AppWindowImagingPageMixin:
         dock_layout.addStretch(1)
         dock_panel.setVisible(False)
 
-        # --- right: live preview, histogram, progress ------------------------
+        # --- right: live preview, progress ------------------------
         content = QWidget()
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(24, 20, 24, 20)
@@ -450,7 +458,10 @@ class AppWindowImagingPageMixin:
         self._assistant_buttons = {"flats": flats_btn, "darks": darks_btn}
         annotate_status = QLabel("")
         annotate_status.setObjectName("StatusHint")
+        annotate_status.setWordWrap(True)
         zoom_toolbar = build_zoom_toolbar(preview_view, label=annotate_status)
+        orientation_btn = orientation_button()       # IMG-120
+        zoom_toolbar.insertWidget(zoom_toolbar.indexOf(annotate_status) + 1, orientation_btn)   # beside Fit
         crosshair_btn = QPushButton("Crosshair")
         crosshair_btn.setCheckable(True)
         crosshair_btn.setToolTip(
@@ -459,6 +470,13 @@ class AppWindowImagingPageMixin:
         )
         crosshair_btn.toggled.connect(preview_view.set_crosshair)
         zoom_toolbar.insertWidget(zoom_toolbar.indexOf(annotate_status) + 1, crosshair_btn)   # beside Fit
+        histogram_btn = QPushButton("Histogram")
+        histogram_btn.setCheckable(True)
+        histogram_btn.setToolTip(
+            "Open the Histogram window: stretch the preview and set its shadows, midtones and "
+            "highlights (IMG-240). Display only — saved frames are unaffected."
+        )
+        zoom_toolbar.insertWidget(zoom_toolbar.indexOf(crosshair_btn) + 1, histogram_btn)   # beside Crosshair
         more_btn = QPushButton("More")
         more_btn.setToolTip(
             "Flat panel: Park/Unpark the cover and turn the LED on or off. Switch channels you ticked Show on "
@@ -473,30 +491,6 @@ class AppWindowImagingPageMixin:
         zoom_toolbar.insertWidget(0, annotate_btn)
         content_layout.addLayout(zoom_toolbar)
         content_layout.addWidget(preview_view, 1)
-
-        stretch_widget = QWidget()   # a widget, not a bare layout, so it can move with the rest (IMG-120)
-        stretch_row = QHBoxLayout(stretch_widget)
-        stretch_row.setContentsMargins(0, 0, 0, 0)
-        stretch_row.addWidget(QLabel("Stretch"))
-        stretch_slider = QSlider(Qt.Orientation.Horizontal)
-        stretch_slider.setRange(0, 100)
-        stretch_slider.setProperty("helpKey", "stretch")
-        stretch_slider.setValue(DEFAULT_STRETCH_LEVEL)
-        stretch_slider.setToolTip(
-            "How hard the preview's auto-stretch clips each end of the pixel data before "
-            "stretching what's left to fill the display range (IMG-190): higher makes the preview "
-            "brighter and higher-contrast (and more washed-out); lower keeps more of the original "
-            "dynamic range. Only the preview changes — the raw frame, its statistics, histogram "
-            "and any saved file are unaffected."
-        )
-        stretch_row.addWidget(stretch_slider, 1)
-        content_layout.addWidget(stretch_widget)
-
-        histogram = _HistogramWidget()
-        histogram.setFixedHeight(80)
-        histogram.setProperty("helpKey", "histogram")
-        histogram.set_color(self._theme.accent_color)
-        content_layout.addWidget(histogram)
 
         progress_widget = QWidget()   # a widget, not a bare layout, so it can move with the rest (IMG-120)
         progress_row = QHBoxLayout(progress_widget)
@@ -529,11 +523,11 @@ class AppWindowImagingPageMixin:
         root.addWidget(content, 1)
 
         # --- landscape / portrait layout (IMG-120) -----------------------------
-        # Landscape: preview on top of the right side, histogram/progress
+        # Landscape: preview on top of the right side, progress
         # beneath it. Portrait: the preview is a full-height column one third of
-        # the page wide, with the stretch slider, histogram and progress
-        # in the column to its left, beside the settings.
-        secondary_widgets = (stretch_widget, histogram, progress_widget)
+        # the page wide, with the progress bar in the column to its left, beside
+        # the settings.
+        secondary_widgets = (progress_widget,)
         layout_state = {"orientation": None}
         unlimited_width = 16777215   # QWIDGETSIZE_MAX
 
@@ -545,11 +539,19 @@ class AppWindowImagingPageMixin:
                 content.setMinimumWidth(0)
                 content.setMaximumWidth(unlimited_width)
 
+        def _fit_settings_width() -> None:
+            """300 px, or wider when the controls need it: their minimum widths differ between Qt
+            versions, platforms and fonts, and the column never scrolls sideways."""
+            needed = (settings_panel.minimumSizeHint().width()
+                      + settings_scroll.verticalScrollBar().sizeHint().width())
+            settings_scroll.setFixedWidth(max(300, needed))
+
         def _apply_orientation(service) -> None:
             orientation = service.orientation
             if orientation == layout_state["orientation"]:
                 return
             layout_state["orientation"] = orientation
+            label_orientation_button(orientation_btn, orientation)
             portrait = orientation == PORTRAIT
             for widget in (*secondary_widgets, view_group, tools_group):
                 content_layout.removeWidget(widget)
@@ -557,7 +559,7 @@ class AppWindowImagingPageMixin:
                 settings_layout.removeWidget(widget)
             if portrait:
                 # The rest follow, above the column's trailing stretch; View and Tools
-                # sit under the histogram and progress bar.
+                # sit under the progress bar.
                 for i, widget in enumerate((*secondary_widgets, view_group, tools_group)):
                     dock_layout.insertWidget(i, widget)
                     widget.setVisible(True)
@@ -593,10 +595,10 @@ class AppWindowImagingPageMixin:
             # pinned to a fixed width below (_fit_preview_width), so giving left_column
             # a stretch too makes it — not empty space — absorb everything left over.
             root.setStretch(left_column_index, 1 if portrait else 0)
-            histogram.setFixedHeight(120 if portrait else 80)
             content_layout.setContentsMargins(*((8, 8, 8, 8) if portrait else (24, 20, 24, 20)))
             _fit_preview_width()
             _apply_user_layout()
+            _fit_settings_width()
 
         # --- user panel layout (UI-020) -----------------------------------------
         from galileo.ui.imaging_layout import ImagingLayoutStore
@@ -608,8 +610,7 @@ class AppWindowImagingPageMixin:
             from galileo.ui.imaging_layout import ImagingLayout
             user_layout = ImagingLayout()
         panel_widgets = {
-            "view": (view_group,), "stretch": (stretch_widget,),
-            "histogram": (histogram,), "progress": (progress_widget,),
+            "view": (view_group,), "progress": (progress_widget,),
         }
         widget_panel = {w: pid for pid, ws in panel_widgets.items() for w in ws}
 
@@ -643,10 +644,12 @@ class AppWindowImagingPageMixin:
 
         class _PageResizeWatcher(QObject):
             def eventFilter(self, obj, event):
+                if event.type() in (QEvent.Show, QEvent.Resize):
+                    _fit_settings_width()       # the theme's styles are applied by now
                 if event.type() == QEvent.Resize:
                     _fit_preview_width()
                 elif event.type() == QEvent.Hide:
-                    nudge_dialog.hide()     # don't leave the pad floating over another screen
+                    histogram_dialog.hide()
                 return False
 
         resize_watcher = _PageResizeWatcher(page)
@@ -853,6 +856,8 @@ class AppWindowImagingPageMixin:
             subtract_dark_check.blockSignals(True)
             subtract_dark_check.setChecked(service.subtract_dark)
             subtract_dark_check.blockSignals(False)
+            if histogram_dialog.isVisible():
+                histogram_dialog.refresh()
             data = service.display_preview
             if data is None:
                 # This Pier has no frame yet: don't leave the previously shown Pier's on screen.
@@ -872,22 +877,15 @@ class AppWindowImagingPageMixin:
             else:
                 annotate_status.setText("Frame changed — click Annotate again to re-solve.")
 
-        def _refresh_histogram(service) -> None:
-            hist = service.get_histogram()
-            histogram.set_data(hist.get("counts", []))
-
         # Debayer + stretch takes seconds on a large frame, so it renders on a worker thread
-        # (numpy releases the GIL, so a thread is enough — NFR-PERF-020). Each change starts a
-        # new render; the service drops any that finish after a newer one.
-        preview_renders: set = set()
-
-        def _preview_rendered(service, thread, rendered) -> None:
-            preview_renders.discard(thread)
-            if service.apply_preview(rendered):
+        # (numpy releases the GIL, so a thread is enough — NFR-PERF-020).
+        def _preview_rendered(service, rendered, superseded) -> None:
+            if service.apply_preview(rendered, superseded_ok=superseded) and service is _current_service():
                 _refresh_preview(service)
                 status_label.setText(service.preview_note)
 
-        self._imaging_preview_renders = preview_renders
+        preview_renderer = _PreviewRenderer(_preview_rendered, page)
+        self._imaging_preview_renderer = preview_renderer
 
         # Annotate (IMG-200): a fresh plate solve is only started when there is no valid overlay
         # already cached for the frame on screen, so re-checking the box after a capture that
@@ -937,56 +935,39 @@ class AppWindowImagingPageMixin:
 
         annotate_btn.toggled.connect(_annotate_toggled)
 
-        # Re-render as the slider moves, but debounced (IMG-190): re-stretching a large frame takes
-        # real time, and a slider fires a change per pixel of drag, not once per gesture like the
-        # debayer toggle once did. A short idle gap between events is what actually starts the render;
-        # apply_preview's generation check drops any render that finishes after a newer one started.
-        stretch_render_timer = QTimer(page)
-        stretch_render_timer.setSingleShot(True)
-        stretch_render_timer.setInterval(150)
+        def _render_stretch_preview(service=None) -> None:
+            service = service or _current_service()
+            if service.current_frame is not None:
+                preview_renderer.request(service)
 
-        def _render_stretch_preview() -> None:
-            service = _current_service()
-            if service.current_frame is None:
+        # The Histogram window (IMG-190, IMG-240): stretch slider, points and histogram.
+        histogram_dialog = HistogramWindow(_current_service, _render_stretch_preview, self._window)
+        tag_help_screen(histogram_dialog, "imaging.histogram")
+
+        def _histogram_toggled(on: bool) -> None:
+            if not on:
+                histogram_dialog.hide()
                 return
-            thread = _PreviewRenderThread(service, self._window)
-            thread.rendered.connect(lambda rendered, t=thread: _preview_rendered(service, t, rendered), Qt.ConnectionType.QueuedConnection)
-            thread.finished.connect(thread.deleteLater)
-            preview_renders.add(thread)
-            thread.start()
+            histogram_dialog.show()
+            histogram_dialog.raise_()
+            histogram_dialog.activateWindow()
+            if _current_service().stretch_source() is None:
+                _render_stretch_preview()       # a frame not yet rendered: count it now
 
-        stretch_render_timer.timeout.connect(_render_stretch_preview)
+        histogram_btn.toggled.connect(_histogram_toggled)
+        histogram_dialog.shown_changed.connect(histogram_btn.setChecked)
 
-        def _stretch_slider_changed(value: int) -> None:
-            _current_service().set_stretch(value, rebuild=False)
-            stretch_render_timer.start()
-
-        stretch_slider.valueChanged.connect(_stretch_slider_changed)
         debayer_check.toggled.connect(_debayer_toggled)
         subtract_dark_check.toggled.connect(_subtract_dark_toggled)
         subtract_dark_check.clicked.connect(_subtract_dark_clicked)
         exposure_spin.valueChanged.connect(_refresh_dark_available)
-        self._imaging_stretch_slider = stretch_slider
 
-        def _orientation_choice_changed(*_args) -> None:
+        def _toggle_orientation(_checked: bool = False) -> None:
             service = _current_service()
-            if orientation_check.isChecked():
-                service.set_manual_orientation(orientation_combo.currentData())
-            else:
-                service.set_manual_orientation(None)
+            service.set_manual_orientation(toggled_override(service.orientation, service.detected_orientation))
             _apply_orientation(service)
 
-        def _manual_orientation_toggled(checked: bool) -> None:
-            orientation_combo.setEnabled(checked)
-            if checked:
-                # Start from what the page is showing now, so ticking the box doesn't move anything.
-                orientation_combo.blockSignals(True)
-                orientation_combo.setCurrentIndex(orientation_combo.findData(_current_service().orientation))
-                orientation_combo.blockSignals(False)
-            _orientation_choice_changed()
-
-        orientation_check.toggled.connect(_manual_orientation_toggled)
-        orientation_combo.currentIndexChanged.connect(_orientation_choice_changed)
+        orientation_btn.clicked.connect(_toggle_orientation)
 
         # --- mount nudge (IMG-130) ---------------------------------------------
         # Hold a button to move, release to stop (as KStars' mount motion pad does).
@@ -1140,8 +1121,8 @@ class AppWindowImagingPageMixin:
             "settings_panel": settings_panel, "dock_panel": dock_panel,
             "left_column": left_column, "page": page,
             "fit_preview_width": _fit_preview_width, "content": content, "preview": preview_view,
-            "histogram": histogram, "stretch_slider": stretch_slider, "progress": progress_widget,
-            "orientation_check": orientation_check, "orientation_combo": orientation_combo,
+            "histogram_dialog": histogram_dialog, "histogram_button": histogram_btn, "progress": progress_widget,
+            "orientation_button": orientation_btn,
             "apply_orientation": lambda: _apply_orientation(_current_service()), "layout_state": layout_state,
             "quantity": quantity_spin, "gain": gain_spin, "offset": offset_spin, "bin_x": bin_x_spin, "bin_y": bin_y_spin, "auto_save": auto_save_check,
             "target_temp": target_temp_spin, "cooler_check": cooler_check,
@@ -1175,7 +1156,6 @@ class AppWindowImagingPageMixin:
             if not _is_displayed(key):
                 return
             _refresh_preview(service)
-            _refresh_histogram(service)
             _apply_orientation(service)
             save_frame_btn.setEnabled(service.current_frame is not None)
             annotate_btn.setEnabled(service.current_frame is not None)
@@ -1269,14 +1249,13 @@ class AppWindowImagingPageMixin:
         page.destroyed.connect(_forget_session_status)
 
         def _paint_capture_state(service, key) -> None:
-            """Repaint this page's preview/histogram/buttons from *service*'s own
+            """Repaint this page's preview/buttons from *service*'s own
             stored state — used both when a Pier's live capture-thread signal
             fires while it's the one displayed, and when switching TO a Pier
             (running or idle) so its controls catch up immediately."""
             if not _is_displayed(key):
                 return
             _refresh_preview(service)
-            _refresh_histogram(service)
             _apply_orientation(service)
             save_frame_btn.setEnabled(service.current_frame is not None)
             save_stack_btn.setEnabled(service.stack_frame_count > 0)
@@ -1417,7 +1396,6 @@ class AppWindowImagingPageMixin:
                 if not _is_displayed(key):
                     return
                 _refresh_preview(service)
-                _refresh_histogram(service)
                 _apply_orientation(service)
                 save_frame_btn.setEnabled(service.current_frame is not None)
                 save_stack_btn.setEnabled(service.stack_frame_count > 0)
@@ -1628,6 +1606,9 @@ class AppWindowImagingPageMixin:
                 set_camera_cool_target(self._current_pier, self._active_camera_slot, value)
             except Exception:
                 logger.exception("Could not save the camera's cooling target")
+            show = (self._device_pages.get("camera") or {}).get("show_cool_target")
+            if show is not None:
+                show(self._active_camera_slot, value)
 
         target_temp_spin.valueChanged.connect(_remember_target)
         self._apply_camera_imaging_defaults()           # show the selected camera's saved Target

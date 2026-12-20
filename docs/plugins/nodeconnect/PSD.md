@@ -181,7 +181,7 @@ One domain, **`NCON`** (NodeConnect), specified in a future SRS. Provisional sub
 | D7 | Data flow is **asynchronous**: a detached node updates the Master on reconnection |
 | D8 | Pairing is requested by the node, **approved on the Master**, and yields a token required for all later communication |
 | D9 | Device and PHD2 addresses may never be `localhost` (C5) |
-| D10 | **No hostname guard.** Only loopback (`localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`) is refused; a node's own hostname is accepted, since a service may reside on a node that other nodes access |
+| D10 | **No hostname guard.** Only a PHD2 loopback address (`localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`) is refused; device addresses may be loopback and are flagged when received from another node. A node's own hostname is accepted, since a service may reside on a node that other nodes access |
 | D11 | **Replication is transparent**: there is no manual "apply now" step or override. Changes are held only while a session runs and then applied automatically; the user sees the result in the status view and run report, not a prompt |
 | D12 | **Core owns the sync tables** (C6): NodeConnect does not ship its own migrations |
 | D13 | **C1 is extended** with `dirty` and `base_rev` and a write hook, over the PSD's timestamp, revision and tombstone |

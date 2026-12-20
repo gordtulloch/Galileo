@@ -108,6 +108,19 @@ def test_tc_help_050_grid_captions_and_group_boxes_disambiguate(window):
 
 @pytest.mark.requirement("TC-HELP-060")
 @pytest.mark.priority("P2")
+def test_tc_help_060_tooltip_delay_style_ignores_stale_widget_wrapper(window):
+    """HELP-050: a stale non-widget wrapper handed to the tooltip-delay style must not raise."""
+    from galileo.ui.help import _TooltipDelayStyle
+
+    holder = QtWidgets.QWidget()
+    item = QtWidgets.QWidgetItem(holder)
+    style = _TooltipDelayStyle()
+    hint = QtWidgets.QStyle.StyleHint.SH_ComboBox_Popup
+    assert style.styleHint(hint, None, item, None) == style.styleHint(hint)
+
+
+@pytest.mark.requirement("TC-HELP-060")
+@pytest.mark.priority("P2")
 def test_tc_help_060_help_window_and_controller(window):
     """HELP-050/HELP-030: F1 / the sidebar ? open a help window on the current screen or the control, and hovering shows its tooltip."""
     from galileo.ui.help import HelpWindow

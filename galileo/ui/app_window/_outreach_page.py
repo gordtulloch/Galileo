@@ -54,13 +54,13 @@ class AppWindowOutreachPageMixin:
 
         # --- the event ------------------------------------------------------------------------------
         event_box = QGroupBox("Event")
-        event_row = QHBoxLayout(event_box)
+        from galileo.ui.screen_fit import WrapLayout
+        event_row = WrapLayout(event_box)
         duration = QSpinBox()
         duration.setRange(5, 1440)
         duration.setSuffix(" min")
         duration.setProperty("helpKey", "Event duration")
-        event_row.addWidget(QLabel("Event duration"))
-        event_row.addWidget(duration)
+        event_row.addGroup(QLabel("Event duration"), duration)
         open_btn, extend_btn, end_btn = QPushButton("Open event"), QPushButton("Extend"), QPushButton("End event")
         eject_btn, secret_btn = QPushButton("Eject all guests"), QPushButton("New secret")
         for b in (open_btn, extend_btn, end_btn, eject_btn, secret_btn):

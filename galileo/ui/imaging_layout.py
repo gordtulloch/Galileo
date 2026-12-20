@@ -20,8 +20,6 @@ from pathlib import Path
 #: controls and is not listed because it must always stay reachable.
 PANELS: tuple[tuple[str, str], ...] = (
     ("view", "View settings"),
-    ("stretch", "Stretch slider"),
-    ("histogram", "Histogram"),
     ("progress", "Progress"),
 )
 DEFAULT_ORDER: tuple[str, ...] = tuple(pid for pid, _ in PANELS)

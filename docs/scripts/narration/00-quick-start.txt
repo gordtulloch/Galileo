@@ -6,7 +6,7 @@ Download the installer for your system from the project's Releases page and run 
 
 In the top bar, open Observatory and choose New Observatory. Enter a name, your latitude and longitude, with west negative, and your time zone. Then open Pier, choose New Pier, and name it. A Pier is one mount and what rides on it.
 
-Open Equipment, Camera. Choose Alpaca or INDI. Enter the server's name or network address, not localhost, and check the port. Press Scan, pick your camera, press Connect, then Save. Press Download Info to fill in the sensor details.
+Open Equipment, Camera. Choose Alpaca or INDI. The server is already set to localhost; if it runs on another computer, enter that computer's name or network address. Check the port. Press Scan, pick your camera, press Connect, then Save. Press Download Info to fill in the sensor details.
 
 Do the same for the mount, and for a focuser or filter wheel if you have them. Then on the Optics page, add your telescope, enter its focal length and aperture, attach the devices, and save.
 

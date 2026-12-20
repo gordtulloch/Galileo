@@ -5,7 +5,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import threading
+
+from PySide6.QtCore import QObject as _QObject, Qt
 
 from ._common import Signal, _QThreadBase
 
@@ -105,24 +109,52 @@ class _MosaicCaptureThread(_QThreadBase):
         self.finished_ok.emit()
 
 
-class _PreviewRenderThread(_QThreadBase):
-    """Re-renders the Imaging page's preview (debayer + stretch) off the Qt UI thread — seconds
-    of work on a large frame (NFR-PERF-020). ``rendered`` carries the result for
-    ``ImagingService.apply_preview``, or ``None`` if rendering failed."""
+class _PreviewRenderer(_QObject):
+    """Re-renders the Imaging page's preview (debayer + stretch) off the Qt UI thread — seconds of
+    work on a large frame (NFR-PERF-020). One render runs at a time: requests made meanwhile are
+    folded into a single further one, so dragging a slider cannot pile up threads and memory."""
 
-    rendered = Signal(object)
+    _done = Signal(object, object)          # (service, result of ImagingService.render_preview)
 
-    def __init__(self, service, parent=None) -> None:
+    def __init__(self, on_rendered, parent=None) -> None:
         super().__init__(parent)
-        self._service = service
+        self._on_rendered = on_rendered     # (service, result, superseded), on the UI thread
+        self._thread: threading.Thread | None = None
+        self._pending: list = []            # services wanting another render
+        self._done.connect(self._finished, Qt.ConnectionType.QueuedConnection)
 
-    def run(self) -> None:
+    @property
+    def busy(self) -> bool:
+        return self._thread is not None
+
+    def request(self, service) -> None:
+        if self._thread is not None:
+            if service not in self._pending:
+                self._pending.append(service)
+            return
+        self._thread = threading.Thread(target=self._run, args=(service,), daemon=True)
+        self._thread.start()
+
+    def join(self, timeout: float | None = None) -> None:
+        """Wait for the render under way (its result still arrives through the event loop)."""
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def _run(self, service) -> None:
         try:
-            result = self._service.render_preview()
+            result = service.render_preview()
         except Exception:
             logger.exception("Could not render the Imaging preview")
             result = None
-        self.rendered.emit(result)
+        with contextlib.suppress(RuntimeError):     # the page may already be gone
+            self._done.emit(service, result)
+
+    def _finished(self, service, result) -> None:
+        self._thread = None
+        superseded = service in self._pending
+        if self._pending:
+            self.request(self._pending.pop(0))
+        self._on_rendered(service, result, superseded)
 
 
 class _AnnotateThread(_QThreadBase):

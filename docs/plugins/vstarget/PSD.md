@@ -33,7 +33,7 @@ VSTarget's own background is unchanged from core PSD Section 2: Galileo's author
 
 | # | Goal |
 |---|---|
-| G1 | Deliver VSTarget's variable-star target planning (AAVSO catalog integration, observing-script generation) as the `VST` plugin — a first-party plugin distributed as a downloadable ZIP from the galileo-imaging.com plugin repository (`PLUG-090`/`PLUG-110`), independently enabled/disabled once installed (core `PLUG-060`), presented in the Science section of the left menu (the plugin declares `panel_level = "science"`, core `PLUG-070`), not nested beneath the Sky Atlas/Targets screen (core `SKY`). The plugin is **not** bundled in the Galileo installer; users install it from the in-app Plugin Marketplace or by selecting the downloaded ZIP via Install from file |
+| G1 | Deliver VSTarget's variable-star target planning (AAVSO catalog integration, observation planning, and above all creating a Galileo Session from the plan) as the `VST` plugin — a first-party plugin distributed as a downloadable ZIP from the galileo-imaging.com plugin repository (`PLUG-090`/`PLUG-110`), independently enabled/disabled once installed (core `PLUG-060`), presented in the Science section of the left menu (the plugin declares `panel_level = "science"`, core `PLUG-070`), not nested beneath the Sky Atlas/Targets screen (core `SKY`). The plugin is **not** bundled in the Galileo installer; users install it from the in-app Plugin Marketplace or by selecting the downloaded ZIP via Install from file |
 | G2 | Deliver VSTarget's photometric analysis/AAVSO-reporting workflow as the separate `VST-AN` plugin — also a first-party ZIP distributed from the same website, paired with but independently installed, enabled, and disabled from `VST` |
 | G3 | Reuse core capabilities as a client rather than duplicating them: visibility computation (`SKY-030`), plate solving (`PLT-010`), Scheduler job submission (`SCHED-010`, via `PluginContext`) — this plugin owns no device ports and introduces no new core domain |
 | G4 | Demonstrate, not just declare, that Galileo's plugin architecture (core `PLUG`) is sufficient for a first-party workflow of this complexity — every capability below is expressed through `PLUG`'s existing extension points, with no plugin-specific carve-out added to core to make it fit |
@@ -49,7 +49,7 @@ VSTarget's own background is unchanged from core PSD Section 2: Galileo's author
 Compiled from [github.com/gordtulloch/VSTarget](https://github.com/gordtulloch/VSTarget); used as the functional baseline for this plugin's `VST` (planning) and `VST-AN` (analysis) domains in Section 8. VSTarget runs Python 3.10+/PySide6/AstroPy — the same stack as Galileo core.
 
 - **Target planning:** AAVSO Target Tool API sync, filterable by observing section (Alerts, Cataclysmic Variables, Eclipsing Variables, Long Period Variables, etc.); sortable/searchable list with priority highlighting and solar-conjunction warnings; observable-only visibility filtering; manual delimited-text import
-- **Observation plans:** per-target filter/exposure-count/interval/binning editor; iTelescope ACP observing-script generation sorted by right ascension; plan persistence
+- **Observation plans:** per-target filter/exposure-count/interval/binning editor; creation of a Galileo Session from the plan, targets in right-ascension order (the main use case); plan persistence
 - **Image retrieval:** *(the standalone application's FTP/SFTP download is not carried over — Galileo's Library owns remote-telescope retrieval, and this plugin reads its images from the library)*
 - **Analysis pipeline:** ASTAP plate-solving; registered mean-stacking (`astroalign`) for photometric SNR improvement; aperture photometry against AAVSO VSP comparison stars with ensemble linear-regression differential photometry
 - **Reporting:** AAVSO WebObs Extended-format report generation
@@ -77,14 +77,14 @@ Domain IDs and numbering (`VST-*`, `VST-AN-*`) are unchanged from their original
 
 | ID Prefix | Domain | Scope Description | Priority |
 |---|---|---|---|
-| `VST` | Variable Star Target Planning | AAVSO variable-star target sync/selection, observable-only filtering, observation-plan editor, remote-telescope observing-script generation. Presented as a peer-level UI section to the Sky Atlas/Targets screen, not nested beneath it | MVP |
+| `VST` | Variable Star Target Planning | AAVSO variable-star target sync/selection, observable-only filtering, observation-plan editor, Galileo Session creation from the plan (the main use case). Presented as a peer-level UI section to the Sky Atlas/Targets screen, not nested beneath it | MVP |
 | `VST-AN` | Variable Star Analysis & Photometry | Remote-telescope image retrieval, photometric mean-stacking, aperture photometry against AAVSO comparison stars, AAVSO WebObs report generation, transformation-coefficient calibration, exposure calculator | MVP/P2 (mixed — see [SRS.md](SRS.md)) |
 
 ## 9. Stakeholders and Primary Persona
 
 | Persona | Description | Primary Interests |
 |---|---|---|
-| Variable Star Observer (AAVSO contributor) | Plans and executes variable-star observation campaigns, submits photometric measurements to AAVSO | Target selection/scripting (`VST`), photometry/reporting accuracy (`VST-AN`) |
+| Variable Star Observer (AAVSO contributor) | Plans and executes variable-star observation campaigns, submits photometric measurements to AAVSO | Target selection and Session creation (`VST`), photometry/reporting accuracy (`VST-AN`) |
 
 ## 10. Assumptions and Constraints
 

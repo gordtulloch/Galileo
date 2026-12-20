@@ -15,7 +15,7 @@ A one-line summary of what the screen is doing: idle, which exposure of the swee
 
 ## Focuser
 
-The settings for an automatic focus run, and the live focuser readout. Changes to Step size, Points, Backlash and Exp are remembered and used by sequences too.
+The settings for an automatic focus run, and the live focuser readout. Changes to Step size, Points, Backlash, Exp and Binning are remembered and used by sequences too.
 
 ## Focuser device
 
@@ -56,6 +56,10 @@ Opens the filter-offset tool. Different filters bring light to focus at slightly
 ## Camera
 
 The camera used for the focus exposures: the one chosen in the top bar's **Camera** selector, shown by its device name and whether it is connected. To use a different one, change the Optics / Camera selectors at the top of the window.
+
+## Binning
+
+The camera binning (the same on both axes, 1 to 4) for the focus exposures: autofocus, **Capture** and **Loop**. 1 is unbinned. Binning 2 or more gives brighter stars and quicker downloads, which helps with faint fields or long focal lengths. HFR and FWHM are measured in binned pixels, so compare readings only at the same binning. It is saved for the Pier, and used by autofocus started from a session. A camera that refuses the value exposes with its current binning.
 
 ## Gain
 
@@ -129,10 +133,6 @@ Forgets the last run's picture, statistics and curve, returning the screen to id
 
 Shows how far through the current exposure the camera is, as elapsed / total seconds. It fills during each autofocus sample and each manual Capture or Loop exposure, and holds full while the frame downloads and is measured. Empty (—) when no exposure is running.
 
-## Choose layout manually
+## Portrait / Landscape
 
-By default the screen arranges itself to suit the frame: a portrait frame (taller than it is wide) gets a full-height column on the right, about a third of the screen wide, with everything else beside it. Tick this to pick the arrangement yourself with **Layout**.
-
-## Layout
-
-**Landscape** or **Portrait** arrangement of the screen. Available only when **Choose layout manually** is ticked.
+On the row with **Fit**. Switches the screen to the other arrangement; the button names the one you will get. By default the screen follows the shape of the frame: a portrait frame (taller than it is wide) gets a full-height column, about a third of the screen wide, with everything else beside it. Switching back to the frame's own shape resumes following it.

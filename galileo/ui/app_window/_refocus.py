@@ -80,7 +80,7 @@ class AppWindowRefocusMixin:
                 raise RuntimeError("no focuser is connected (Equipment > Focuser)")
             params = get_autofocus_params(pier)
             af = AutofocusService(
-                camera=service._camera, focuser=focuser, exposure_s=params.exposure_s,
+                camera=service._camera, focuser=focuser, exposure_s=params.exposure_s, binning=params.binning,
                 backlash_compensation=params.backlash_compensation, pier_key=key,
                 filter_offsets=get_filter_offset_steps(pier), gain=service.gain or None,
                 offset=service.offset or None)

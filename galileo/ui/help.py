@@ -56,6 +56,10 @@ class _TooltipDelayStyle(QProxyStyle):  # type: ignore[misc,valid-type]
             return TOOLTIP_DELAY_MS
         if hint == QStyle.StyleHint.SH_ToolTip_FallAsleepDelay:
             return 0     # moving on to the next control waits the full delay again
+        # PySide6 can hand over a stale wrapper (seen as a QWidgetItem) where a new widget reuses its
+        # address; passing that back to Qt raises TypeError, so ask for the hint without the widget.
+        if not isinstance(widget, QWidget):
+            widget = None
         return super().styleHint(hint, option, widget, returnData)
 
 

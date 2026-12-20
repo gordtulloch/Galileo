@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QCheckBox,
                             QProgressBar, QMessageBox)
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFont
+from galileo.ui import fonts
 
 
 class AutoCalibrationWorker(QThread):
@@ -74,7 +75,7 @@ class AutoCalibrationDialog(QDialog):
         # Title and description
         title_label = QLabel("Auto-Calibration Workflow")
         title_font = QFont()
-        title_font.setPointSize(14)
+        title_font.setPointSize(round(fonts.pt(14)))
         title_font.setBold(True)
         title_label.setFont(title_font)
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)

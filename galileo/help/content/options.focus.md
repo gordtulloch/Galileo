@@ -17,6 +17,10 @@ How many exposures are taken across the sweep, centred on the current focuser po
 
 The exposure time of each frame measured during a sweep, in seconds.
 
+## Binning
+
+The camera binning (both axes, 1–4) of each sweep exposure. 1 is unbinned.
+
 ## Backlash compensation
 
 Overshoot and return by this many steps before every focuser move during a run, so the gears always take up slack from the same side. 0 turns it off.

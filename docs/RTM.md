@@ -144,7 +144,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PROF-100` | MVP | SDD 4.4 `galileo.equipment.profiles` | Test | `TC-PROF-100` |
 | `PROF-110` | MVP | SDD 4.4 `galileo.equipment.profiles` | Test | `TC-PROF-110` |
 | `PROF-120` | MVP | SDD 4.4 `galileo.equipment.profiles`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-PROF-120` |
-| `PROF-130` | MVP | SDD 4.4 `galileo.equipment.profiles`; SDD 4.32 `replication.LoopbackGuard` | Test | `TC-PROF-130` |
+| `PROF-130` | MVP | SDD 4.4 `galileo.equipment.profiles` (`_common.ServerEdit`) | Test | `TC-PROF-130` |
 | `PROF-140` | P2 | SDD 4.4 `galileo.equipment.profiles`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-PROF-140` |
 
 ### `OBS` — Multi-Mount Observatory Management (exceeds EKOS, Section 6.6)
@@ -193,6 +193,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `IMG-210` | P2 | SDD 4.5a `galileo.annotate` / SDD 4.5 `galileo.ui.imaging` | Test | `TC-IMG-210` |
 | `IMG-220` | MVP | SDD 4.5a `galileo.annotate` / SDD 4.5 `galileo.ui.imaging` | Test | `TC-IMG-220` |
 | `IMG-230` | P2 | SDD 4.5 `galileo.ui.imaging` / `galileo.refocus` | Test | `TC-IMG-230` |
+| `IMG-240` | P2 | SDD 4.5 `galileo.ui.imaging` | Test | `TC-IMG-240` |
+| `IMG-250` | P2 | SDD 4.5 `galileo.ui.imaging` / `galileo.adapters.indi` / `galileo.imaging_settings` | Test | `TC-IMG-250` |
 
 ### `SES` — Sessions (formerly `SEQ`/`SEQ-ADV`; SRS Sections 4.5/4.5a/4.6)
 
@@ -645,6 +647,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `UI-011` | P2 | SDD 4.21 `galileo.ui.theme` | Test | `TC-UI-011` |
 | `UI-020` | P2 | SDD 4.21 `galileo.ui.theme` | Test | `TC-UI-020` |
 | `UI-030` | P3 | SDD 4.21 `galileo.ui.theme` | Test | `TC-UI-030` |
+| `UI-040` | P2 | SDD 4.21 `galileo.ui.fonts` / `galileo.ui.screen_fit` | Test | `TC-UI-040` |
 | `HELP-010` | P2 | SDD 4.27 `galileo.help` / `galileo.ui.help` | Test | `TC-HELP-010` |
 | `HELP-020` | P2 | SDD 4.27 `galileo.help` / `galileo.ui.help` | Test | `TC-HELP-020` |
 | `HELP-030` | P2 | SDD 4.27 `galileo.help` / `galileo.ui.help` | Test | `TC-HELP-030` |
@@ -695,7 +698,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LIB-060` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-060` |
 | `LIB-070` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-070` |
 | `LIB-090` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-090` |
-| `LIB-100` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-100` |
+| `LIB-100` | — | Retired; iTelescope downloads no longer work | — | — |
 | `LIB-110` | P3 | SDD 4.23 `galileo.library` | Test | `TC-LIB-110` |
 | `LIB-120` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-120` |
 | `LIB-130` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-130` |
@@ -768,7 +771,7 @@ Kasa smart-plug/power-strip control and generic HTTP relay-board control are, li
 |---|---|---|---|---|
 | `NFR-SEC-010` | MVP | SDD Sec 7: A cross-cutting constraint on every adapter that talks to an external service (`galileo.adapters.*`, `galileo.plugins.vstarget.*`, `galileo.library`'s cloud-sync adapter, Open-Meteo clients) — enforced by code review/security review, not one module | Test | `TC-NFR-SEC-010` |
 | `NFR-SEC-020` | P2 | SDD Sec 7: A documentation deliverable (user-facing docs), not a code module — tracked here so it isn't lost, not because it traces to a component | Inspection | `TC-NFR-SEC-020` |
-| `NFR-SEC-030` | P2 | SDD Sec 7: `galileo.library.config`'s `get_itelescope_password`/`set_itelescope_password`, wrapping `keyring` | Test | `TC-NFR-SEC-030` |
+| `NFR-SEC-030` | P2 | SDD Sec 7: `galileo.library.config`'s `get_sftp_password`/`set_sftp_password`, wrapping `keyring` | Test | `TC-NFR-SEC-030` |
 
 ### `NFR-OFFLINE` — Offline Operation
 

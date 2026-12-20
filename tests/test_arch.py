@@ -268,11 +268,9 @@ def test_tc_arch_090_library_settings_live_in_the_database_without_passwords(set
     import galileo.library.config as library_config
     config_dir = config_folder
     ini = config_dir / "library.ini"
-    ini.write_text("[DEFAULT]\nrepo = /data/repo\nitelescope_password = hunter2\nsftp_password = pw\n", encoding="utf-8")
-    saved = []
-    monkeypatch.setattr(library_config, "set_itelescope_password", saved.append)   # no real keychain
+    ini.write_text("[DEFAULT]\nrepo = /data/repo\nsftp_password = pw\n", encoding="utf-8")
     assert library_config.get_repository_path() == "/data/repo"
-    assert saved == ["hunter2"] and not ini.exists() and (config_dir / "library.ini.migrated").exists()
+    assert not ini.exists() and (config_dir / "library.ini.migrated").exists()
 
     from galileo.settings_store import get_namespace
     config = library_config.load_config()

@@ -202,7 +202,7 @@ def test_tc_ext_070_outbound_notification_endpoints():
 @pytest.mark.requirement("TC-EXT-080")
 @pytest.mark.priority("MVP")
 def test_tc_ext_080_smb_ftp_smart_telescope_adapters():
-    """EXT-080: Connect to smart-telescope network shares via SMB/CIFS and FTP/FTPS."""
+    """EXT-080: Connect to smart-telescope network shares via SMB/CIFS and FTP."""
     library = pytest.importorskip("galileo.library")
     assert hasattr(library, "SmartTelescopeSmbAdapter"), "SMB adapter must be present"
     assert hasattr(library, "SmartTelescopeFtpAdapter"), "FTP adapter must be present"
@@ -274,7 +274,7 @@ def test_tc_ext_110_simbad_coordinate_lookup():
 @pytest.mark.requirement("TC-EXT-120")
 @pytest.mark.priority("MVP")
 def test_tc_ext_120_sftp_remote_telescope_retrieval():
-    """EXT-120: Retrieve calibrated FITS images from a remote-telescope data server via SFTP, in addition to the FTP/FTPS access already required by EXT-080 — the adapter lives in core galileo.library.adapters, reused (not owned) by the VSTarget plugin."""
+    """EXT-120: Retrieve calibrated FITS images from a remote-telescope data server via SFTP, in addition to the FTP access already required by EXT-080 — the adapter lives in core galileo.library.adapters, reused (not owned) by the VSTarget plugin."""
     adapters = pytest.importorskip("galileo.library.adapters")
     assert hasattr(adapters, "SftpImageRetriever"), "SftpImageRetriever must be present"
     retriever = adapters.SftpImageRetriever.__new__(adapters.SftpImageRetriever)

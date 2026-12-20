@@ -28,7 +28,7 @@ class AppWindowAutoConfigureMixin:
             QLineEdit, QMessageBox, QSpinBox, QVBoxLayout,
         )
         from galileo.ui.help import tag_help_screen
-        from ._common import _DEFAULT_PORTS
+        from ._common import _DEFAULT_PORTS, DEFAULT_SERVER, ServerEdit
 
         pier = self._current_pier
         if pier is None:
@@ -45,7 +45,7 @@ class AppWindowAutoConfigureMixin:
         form = QFormLayout()
         driver_combo = QComboBox()
         driver_combo.addItems(["INDI", "Alpaca"])
-        server_edit = QLineEdit()
+        server_edit = ServerEdit()
         port_spin = QSpinBox()
         port_spin.setRange(1, 65535)
         form.addRow("Driver", driver_combo)
@@ -54,7 +54,7 @@ class AppWindowAutoConfigureMixin:
         layout.addLayout(form)
 
         # Start from the Pier's saved server, else the connection last used this session.
-        driver, server, port = "INDI", "", _DEFAULT_PORTS["INDI"]
+        driver, server, port = "INDI", DEFAULT_SERVER, _DEFAULT_PORTS["INDI"]
         try:
             from galileo.observatory import find_indi_server
             found = find_indi_server(pier)

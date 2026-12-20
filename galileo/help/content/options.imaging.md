@@ -9,6 +9,14 @@ The pixel format frames are written in when you use Save Frame, Auto-Save to Lib
 
 It does not affect frames taken for plate solving, which always use whichever format suits the solver. It applies at once.
 
+## Local save folder
+
+The folder **Save Local** and **Both** (the Imaging screen's **Save Mode**) write frames to. Leave it empty to use the `captures` folder in Galileo's data folder, shown in grey. It is used from the next exposure.
+
+## Browse…
+
+Pick the local save folder.
+
 ## Mosaic pane overlap
 
 How much neighbouring panes of a mosaic overlap, as a percentage of the frame, used when the Framing Assistant lays out a mosaic and when a Session Image block is given a mosaic. 10 % is a sensible starting point; more overlap makes the panes easier to stitch at the cost of more panes. It is shared with the Overlap box in the Framing Assistant, and applies at once.

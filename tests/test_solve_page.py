@@ -227,7 +227,7 @@ def test_tc_plt_070_screen_has_the_reference_elements(page):
     QW = QtWidgets
     titles = [g.title() for g in page.findChildren(QW.QGroupBox)]
     assert titles == ["Solver Control", "Solver Action", "Telescope Coordinates (JNow)",
-                      "Solution Coordinates (JNow)", "Plate Solve Capture Options", "Solver Mode", "View"]
+                      "Solution Coordinates (JNow)", "Plate Solve Capture Options", "Solver Mode"]
     buttons = _texts(page, QW.QPushButton)
     for label in ("Capture && Solve", "Load && Slew…", "Stop"):
         assert label in buttons
@@ -951,7 +951,7 @@ def test_tc_plt_070_filter_box_reads_a_device_adapter_wheel(window, page):
 @pytest.mark.priority("P2")
 def test_tc_plt_070_layout_follows_the_frame_shape_unless_chosen(window, page):
     """PLT-070: like the Imaging screen, a portrait frame moves the image to a full-height column on the right
-    and "Choose layout manually" overrides the frame's shape."""
+    and the Portrait / Landscape button overrides the frame's shape."""
     import numpy as np
     from galileo.ui.imaging import LANDSCAPE, PORTRAIT
     choice = page.layout_choice
@@ -959,10 +959,10 @@ def test_tc_plt_070_layout_follows_the_frame_shape_unless_chosen(window, page):
     choice.set_frame(np.zeros((60, 40), dtype=np.uint8))
     assert choice.orientation == PORTRAIT
     assert page._image_box.parent() is page and page._results_box.parent() is page and not page._right.isVisibleTo(page)
-    choice.check.setChecked(True)
-    choice.combo.setCurrentIndex(0)
+    choice.button.click()
     assert choice.orientation == LANDSCAPE and page._image_box.parent() is page._right
-    choice.check.setChecked(False)
+    choice.button.click()
+    assert choice.manual is None
     assert choice.orientation == PORTRAIT
 
 

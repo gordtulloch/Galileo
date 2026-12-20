@@ -50,7 +50,7 @@ This plugin is not a standalone product — it is a first-party plugin against G
 
 ### 2.2 Product Functions (Summary)
 
-AAVSO variable-star target planning (catalog sync, observation-plan editing, observing-script generation, direct Scheduler submission) and photometric analysis (remote-image retrieval, plate solving via core, registered mean-stacking, aperture photometry, AAVSO WebObs reporting, transformation-coefficient calibration, exposure-time calculation).
+AAVSO variable-star target planning (catalog sync, observation-plan editing, Session creation, direct Scheduler submission) and photometric analysis (remote-image retrieval, plate solving via core, registered mean-stacking, aperture photometry, AAVSO WebObs reporting, transformation-coefficient calibration, exposure-time calculation).
 
 ### 2.3 User Classes and Characteristics
 
@@ -94,11 +94,11 @@ Delivered as a first-party, pre-loaded, independently disableable plugin (core `
 | VST-030 | The system shall filter the variable-star target list to targets observable from the configured observing location during the current/next night, reusing the visibility computation shared with core `SKY-030`. | MVP |
 | VST-040 | The system shall support manual import of a variable-star target list from a delimited text file as an alternative to the AAVSO API. | P2 |
 | VST-050 | The system shall provide an observation-plan editor allowing per-target filter, exposure count, exposure interval, and binning configuration. | MVP |
-| VST-060 | The system shall generate an ACP-compatible observing script, with targets ordered by right ascension, for execution on a supported remote-telescope network (iTelescope in v1). | MVP |
+| VST-060 | *Retired.* ACP observing-script generation for a remote-telescope network: the plugin's main use case is creating a Galileo Session (`VST-100`). The ID is left unused rather than renumbered. | — |
 | VST-070 | The system shall persist observation plans across application restarts. | MVP |
 | VST-080 | The system shall look up a target's coordinates/magnitude via a Simbad query (traces to core `EXT-110`) when not already present in the synced AAVSO catalog data. | MVP |
 | VST-090 | The system shall allow a variable-star target, with its observation-plan parameters, to be submitted directly to core's `SCHED` job queue (core `SCHED-010`) from within this plugin's own interface, without switching to the Scheduler UI first (traces to core `PLUG-080`). | MVP |
-| VST-100 | The system shall create a core `SES` session from the observation plan, with targets ordered by right ascension, each contributing a Target block and one Image block per configured filter, plus optional plate-solve/autofocus/dither/guiding blocks. This is the plugin panel's primary hand-off to Galileo; `VST-060`'s ACP script generation remains available for remote-telescope networks that consume scripts rather than sessions. | MVP |
+| VST-100 | The system shall create a core `SES` session from the observation plan, with targets ordered by right ascension, each contributing a Target block and one Image block per configured filter, plus optional plate-solve/autofocus/dither/guiding blocks. Creating a session is the planning panel's main use case. | MVP |
 
 ### 4.2 `VST-AN` — Variable Star Analysis & Photometry
 

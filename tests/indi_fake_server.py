@@ -19,6 +19,7 @@ import socket
 from typing import ClassVar
 import threading
 import time
+from pathlib import Path
 import xml.etree.ElementTree as ET
 import zlib
 from xml.sax.saxutils import quoteattr
@@ -92,6 +93,8 @@ def _devices() -> dict[str, dict]:
                                            "FRAME_DARK": False, "FRAME_FLAT": False}),
             sw_vec(ccd, "CCD_COOLER", {"COOLER_ON": False, "COOLER_OFF": True}),
             sw_vec(ccd, "UPLOAD_MODE", {"UPLOAD_CLIENT": False, "UPLOAD_LOCAL": True, "UPLOAD_BOTH": False}),
+            text_vec(ccd, "UPLOAD_SETTINGS", {"UPLOAD_DIR": "", "UPLOAD_PREFIX": "IMAGE_XXX"}, perm="rw"),
+            text_vec(ccd, "CCD_FILE_PATH", {"FILE_PATH": ""}),
             sw_vec(ccd, "CCD_ABORT_EXPOSURE", {"ABORT": False}, rule="AtMostOne"),
             blob_vec(ccd, "CCD1"),
         ]},
@@ -268,10 +271,23 @@ class FakeIndiServer:
         else:
             send("Ok")
 
+    def _latest(self, dev: str, name: str) -> dict[str, str]:
+        """The values of the last command a client sent for ``dev``/``name``."""
+        return next((v for _, d, n, v in reversed(self.received) if d == dev and n == name), {})
+
     def _expose(self, sock: socket.socket, dev: str, values: dict[str, str]) -> None:
         exp = f'<setNumberVector device={quoteattr(dev)} name="CCD_EXPOSURE" state="%s"><oneNumber name="CCD_EXPOSURE_VALUE">%s</oneNumber></setNumberVector>'
         self._send(sock, exp % ("Busy", values.get("CCD_EXPOSURE_VALUE", "0")))
         time.sleep(self.exposure_delay)
+        mode = self._latest(dev, "UPLOAD_MODE")
+        if mode.get("UPLOAD_LOCAL") == "On" or mode.get("UPLOAD_BOTH") == "On":
+            path = Path(self._latest(dev, "UPLOAD_SETTINGS")["UPLOAD_DIR"]) / f"galileo_{len(self.received)}.fits"
+            path.write_bytes(fits_bytes())
+            self._send(sock, f'<setTextVector device={quoteattr(dev)} name="CCD_FILE_PATH" state="Ok">'
+                             f'<oneText name="FILE_PATH">{path}</oneText></setTextVector>')
+            if mode.get("UPLOAD_LOCAL") == "On":
+                self._send(sock, exp % ("Ok", "0"))
+                return
         if dev not in self.blob_enabled:
             self._send(sock, exp % ("Alert", "0"))
             return

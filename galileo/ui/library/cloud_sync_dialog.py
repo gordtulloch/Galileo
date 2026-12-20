@@ -17,6 +17,7 @@ from galileo.ui.library.cloud_sync_backup import (
 from galileo.ui.library.cloud_sync_analysis import (
     CloudAnalysisMixin,
 )
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ class CloudSyncWidget(CloudAnalysisMixin, CloudBackupSyncMixin, CloudCompleteSyn
         # Title
         title_label = QLabel("Cloud Sync Operations")
         title_font = QFont()
-        title_font.setPointSize(14)
+        title_font.setPointSize(round(fonts.pt(14)))
         title_font.setBold(True)
         title_label.setFont(title_font)
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -79,9 +80,13 @@ class CloudSyncWidget(CloudAnalysisMixin, CloudBackupSyncMixin, CloudCompleteSyn
 
         # Display current settings
         self.vendor_label = QLabel()
+        self.vendor_label.setWordWrap(True)
         self.bucket_label = QLabel()
+        self.bucket_label.setWordWrap(True)
         self.auth_label = QLabel()
+        self.auth_label.setWordWrap(True)
         self.sync_label = QLabel()
+        self.sync_label.setWordWrap(True)
         self.refresh_config_display()
 
         config_layout.addWidget(self.vendor_label)

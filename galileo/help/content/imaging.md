@@ -3,7 +3,7 @@
 
 The Imaging screen takes pictures through your camera and shows them as they arrive. Use it for framing and test exposures, for taking a run of frames by hand, and for calibration frames (flats and darks). For unattended multi-target nights use Planning › Sessions instead.
 
-**Left:** capture settings, view options, and the **Mount Control** button. **Right:** the live preview, a stretch control and histogram, and progress. **Bottom:** the log.
+**Left:** capture settings, view options, and the **Mount Control** button. **Right:** the live preview, a toolbar (including the **Histogram** window) and progress. **Bottom:** the log.
 
 Before you start: connect a camera (Equipment › Camera) and pick the Optics and Camera in the top bar. Connect a filter wheel to see your filters, and a mount to use Mount Control.
 
@@ -37,6 +37,14 @@ The saved frame's GAIN and OFFSET header cards are read back from the camera aft
 
 Two boxes, **X** and **Y**, set the camera's binning for each exposure — how many sensor pixels are combined into one along each axis. 1 is unbinned; 2 combines 2×2 for more sensitivity at lower resolution. Usually both are the same, but a camera that allows it can take an asymmetric bin such as 2×1. The saved frame's XBINNING and YBINNING header cards record the values used, and the dark-master lookup matches them.
 
+## Save Mode
+
+Where captured frames go. **Save Local** (the default) saves each frame into the local save folder (Options › Imaging) and the Library then takes it from there, so with **Auto-Save to Library** on the folder empties as frames are filed. **Download** brings the frame straight to Galileo, keeping nothing in that folder. **Both** files it in the Library and keeps a copy in the folder.
+
+With an INDI camera whose server runs on this computer (Linux or macOS), the camera driver writes the file itself and nothing is sent over the connection; the first exposure is also sent, to check that the file can be read. In every other case (an INDI server on another computer, a server in WSL or a container on Windows, or an Alpaca camera) the frame has to be downloaded, and Galileo then writes the file into the folder.
+
+The choice applies to Capture, Loop, mosaics, the Darks assistant and Sessions, and is remembered. Autofocus, plate solving and the Flats assistant always download.
+
 ## Type
 
 What kind of frame this is: **Light** (the sky), **Dark** (shutter closed), **Flat** (evenly lit) or **Bias** (shortest possible exposure, shutter closed). The type is written into the saved file so the Library can sort and calibrate it. For a dark or bias, cover the telescope yourself — or use the Darks and Flats assistants, which handle that.
@@ -55,7 +63,7 @@ The camera's current sensor temperature, refreshed every few seconds, with the c
 
 ## Target
 
-The sensor temperature to cool to, in °C. It is sent to the camera when you tick **Cooler on**, and again if you change it while the cooler is on. The value is remembered for each camera, and is what **Cool on connect** (Equipment › Camera) cools to.
+The sensor temperature to cool to, in °C. It is sent to the camera when you tick **Cooler on**, and again if you change it while the cooler is on. The value is remembered for each camera, and is the same value as **Cooling temperature** beside **Cool on connect** (Equipment › Camera).
 
 ## Cooler on
 
@@ -111,13 +119,9 @@ The label beside it reads **Dark available** or **No dark available** for the op
 
 Builds the frames of one **Capture** into a single image instead of each replacing the last: each frame is aligned to the first and added to a running mean, so the preview, statistics and histogram improve as the run goes on. Needs a run of several frames. Each frame still goes to the Library on its own; use **Save Stack** for the stacked image.
 
-## Choose layout manually
+## Portrait / Landscape
 
-By default the screen arranges itself to suit the frame: a portrait frame gets the whole right side, with the histogram, progress bar, View and Tools panels moved to the middle column beside it. Tick this to pick the arrangement yourself with **Layout**.
-
-## Layout
-
-**Landscape** or **Portrait** arrangement of the screen. Available only when **Choose layout manually** is ticked.
+On the row with **Fit**. Switches the screen to the other arrangement; the button names the one you will get. By default the screen follows the shape of the frame: a portrait frame (taller than it is wide) gets a full-height column, about a third of the screen wide, with everything else beside it. The histogram, progress bar, View and Tools panels then move to the middle column beside it. Switching back to the frame's own shape resumes following it.
 
 ## Tools
 
@@ -125,7 +129,7 @@ A group for extra tools that plugins add. Hidden when none are installed.
 
 ## Mount Control
 
-Opens the mount nudge pad in a small window that stays in front of the Imaging screen without blocking it, so you can nudge while watching the preview. It closes itself when you leave the Imaging screen; press the button again to bring it back. Below the nudge pad it also holds the mount's Park / Unpark, Home, Track On, Track Off and Do Meridian Flip buttons.
+Opens the mount nudge pad in a small window that stays in front of Galileo without blocking it, so you can nudge while watching the preview. It stays open when you move to other screens, until you close it, and you can drag it anywhere, including to another monitor. It controls the mount of the Pier currently selected. Below the nudge pad it also holds the mount's Park / Unpark, Home, Track On, Track Off and Do Meridian Flip buttons.
 
 ## Park
 
@@ -191,6 +195,10 @@ Labels catalogued stars and deep-sky objects on the preview. It plate-solves the
 
 Overlays a red diagonal crosshair, with a target circle at the point where the lines cross, on the preview so you can see the exact centre of the frame — handy for centring a target. Display only: saved frames and stacks are not changed. Press again to turn it off.
 
+## Histogram
+
+Opens the Histogram window, which floats over the Imaging screen: a slider to stretch the preview, Shadows / Midtones / Highlights points, and the frame's histogram. Press again (or close the window) to put it away. Every control in it has its own help.
+
 ## More
 
 When a flat panel is connected the menu starts with its controls: **Park** or **Unpark** (whichever applies to the cover's present state; omitted for an Observatory Panel, which has no cover) **LED On** or **LED Off**, and **Set Brightness…**, which opens a dialog with a slider and an entry field for the panel's brightness. Below that, a menu of the power and dew channels you ticked **Show on imaging** on Equipment > Switches, so you can change them without leaving the frame you are taking. Each channel has an **On** / **Off** button; a dew heater also has a percentage (0 to 100) with a **Set** button. The menu stays open while you work and shows the device's present state each time it opens. It says so when no switch device is connected or no channel is ticked. Switching a channel off while a session runs asks you to confirm first. The same channels appear on the web and mobile Imaging screens.
@@ -210,14 +218,6 @@ Opens the Darks Assistant, which captures one dark frame at each exposure length
 ## Refocus
 
 Opens the Refocus dialog, where you choose when a running Capture or Loop refocuses by itself — after a temperature change, when the stars get bigger, and/or every set number of exposures. See the Refocus dialog help for each option.
-
-## Stretch
-
-How hard the preview is stretched to show faint detail. Higher makes the preview brighter and higher-contrast (and more washed-out); lower keeps more of the original range. Only the preview changes — the raw frame, its statistics, the histogram and any saved file are unaffected.
-
-## Histogram
-
-The distribution of pixel brightness in the frame, dark on the left to bright on the right. A spike pressed against the right edge means saturation — shorten the exposure; a spike hugging the left edge means the exposure is too short or the gain too low to rise above the noise.
 
 ## Preview
 

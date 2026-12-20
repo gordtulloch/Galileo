@@ -81,6 +81,7 @@ class AppWindowSettingsPagesMixin:
         layout.addLayout(buttons)
 
         status = QLabel("")
+        status.setWordWrap(True)
         status.setObjectName("StatusHint")
         layout.addWidget(status)
 
@@ -357,9 +358,12 @@ class AppWindowSettingsPagesMixin:
     def _build_imaging_settings_page(self: AppWindowState) -> QWidget:
         """Options > Imaging: the FITS sample format (BITPIX) saved frames are written in (IMG-170)
         and how much neighbouring mosaic panes overlap (FRAME-040)."""
-        from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QLabel, QVBoxLayout, QWidget
+        from PySide6.QtWidgets import (
+            QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget,
+        )
         from galileo.imaging_settings import (
-            MOSAIC_OVERLAP_RANGE, MOSAIC_SETTLE_RANGE, load_imaging_settings, save_imaging_settings,
+            MOSAIC_OVERLAP_RANGE, MOSAIC_SETTLE_RANGE, default_local_save_folder, load_imaging_settings,
+            save_imaging_settings,
         )
         from galileo.metadata import BITPIX_AUTO, BITPIX_CHOICES
 
@@ -426,6 +430,19 @@ class AppWindowSettingsPagesMixin:
         )
         form.addRow("Mosaic settle time", settle_spin)
 
+        folder_edit = QLineEdit(settings["local_save_folder"])
+        folder_edit.setPlaceholderText(str(default_local_save_folder()))
+        folder_edit.setToolTip(
+            "Where Save Local and Both (the Imaging screen's Save Mode) write frames (IMG-250). Leave "
+            "empty for the default shown.")
+        browse_btn = QPushButton("Browse…")
+        folder_row = QWidget()
+        folder_layout = QHBoxLayout(folder_row)
+        folder_layout.setContentsMargins(0, 0, 0, 0)
+        folder_layout.addWidget(folder_edit, 1)
+        folder_layout.addWidget(browse_btn)
+        form.addRow("Local save folder", folder_row)
+
         hint = QLabel(
             "Applies to frames the Imaging tab saves. Frames captured for plate solving always use "
             "whichever of these formats best fits, regardless of this setting, since that is about "
@@ -436,9 +453,24 @@ class AppWindowSettingsPagesMixin:
         layout.addWidget(hint)
         layout.addStretch(1)
 
-        def changed(index: int) -> None:
-            settings["bitpix"] = bitpix_combo.itemData(index)
+        def store(key: str, value) -> None:
+            # Read fresh: the Imaging screen's Save Mode writes the same settings.
+            settings.update(load_imaging_settings())
+            settings[key] = value
             save_imaging_settings(settings)
+
+        def folder_changed() -> None:
+            store("local_save_folder", folder_edit.text().strip())
+
+        def browse() -> None:
+            start = folder_edit.text().strip() or str(default_local_save_folder())
+            chosen = QFileDialog.getExistingDirectory(page, "Local save folder", start)
+            if chosen:
+                folder_edit.setText(chosen)
+                folder_changed()
+
+        def changed(index: int) -> None:
+            store("bitpix", bitpix_combo.itemData(index))
             # Take effect on every Pier's already-built ImagingService, not only on
             # the next launch — this is a single app-wide setting, not per-Pier.
             for service in getattr(self, "_imaging_services", {}).values():
@@ -450,19 +482,20 @@ class AppWindowSettingsPagesMixin:
             MosaicSettings.instance().set_pane_overlap_pct(value)   # remembers it too
 
         def settle_changed(value: float) -> None:
-            settings["mosaic_settle_s"] = value
-            save_imaging_settings(settings)
+            store("mosaic_settle_s", value)
             for service in getattr(self, "_imaging_services", {}).values():
                 service.mosaic_settle_s = None      # re-read at the next mosaic capture
 
         bitpix_combo.currentIndexChanged.connect(changed)
         overlap_spin.valueChanged.connect(overlap_changed)
         settle_spin.valueChanged.connect(settle_changed)
+        folder_edit.editingFinished.connect(folder_changed)
+        browse_btn.clicked.connect(browse)
         return page
 
     def _build_focus_settings_page(self: AppWindowState) -> QWidget:
         """Options > Focus: the current Pier's saved autofocus defaults
-        (step size, points, exposure, backlash — FOC-070), which seed the
+        (step size, points, exposure, binning, backlash — FOC-070), which seed the
         Focus screen's own controls. Scoped per Pier, like the Equipment
         pages' saved device configuration."""
         from PySide6.QtWidgets import (
@@ -481,6 +514,7 @@ class AppWindowSettingsPagesMixin:
         layout.addWidget(heading)
 
         status = QLabel("")
+        status.setWordWrap(True)
         status.setObjectName("StatusHint")
         layout.addWidget(status)
 
@@ -505,6 +539,11 @@ class AppWindowSettingsPagesMixin:
         exposure_spin.setSuffix(" s")
         exposure_spin.setToolTip("Exposure time of each frame measured during a sweep.")
         form.addRow("Exposure time", exposure_spin)
+
+        binning_spin = QSpinBox()
+        binning_spin.setRange(1, 4)
+        binning_spin.setToolTip("Camera binning (both axes) of each sweep exposure; 1 is unbinned.")
+        form.addRow("Binning", binning_spin)
 
         backlash_spin = QSpinBox()
         backlash_spin.setRange(0, 100000)
@@ -532,10 +571,11 @@ class AppWindowSettingsPagesMixin:
             points_spin.setValue(params.num_points)
             exposure_spin.setValue(params.exposure_s)
             backlash_spin.setValue(params.backlash_compensation)
+            binning_spin.setValue(params.binning)
             status.setText(f"Editing defaults for Pier {pier.name!r}." if pier is not None
                            else "Select a Pier first — these settings are saved per Pier.")
             save_btn.setEnabled(pier is not None)
-            for widget in (step_spin, points_spin, exposure_spin, backlash_spin):
+            for widget in (step_spin, points_spin, exposure_spin, binning_spin, backlash_spin):
                 widget.setEnabled(pier is not None)
 
         def save() -> None:
@@ -544,6 +584,7 @@ class AppWindowSettingsPagesMixin:
             params = AutofocusParams(
                 step_size=step_spin.value(), num_points=points_spin.value(),
                 exposure_s=exposure_spin.value(), backlash_compensation=backlash_spin.value(),
+                binning=binning_spin.value(),
             )
             save_autofocus_params(self._current_pier, params)
             focus_state = self._device_pages.get("focus")
@@ -583,6 +624,7 @@ class AppWindowSettingsPagesMixin:
         layout.addWidget(heading)
 
         status = QLabel("")
+        status.setWordWrap(True)
         status.setObjectName("StatusHint")
         layout.addWidget(status)
 

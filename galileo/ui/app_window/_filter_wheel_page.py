@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
-from ._common import apply_filter_focus_offset, _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
+from ._common import apply_filter_focus_offset, _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
 from galileo.device_ops import disconnect_all, scan_devices
 from galileo.simple_device_ops import FilterWheelOps, describe_filter_wheel
@@ -67,8 +67,7 @@ class AppWindowFilterWheelPageMixin:
         driver_combo.addItems(["Alpaca", "INDI"])
         table.setCellWidget(0, 0, driver_combo)
 
-        server_edit = QLineEdit()
-        guard_loopback_edit(server_edit)
+        server_edit = ServerEdit()
         server_edit.setPlaceholderText("FQDN or IP, e.g. seestar.local or 192.168.1.50")
         server_edit.setMaxLength(40)
         table.setCellWidget(0, 1, server_edit)

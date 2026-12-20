@@ -864,3 +864,43 @@ def test_tc_eqp_040_a_second_connect_waits_for_the_servers_first_property_burst(
     for client in list(indi_client._registry.values()):
         indi_client.release_client(client)
     assert indi_client._registry == {}
+
+
+@pytest.mark.requirement("TC-IMG-250")
+@pytest.mark.priority("P2")
+async def test_tc_img_250_the_driver_saves_locally_once_its_files_are_seen_here(server, tmp_path, monkeypatch):
+    """IMG-250: the first local exposure is also sent; once the driver's file is readable here, later ones are not."""
+    monkeypatch.setattr(indi.IndiCameraAdapter, "_server_is_this_machine", lambda self: True)
+    cam = make(indi.IndiCameraAdapter, server, CCD)
+    await cam.connect()
+    try:
+        for wanted in ("UPLOAD_BOTH", "UPLOAD_LOCAL"):
+            await cam.start_exposure(duration=0.1, upload="local", upload_dir=str(tmp_path))
+            image = await cam.get_image_array()
+            assert (image == IMAGE).all()
+            await sent(server, CCD, "UPLOAD_MODE", {wanted: "On"}, exact=False)
+            assert cam.last_upload_file is not None and cam.last_upload_file.parent == tmp_path
+        await sent(server, CCD, "UPLOAD_SETTINGS", {"UPLOAD_DIR": str(tmp_path)}, exact=False)
+        # An exposure that doesn't ask (autofocus, solving) goes back to downloading.
+        await cam.start_exposure(duration=0.1)
+        await cam.get_image_array()
+        await sent(server, CCD, "UPLOAD_MODE", {"UPLOAD_CLIENT": "On"}, exact=False)
+        assert cam.last_upload_file is None
+    finally:
+        await cam.disconnect()
+
+
+@pytest.mark.requirement("TC-IMG-250")
+@pytest.mark.priority("P2")
+async def test_tc_img_250_a_server_elsewhere_is_downloaded_from(server, tmp_path, monkeypatch):
+    """IMG-250: a server that doesn't share this disk is never asked to save into a folder here."""
+    monkeypatch.setattr(indi.IndiCameraAdapter, "_server_is_this_machine", lambda self: False)
+    cam = make(indi.IndiCameraAdapter, server, CCD)
+    await cam.connect()
+    try:
+        await cam.start_exposure(duration=0.1, upload="local", upload_dir=str(tmp_path))
+        assert (await cam.get_image_array() == IMAGE).all()
+        await sent(server, CCD, "UPLOAD_MODE", {"UPLOAD_CLIENT": "On"}, exact=False)
+        assert not commands(server, CCD, "UPLOAD_SETTINGS") and cam.last_upload_file is None
+    finally:
+        await cam.disconnect()

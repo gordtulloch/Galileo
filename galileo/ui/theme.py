@@ -9,6 +9,7 @@ import colorsys
 import logging
 from enum import StrEnum
 from pathlib import Path
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +179,9 @@ def _make_background_stack():
             self._source_path: Path | None = None
             self._scaled: QPixmap | None = None
             self._scaled_for: tuple[int, int] = (0, 0)
+
+        def hasHeightForWidth(self) -> bool:
+            return False    # Qt would take it from every page, hidden ones too (see screen_fit.PageStack)
 
         def refresh_background(self) -> None:
             self._scaled = None
@@ -360,6 +364,7 @@ class ThemeManager:
             # BackgroundStack shows through; widgets that need an opaque surface get theirs back below.
             # Scoped to #PrimaryStack so dialogs, menus, the top bar and sidebars are unaffected.
             ps = "#PrimaryStack"
+            eq = f"{ps} QWidget#EquipmentPage"
             content_bg = f"""
         QStackedWidget#PrimaryStack {{ background: transparent; }}
         {ps} QWidget {{ background: transparent; }}
@@ -377,6 +382,14 @@ class ThemeManager:
         {ps} QWidget[pictureViews="true"] QHeaderView {{ background: {p['surface']}; }}
         {ps} QPlainTextEdit#LogPane {{ background: {p['surface_alt']}; }}
         {ps} QFrame#DeviceSlotPanel {{ background: {p['surface']}; }}
+        /* Equipment screens: panels and tables show the picture; fields, lists that drop down and buttons stay solid. */
+        {eq} QFrame#DeviceSlotPanel, {eq} QTableView, {eq} QListWidget, {eq} QTreeView,
+        {eq} QTextEdit, {eq} QPlainTextEdit {{ background: transparent; }}
+        {eq} QTableView, {eq} QListWidget, {eq} QTreeView {{ alternate-background-color: rgba(255, 255, 255, 10); }}
+        {eq} QHeaderView, {eq} QTableCornerButton::section {{ background: transparent; }}
+        {eq} QHeaderView::section {{
+            background: transparent; border: none; border-bottom: 1px solid {p['border']}; padding: 3px 6px;
+        }}
         {ps} QTabBar::tab:selected {{ background: {accent}; }}
         {ps} QScrollBar:vertical {{ background: {p['bg']}; }}
         {ps} QToolButton#NavButton, {ps} QToolButton#SecondaryNavButton {{ background: transparent; }}
@@ -389,7 +402,7 @@ class ThemeManager:
         QWidget {{
             background: {p['bg']};
             color: {p['text']};
-            font-size: 9pt;
+            font-size: {fonts.size()}pt;
             selection-background-color: {accent};
         }}
         QMainWindow, QStackedWidget, QWidget#ContentArea, QWidget#EquipmentPage, QWidget#SubmenuPage {{
@@ -412,7 +425,7 @@ class ThemeManager:
             border-radius: 3px;
         }}
         QLabel#CriteriaHeading {{
-            font-size: 10.5pt;
+            font-size: {fonts.pt(10.5):g}pt;
             font-weight: 600;
             color: {p['text_bright']};
         }}
@@ -449,7 +462,7 @@ class ThemeManager:
             background: rgba(255, 255, 255, 6);
         }}
         QLabel#PageTitle {{
-            font-size: 15.75pt;
+            font-size: {fonts.pt(15.75):g}pt;
             font-weight: 600;
             color: {p['text_bright']};
         }}

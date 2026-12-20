@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 
 import logging
 
-from ._common import _parse_alpaca_device_number, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
+from ._common import _parse_alpaca_device_number, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
+from galileo.camera_cooling import DEFAULT_TARGET_C, cooling_target
 from galileo.device_ops import DeviceOps, scan_devices
 import contextlib
 
@@ -76,8 +77,7 @@ class AppWindowCameraPageMixin:
         driver_combo.addItems(["Alpaca", "INDI"])
         table.setCellWidget(0, 0, driver_combo)
 
-        server_edit = QLineEdit()
-        guard_loopback_edit(server_edit)
+        server_edit = ServerEdit()
         server_edit.setPlaceholderText("FQDN or IP, e.g. seestar.local or 192.168.1.50")
         server_edit.setMaxLength(40)
         table.setCellWidget(0, 1, server_edit)
@@ -214,10 +214,24 @@ class AppWindowCameraPageMixin:
 
             cool_check = QCheckBox("Cool on connect")
             cool_check.setToolTip(
-                "When ticked, this camera's cooler is switched on as soon as it connects, cooling to the Target "
-                "last set on the Imaging page. Press Save to keep the setting."
+                "When ticked, this camera's cooler is switched on as soon as it connects, cooling to the "
+                "temperature beside this box. Press Save to keep the setting."
             )
-            form.addRow(cool_check)
+            cool_target = QDoubleSpinBox()
+            cool_target.setRange(-60.0, 40.0)
+            cool_target.setDecimals(1)
+            cool_target.setSuffix(" °C")
+            cool_target.setValue(DEFAULT_TARGET_C)
+            cool_target.setProperty("helpKey", "cooling temperature")
+            cool_target.setToolTip(
+                "The sensor temperature Cool on connect cools to. It is the same value as the Imaging page's "
+                "Target. Press Save to keep it."
+            )
+            cool_row = QHBoxLayout()
+            cool_row.addWidget(cool_check)
+            cool_row.addWidget(cool_target)
+            cool_row.addStretch(1)
+            form.addRow(cool_row)
 
             download_btn = QPushButton("Download Info")
             download_btn.setToolTip(
@@ -235,7 +249,7 @@ class AppWindowCameraPageMixin:
                 "sensor_w": sensor_w, "sensor_h": sensor_h, "sensor_name": sensor_name,
                 "bayer": bayer_combo, "max_well_depth": max_well_depth,
                 "default_gain": default_gain, "default_offset": default_offset, "download": download_btn,
-                "cool_on_connect": cool_check,
+                "cool_on_connect": cool_check, "cool_target": cool_target,
             }
 
         def _renumber_panels() -> None:
@@ -479,6 +493,7 @@ class AppWindowCameraPageMixin:
                     default_gain=panel["default_gain"].value() or None,
                     default_offset=panel["default_offset"].value() or None,
                     cool_on_connect=panel["cool_on_connect"].isChecked(),
+                    cool_target_c=panel["cool_target"].value(),
                 )
 
             # Prune slots from cameras that were since removed from the page.
@@ -524,9 +539,16 @@ class AppWindowCameraPageMixin:
             panel["default_gain"].setValue(cfg.default_gain if cfg is not None and cfg.default_gain else 0)
             panel["default_offset"].setValue(cfg.default_offset if cfg is not None and cfg.default_offset else 0)
             panel["cool_on_connect"].setChecked(bool(cfg is not None and cfg.cool_on_connect))
+            panel["cool_target"].setValue(cooling_target(cfg))
             # Filled by autoconnect (below) or when a device is next picked —
             # not looked up here, so a Pier switch never waits on the network.
             panel["apply_driver_info"](None)
+
+        def show_cool_target(slot: str, target_c: float) -> None:
+            """A Target set on the Imaging page, so that Save here does not put the old value back."""
+            for i, panel in enumerate(panels):
+                if _slot_for_index(i) == slot:
+                    panel["cool_target"].setValue(target_c)
 
         def reload_page() -> None:
             from galileo.observatory import get_device_config, list_device_config_slots
@@ -614,6 +636,7 @@ class AppWindowCameraPageMixin:
             "reload": reload_page, "autoconnect": autoconnect_page, "disconnect": disconnect_page,
             "connected": lambda: bool(self._camera_backends), "sync_connect": _sync_connect_buttons,
         }
+        state["show_cool_target"] = show_cool_target
         self._device_pages["camera"] = state
         reload_page()
         if self._startup_autoconnect_allowed():

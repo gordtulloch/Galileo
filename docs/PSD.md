@@ -30,7 +30,7 @@ Galileo is an independent, clean-room application. It targets cross-platform, ve
 
 By targeting these two protocols instead of native ASCOM COM or platform-specific SDKs, Galileo can reach the same device ecosystem existing Windows imaging-suite users already own, from any of the three major desktop operating systems.
 
-On pillar 2: Galileo's author has already built [AstroFiler](https://github.com/gordtulloch/astrofiler-gui), a working, GPL-3.0-licensed astronomy image management application (Python/PySide6, using AstroPy, Peewee/SQLite, and SEP) that scans, catalogs, deduplicates, and organizes FITS repositories; ingests from SEESTAR/StellarMate/DWARF/iTelescope smart telescopes; creates and applies master calibration frames; and computes per-frame quality metrics (FWHM/HFR/eccentricity/SNR). AstroFiler already runs on the exact stack chosen for Galileo (Section 2.1 of the SDD), and merging it in is a v1 goal (Section 4, G7) rather than a future integration. AstroFiler's own installation scripts (automated Python/venv/dependency setup, desktop integration, auto-update, covering Windows/Linux/macOS) are also harvested as direct inspiration for Galileo's own self-contained installer/build process (Section 7) — not just its application features.
+On pillar 2: Galileo's author has already built [AstroFiler](https://github.com/gordtulloch/astrofiler-gui), a working, GPL-3.0-licensed astronomy image management application (Python/PySide6, using AstroPy, Peewee/SQLite, and SEP) that scans, catalogs, deduplicates, and organizes FITS repositories; ingests from SEESTAR/StellarMate/DWARF smart telescopes; creates and applies master calibration frames; and computes per-frame quality metrics (FWHM/HFR/eccentricity/SNR). AstroFiler already runs on the exact stack chosen for Galileo (Section 2.1 of the SDD), and merging it in is a v1 goal (Section 4, G7) rather than a future integration. AstroFiler's own installation scripts (automated Python/venv/dependency setup, desktop integration, auto-update, covering Windows/Linux/macOS) are also harvested as direct inspiration for Galileo's own self-contained installer/build process (Section 7) — not just its application features.
 
 Several further same-author tools are being folded in for v1:
 
@@ -108,7 +108,7 @@ Compiled from [github.com/gordtulloch/astrofiler-gui](https://github.com/gordtul
 
 - **Repository management:** recursive directory scanning/ingestion, SHA-256 hash-based duplicate detection and removal, automatic file rename/organization by metadata, batch processing with progress tracking
 - **Cataloging:** FITS header extraction, automatic object identification and session tracking, organization by target/date/instrument/camera
-- **Smart-telescope integration:** SEESTAR and StellarMate via SMB/CIFS, DWARF via FTP (experimental), iTelescope via FTPS, with network discovery and selective remote download
+- **Smart-telescope integration:** SEESTAR and StellarMate via SMB/CIFS, DWARF via FTP (experimental), with network discovery and selective remote download
 - **Calibration processing:** automated master bias/dark/flat frame creation, intelligent session grouping/linking by camera/binning/temperature, one-click light-frame calibration
 - **Quality analysis:** SEP-based star detection and quality metrics (FWHM, HFR, eccentricity, SNR)
 - **Cloud sync:** bidirectional Google Cloud Storage sync with MD5-based dedup and multiple sync profiles, including command-line automation

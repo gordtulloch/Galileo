@@ -13,10 +13,11 @@ from collections.abc import Callable
 
 import logging
 
-from ._common import _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
+from ._common import _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.device_ops import NOT_CONNECTED
 from galileo.ui.help import KEY_PROPERTY
 from galileo.simple_device_ops import AuxServerOps, aux_needs_rebuild
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +111,7 @@ class AppWindowAuxPageMixin:
             widget.setProperty(KEY_PROPERTY, text)  # the field is documented under its label
             top.addWidget(widget, stretch)
 
-        server_edit = QLineEdit()
-        guard_loopback_edit(server_edit)
+        server_edit = ServerEdit()
         server_edit.setPlaceholderText("FQDN or IP, e.g. stellarmate.local or 192.168.1.50")
         server_edit.setMaxLength(40)
         _captioned("Server", server_edit, 1)
@@ -187,7 +187,7 @@ class AppWindowAuxPageMixin:
                 combo.activated.connect(_on_activated)
 
                 def _refresh_combo(p) -> None:
-                    dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: 14px;")
+                    dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: {fonts.px(14)}px;")
                     if combo.view().isVisible():
                         return  # don't yank the list from under the user
                     for el in p.elements:
@@ -223,7 +223,7 @@ class AppWindowAuxPageMixin:
                 btn.clicked.connect(_on_clicked)
 
             def _refresh(p) -> None:
-                dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: 14px;")
+                dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: {fonts.px(14)}px;")
                 live = {el.name: el.value for el in p.elements}
                 for btn, el_name in buttons:
                     checked = bool(live.get(el_name, btn.isChecked()))
@@ -307,7 +307,7 @@ class AppWindowAuxPageMixin:
             set_btn.clicked.connect(_on_set)
 
             def _refresh(p) -> None:
-                dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: 14px;")
+                dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: {fonts.px(14)}px;")
                 live = {el.name: el.value for el in p.elements}
                 for slider, spin, name, lo, hi in controls:
                     if spin.hasFocus() or slider.isSliderDown():
@@ -374,7 +374,7 @@ class AppWindowAuxPageMixin:
             set_btn.clicked.connect(_on_set)
 
             def _refresh(p) -> None:
-                dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: 14px;")
+                dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: {fonts.px(14)}px;")
                 live = {el.name: el.value for el in p.elements}
                 for edit, name in edits:
                     if edit.hasFocus():
@@ -409,11 +409,11 @@ class AppWindowAuxPageMixin:
                 element_dots.append((el_dot, el.name))
 
             def _refresh(p) -> None:
-                dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: 14px;")
+                dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: {fonts.px(14)}px;")
                 live = {el.name: el.value for el in p.elements}
                 for el_dot, name in element_dots:
                     el_dot.setStyleSheet(
-                        f"color: {_STATE_COLOR.get(str(live.get(name)), '#888888')}; font-size: 14px;"
+                        f"color: {_STATE_COLOR.get(str(live.get(name)), '#888888')}; font-size: {fonts.px(14)}px;"
                     )
 
             row.addStretch(1)  # controls sit left, beside the label column
@@ -481,6 +481,7 @@ class AppWindowAuxPageMixin:
         def _show_placeholder(text: str = "Connect to an INDI server to show its devices.") -> None:
             _clear_container()
             placeholder = QLabel(text)
+            placeholder.setWordWrap(True)
             placeholder.setObjectName("CriteriaHeading")
             panel_container.addWidget(placeholder)
 
@@ -508,6 +509,7 @@ class AppWindowAuxPageMixin:
             dev["names"] = {p.name for g in groups for p in g.properties}
             if not groups:
                 note = QLabel("This device has not reported any properties yet.")
+                note.setWordWrap(True)
                 note.setObjectName("CriteriaHeading")
                 dev["layout"].addWidget(note)
                 return
@@ -649,7 +651,7 @@ class AppWindowAuxPageMixin:
 
         def autoconnect_page() -> None:
             # Only reconnect when a server was saved; never guess localhost at start-up.
-            if not _is_connected() and server_edit.text().strip():
+            if not _is_connected() and not server_edit.is_default and server_edit.text().strip():
                 _do_connect_server()
 
         def disconnect_page() -> None:

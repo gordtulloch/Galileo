@@ -33,6 +33,7 @@ class AutofocusParams:
     exposure_s: float = 3.0
     backlash_compensation: int = 0
     filter_name: str = ""
+    binning: int = 1
 
 
 @dataclass
@@ -132,11 +133,14 @@ class AutofocusService:
         filter_offsets: dict[str, int] | None = None,
         gain: int | None = None,
         offset: int | None = None,
+        binning: int = AutofocusParams.binning,
     ) -> None:
         self._camera = camera
         # Camera gain/offset for the focus exposures; None/0 leaves the camera's own setting alone.
         self.gain = gain
         self.offset = offset
+        # Camera binning (both axes) of the focus exposures; 1 is unbinned.
+        self.binning = binning
         self._focuser = focuser
         self._output_dir = Path(output_dir)
         self._event_bus = event_bus
@@ -295,7 +299,7 @@ class AutofocusService:
         if self._camera is None:
             return None
         self._publish(FocusExposureStartedEvent(
-            source="autofocus", duration_s=self.exposure_s, pier_key=self.pier_key,
+            source="autofocus", duration_s=self.exposure_s, binning=self.binning, pier_key=self.pier_key,
         ))
         await self._camera.start_exposure(duration=self.exposure_s, **self._exposure_options())
         frame = await self._camera.get_image_array()
@@ -326,6 +330,8 @@ class AutofocusService:
             options["gain"] = int(self.gain)
         if self.offset:
             options["offset"] = int(self.offset)
+        if self.binning > 1:        # the adapters take an omitted binning as 1
+            options["binning"] = int(self.binning)
         return options
 
     def _get_current_position(self) -> int:
@@ -353,7 +359,7 @@ class AutofocusService:
             self._last_star_count = -1      # nothing measured, so no star count to judge it by
             return 2.0
         self._publish(FocusExposureStartedEvent(
-            source="autofocus", duration_s=self.exposure_s, pier_key=self.pier_key,
+            source="autofocus", duration_s=self.exposure_s, binning=self.binning, pier_key=self.pier_key,
         ))
         await self._camera.start_exposure(duration=self.exposure_s, **self._exposure_options())
         frame = await self._camera.get_image_array()

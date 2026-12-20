@@ -47,7 +47,7 @@ def certifi_ssl_context() -> Any:
     return ssl.create_default_context(cafile=certifi.where())
 
 
-# --- Loopback guard (PROF-130, GUIDE-100) ------------------------------------------------------
+# --- Loopback guard (GUIDE-100) ------------------------------------------------------
 
 def _host_of(address: str) -> str:
     """The host part of ``host``, ``host:port``, ``[v6]:port`` or a URL."""
@@ -64,8 +64,8 @@ def _host_of(address: str) -> str:
 
 def is_loopback(address: str) -> bool:
     """Whether *address* names this machine itself — ``localhost``, ``127.0.0.0/8``, ``::1`` or
-    ``0.0.0.0`` (also with a port, in brackets, or as a URL). A stored device address that is loopback
-    means a different machine on every node, so it is refused wherever a user enters one. Only literals
+    ``0.0.0.0`` (also with a port, in brackets, or as a URL). A stored address that is loopback
+    means a different machine on every node; the PHD2 host refuses one (GUIDE-100). Only literals
     and the name ``localhost`` are judged; no name is resolved."""
     import ipaddress
     host = _host_of(address).lower()

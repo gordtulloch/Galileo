@@ -38,7 +38,7 @@ In the top bar, open Observatory and choose New Observatory. Enter a name, your 
 
 > SCREEN: Equipment, Camera: Driver, Server, Port, Scan, Connect, Save.
 
-Open Equipment, Camera. Choose Alpaca or INDI. Enter the server's name or network address, not localhost, and check the port. Press Scan, pick your camera, press Connect, then Save. Press Download Info to fill in the sensor details.
+Open Equipment, Camera. Choose Alpaca or INDI. The server is already set to localhost; if it runs on another computer, enter that computer's name or network address. Check the port. Press Scan, pick your camera, press Connect, then Save. Press Download Info to fill in the sensor details.
 
 > PAUSE: 30
 

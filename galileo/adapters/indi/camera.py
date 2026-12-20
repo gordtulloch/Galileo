@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import socket
+import sys
+from pathlib import Path
 
 from galileo.adapters import indi_client as ic
 from galileo.adapters.indi._base import IndiAdapter
@@ -28,8 +31,29 @@ class IndiCameraAdapter(IndiAdapter):
         self._image_data = None
         self._blob_seq0 = 0
         self._exposure_s = 0.0
+        # Saving on this machine (IMG-250). _shares_disk: None until an exposure has proved that the
+        # driver's files appear here, then True or False, for the folder in _probed_dir.
+        self._shares_disk: bool | None = None
+        self._probed_dir = ""
+        self._upload = "UPLOAD_CLIENT"
+        self._path_seq0 = 0
+        self.last_upload_file: Path | None = None
+
+    supports_upload_mode = True
+
+    def _server_is_this_machine(self) -> bool:
+        """Whether a file the driver writes can be expected to appear in this machine's folders.
+        Never on Windows: indiserver doesn't run natively there, so even "localhost" is WSL or a
+        container, with different paths."""
+        if sys.platform == "win32":
+            return False
+        host = self.host.lower().removesuffix(".local")
+        if host in ("localhost", "::1", socket.gethostname().lower().removesuffix(".local")):
+            return True
+        return host.startswith("127.")
 
     def _on_connected(self) -> None:
+        self._shares_disk = None
         # Without this the server never sends this client the image BLOB.
         self._c().enable_blob(self.device_name, "Also", "CCD1")
 
@@ -65,23 +89,40 @@ class IndiCameraAdapter(IndiAdapter):
                 return element
         return "FRAME_LIGHT"
 
-    def _prepare_transfer(self) -> None:
-        """Make sure the finished frame is delivered to *this* client as an
-        uncompressed FITS, not saved on the server or sent in a native raw
-        format Galileo can't read."""
+    def _prepare_transfer(self, upload: str = "download", upload_dir: str = "") -> None:
+        """Make sure the finished frame reaches Galileo as an uncompressed FITS: sent to *this*
+        client, or, when *upload* is ``local``/``both`` and the INDI server is on this machine,
+        written by the driver into *upload_dir*. Until one exposure has shown that the driver's
+        files really appear here, the frame is also sent, so none can be lost."""
         client = self._c()
-        for prop, wanted in (("UPLOAD_MODE", "UPLOAD_CLIENT"), ("CCD_TRANSFER_FORMAT", "FORMAT_FITS"),
+        mode = "UPLOAD_CLIENT"
+        if upload_dir != self._probed_dir:
+            self._shares_disk, self._probed_dir = None, upload_dir
+        if (upload in ("local", "both") and upload_dir and self._shares_disk is not False
+                and self._server_is_this_machine()
+                and all(self._has(p) for p in ("UPLOAD_MODE", "UPLOAD_SETTINGS", "CCD_FILE_PATH"))):
+            Path(upload_dir).mkdir(parents=True, exist_ok=True)
+            client.send_text(self.device_name, "UPLOAD_SETTINGS",
+                             {"UPLOAD_DIR": upload_dir, "UPLOAD_PREFIX": "galileo_XXX"})
+            mode = "UPLOAD_LOCAL" if upload == "local" and self._shares_disk else "UPLOAD_BOTH"
+        self._upload = mode
+        current = client.get_property(self.device_name, "UPLOAD_MODE")
+        if current is not None and mode in current.elements:
+            # Always sent: the cached switch may not yet show what the last exposure set.
+            self._select("UPLOAD_MODE", mode)
+        for prop, wanted in (("CCD_TRANSFER_FORMAT", "FORMAT_FITS"),
                              ("CCD_COMPRESSION", "CCD_RAW")):
             found = client.get_property(self.device_name, prop)
             if found is not None and not found.value(wanted) and wanted in found.elements:
                 self._select(prop, wanted)
 
     async def start_exposure(self, duration: float, gain: int = 0, offset: int = 0,
-                              binning: int = 1, frame_type: str = "Light", binning_y: int = 0) -> None:
+                              binning: int = 1, frame_type: str = "Light", binning_y: int = 0,
+                              upload: str = "download", upload_dir: str = "") -> None:
         self._log_interaction("start_exposure", duration=duration, gain=gain, offset=offset,
                                binning=binning, frame_type=frame_type)
         self._require("CCD_EXPOSURE")
-        self._prepare_transfer()
+        self._prepare_transfer(upload, upload_dir)
         # gain/offset default to 0 meaning "leave as configured" — a camera's
         # real gain is usually set by the user on the driver, and 0 is also
         # the signature's default, so only an explicit nonzero value is applied.
@@ -106,6 +147,8 @@ class IndiCameraAdapter(IndiAdapter):
             self._select("CCD_FRAME_TYPE", self._frame_type_element(frame_type))
         self._exposure_s = float(duration)
         self._blob_seq0 = self._c().blob_seq(self.device_name, "CCD1")
+        self._path_seq0 = self._c().blob_seq(self.device_name, "CCD_FILE_PATH")     # any property's update count
+        self.last_upload_file = None
         self._c().send_number(self.device_name, "CCD_EXPOSURE", {"CCD_EXPOSURE_VALUE": duration})
 
     async def read_gain_offset(self) -> dict:
@@ -131,6 +174,9 @@ class IndiCameraAdapter(IndiAdapter):
         client = self._c()
         name = self.device_name
 
+        if self._upload == "UPLOAD_LOCAL":
+            return await self._read_saved_file()
+
         def _ready() -> bool:
             return (client.blob_seq(name, "CCD1") > self._blob_seq0
                     or client.get_state(name, "CCD_EXPOSURE") == ic.ALERT)
@@ -139,11 +185,47 @@ class IndiCameraAdapter(IndiAdapter):
         await asyncio.to_thread(client.wait_for, _ready, self._exposure_s + 90.0, "the exposure to download", name)
         if client.blob_seq(name, "CCD1") <= self._blob_seq0:
             last = client.last_message(name) or "no message from driver"
+            if self._upload == "UPLOAD_BOTH" and not self._shares_disk:
+                self._shares_disk = False      # the driver may be unable to write the folder: download from now on
             raise DeviceError(f"INDI camera {name!r} exposure failed: {last}")
         blob = client.latest_blob(name, "CCD1")
         if blob is None:
             raise DeviceError(f"INDI camera {name!r} reported an image but sent no data.")
         self._image_data = await asyncio.to_thread(self._decode_fits, *blob)
+        if self._upload == "UPLOAD_BOTH":
+            self.last_upload_file = self._driver_file()
+            self._shares_disk = self.last_upload_file is not None
+            if not self._shares_disk:
+                logger.info("INDI camera %r: its saved files don't appear on this machine; downloading instead.", name)
+        return self._image_data
+
+    def _driver_file(self) -> Path | None:
+        """The file the driver reports having saved for this exposure, if it is readable here."""
+        client = self._c()
+        if client.blob_seq(self.device_name, "CCD_FILE_PATH") <= self._path_seq0:
+            return None
+        text = client.get_text(self.device_name, "CCD_FILE_PATH", "FILE_PATH")
+        path = Path(text) if text else None
+        return path if path is not None and path.is_file() else None
+
+    async def _read_saved_file(self):
+        """The frame the driver wrote to the local folder (nothing is sent over the connection)."""
+        client = self._c()
+        name = self.device_name
+
+        def _ready() -> bool:
+            return (client.blob_seq(name, "CCD_FILE_PATH") > self._path_seq0
+                    or client.get_state(name, "CCD_EXPOSURE") == ic.ALERT)
+
+        await asyncio.to_thread(client.wait_for, _ready, self._exposure_s + 90.0, "the exposure to be saved", name)
+        path = self._driver_file()
+        if path is None:
+            self._shares_disk = None           # check again with the next exposure
+            last = client.last_message(name) or "no message from driver"
+            raise DeviceError(f"INDI camera {name!r} did not save a readable image: {last}")
+        data = await asyncio.to_thread(path.read_bytes)
+        self._image_data = await asyncio.to_thread(self._decode_fits, data, path.suffix)
+        self.last_upload_file = path
         return self._image_data
 
     @staticmethod

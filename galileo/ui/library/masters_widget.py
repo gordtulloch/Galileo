@@ -16,6 +16,7 @@ from galileo.library.config import load_config as load_library_config
 from galileo.library.core import master_actions
 from galileo.library.models import Masters
 from galileo.ui.library._worker import run_in_worker
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ class MastersWidget(QWidget):
 
         title = QLabel("Master Frames")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet("font-size: 16px; font-weight: bold; margin: 10px;")
+        title.setStyleSheet(f"font-size: {fonts.px(16)}px; font-weight: bold; margin: 10px;")
         layout.addWidget(title)
 
         top = QHBoxLayout()

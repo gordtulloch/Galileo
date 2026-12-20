@@ -10,6 +10,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, ClassVar
 
 from ._common import Signal, _QLabelBase, _QWidgetBase
+from galileo.ui import fonts
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QButtonGroup
@@ -225,7 +226,7 @@ class _AltitudeChart(_QWidgetBase):
         painter.fillRect(self.rect(), QColor("#1a1a1a"))
         fg = QColor("#cccccc")
         font = QFont(painter.font())
-        font.setPointSizeF(6.5)
+        font.setPointSizeF(fonts.pt(6.5))
         painter.setFont(font)
 
         plot = QRectF(26, 6, self.width() - 34, self.height() - 22)
@@ -383,7 +384,7 @@ class _DayNightBandChart(_QWidgetBase):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         fg = QColor("#cccccc")
         font = QFont(painter.font())
-        font.setPointSizeF(7.5)
+        font.setPointSizeF(fonts.pt(7.5))
         painter.setFont(font)
 
         band = QRectF(_FORECAST_LABEL_GUTTER, 13, self.width() - _FORECAST_LABEL_GUTTER - 4, 18)
@@ -468,7 +469,7 @@ class _AstrosphericStrip(_QWidgetBase):
             return
         painter = QPainter(self)
         font = QFont(painter.font())
-        font.setPointSizeF(7.0)
+        font.setPointSizeF(fonts.pt(7.0))
         painter.setFont(font)
         left, width = _FORECAST_LABEL_GUTTER, self.width() - _FORECAST_LABEL_GUTTER - 4.0
         total = (self._end - self._start).total_seconds() or 1.0
@@ -512,48 +513,6 @@ class _ClickableThumbnail(_QLabelBase):
         super().mousePressEvent(event)
 
 
-class _HistogramWidget(_QWidgetBase):
-    """Bar-chart rendering of the current frame's histogram (IMG-030), on a
-    log scale so low-population bins stay visible next to a saturated peak."""
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self._counts: list = []
-        self._color = None
-
-    def set_data(self, counts) -> None:
-        self._counts = list(counts or [])
-        self.update()
-
-    def set_color(self, color) -> None:
-        self._color = color
-        self.update()
-
-    def paintEvent(self, event) -> None:
-        from PySide6.QtGui import QPainter, QColor
-        from PySide6.QtCore import Qt as _Qt
-        painter = QPainter(self)
-        from PySide6.QtWidgets import QApplication
-        app = QApplication.instance()
-        if app is not None and app.property("galileo_background_picture"):
-            # Let the content-area picture show through, with a light 10% dark tint so the bars read.
-            painter.fillRect(self.rect(), QColor(0, 0, 0, 26))
-        else:
-            painter.fillRect(self.rect(), QColor("#1a1a1a"))
-        if self._counts:
-            import math
-            painter.setPen(_Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(self._color or "#4da3ff"))
-            w, h = self.width(), self.height()
-            n = len(self._counts)
-            max_count = max(self._counts) or 1
-            bar_w = w / n
-            for i, count in enumerate(self._counts):
-                bar_h = (math.log1p(count) / math.log1p(max_count)) * h if count else 0
-                painter.drawRect(int(i * bar_w), int(h - bar_h), max(1, math.ceil(bar_w)), int(bar_h))
-        painter.end()
-
-
 class _NavColumn(_QWidgetBase):
     """One vertical icon+label navigation column (used for both the primary
     sidebar and the Equipment section's secondary device-category sidebar).
@@ -584,7 +543,7 @@ class _NavColumn(_QWidgetBase):
         from galileo.ui.icons import make_icon
 
         self.setObjectName(object_name)
-        self.setFixedWidth(74)
+        self.setFixedWidth(fonts.nav_width())
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 8, 0, 8)
         layout.setSpacing(0)
@@ -607,7 +566,8 @@ class _NavColumn(_QWidgetBase):
             btn.setObjectName(button_object_name)
             btn.setCheckable(True)
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            btn.setMinimumHeight(button_min_height)
+            btn.setMinimumHeight(fonts.taller(button_min_height))
+            btn.setProperty("designHeight", button_min_height)    # regrown when the font size changes
             btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.setText(label)
             # QToolButton never wraps its own text, so a label wider than the
@@ -652,7 +612,8 @@ class _NavColumn(_QWidgetBase):
             power_btn = QToolButton()
             power_btn.setObjectName(button_object_name)
             power_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            power_btn.setMinimumHeight(button_min_height)
+            power_btn.setMinimumHeight(fonts.taller(button_min_height))
+            power_btn.setProperty("designHeight", button_min_height)    # regrown when the font size changes
             # Span the full column like every other nav button, so the icon and
             # label are centred rather than shrink-wrapped against the left edge.
             power_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)

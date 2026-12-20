@@ -446,11 +446,23 @@ class CameraController(DeviceController):
     """Controls a camera device (EQP-CAM-010 … EQP-CAM-040)."""
 
     async def start_exposure(self, duration: float, gain: int = 0, offset: int = 0,
-                              binning: int = 1, frame_type: str = "Light") -> None:
+                              binning: int = 1, frame_type: str = "Light", **options: Any) -> None:
+        """*options* carries the extras only some backends take (``upload``/``upload_dir``, see
+        :attr:`supports_upload_mode`)."""
         await cast(_CameraBackend, self._backend).start_exposure(
             duration=duration, gain=gain, offset=offset,
-            binning=binning, frame_type=frame_type,
+            binning=binning, frame_type=frame_type, **options,
         )
+
+    @property
+    def supports_upload_mode(self) -> bool:
+        """Whether the camera itself can save a frame to a folder instead of sending it (IMG-250)."""
+        return getattr(self._backend, "supports_upload_mode", False) is True
+
+    @property
+    def last_upload_file(self):
+        """The file the camera itself saved for the last exposure, or ``None``."""
+        return getattr(self._backend, "last_upload_file", None)
 
     async def abort_exposure(self) -> None:
         await cast(_CameraBackend, self._backend).abort_exposure()

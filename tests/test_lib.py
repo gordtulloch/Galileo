@@ -447,7 +447,7 @@ def test_tc_lib_070_compute_quality_metrics(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# TC-LIB-090 … TC-LIB-110  (smart-telescope adapters)
+# TC-LIB-090 and TC-LIB-110  (smart-telescope adapters)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.requirement("TC-LIB-090")
@@ -465,21 +465,6 @@ async def test_tc_lib_090_smb_smart_telescope_ingest(tmp_path):
     smb.download.assert_called_once()
 
 
-@pytest.mark.requirement("TC-LIB-100")
-@pytest.mark.priority("P2")
-async def test_tc_lib_100_ftp_itelescope_ingest(tmp_path):
-    """LIB-100: Browse and selectively download files from iTelescope over FTPS."""
-    lib_mod = pytest.importorskip("galileo.library")
-    ftp = lib_mod.SmartTelescopeFtpAdapter.__new__(lib_mod.SmartTelescopeFtpAdapter)
-    ftp.browse = AsyncMock(return_value=["/images/M42_Ha_001.fits"])
-    ftp.download = AsyncMock()
-
-    files = await ftp.browse(host="ftp.itelescope.net", use_tls=True)
-    assert len(files) == 1
-    await ftp.download(files[0], dest=tmp_path)
-    ftp.download.assert_called_once()
-
-
 @pytest.mark.requirement("TC-LIB-110")
 @pytest.mark.priority("P3")
 async def test_tc_lib_110_ftp_dwarf_experimental():
@@ -489,7 +474,7 @@ async def test_tc_lib_110_ftp_dwarf_experimental():
     dwarf.browse = AsyncMock(return_value=["/raw/M42_001.fits"])
     dwarf.download = AsyncMock()
 
-    files = await dwarf.browse(host="192.168.1.200", use_tls=False)
+    files = await dwarf.browse(host="192.168.1.200")
     assert len(files) == 1
 
 
@@ -1641,7 +1626,7 @@ def test_tc_lib_010_xisf_header_with_entity_expansion_is_rejected(tmp_path):
 @pytest.mark.requirement("TC-LIB-090")
 @pytest.mark.priority("MVP")
 async def test_tc_lib_090_source_adapters_delegate_to_the_smart_telescope_manager(tmp_path, monkeypatch):
-    """LIB-090/LIB-100/LIB-110: the SMB and FTP source adapters are RemoteSourceAdapter facades over SmartTelescopeManager — the only SMB/FTP code — choosing the telescope model from their arguments."""
+    """LIB-090/LIB-110: the SMB and FTP source adapters are RemoteSourceAdapter facades over SmartTelescopeManager — the only SMB/FTP code — choosing the telescope model from their arguments."""
     from galileo.library.adapters import RemoteSourceAdapter, SmartTelescopeFtpAdapter, SmartTelescopeSmbAdapter
     from galileo.library.services import telescope
 
@@ -1666,12 +1651,10 @@ async def test_tc_lib_090_source_adapters_delegate_to_the_smart_telescope_manage
     assert await smb.browse() == ["/a/M42.fits"]
     got = await smb.download("/a/M42.fits", tmp_path)
     assert got.read_bytes() == b"abc"
-    await ftp.browse(use_tls=False)
+    await ftp.browse()
     await SmartTelescopeSmbAdapter("sm.local").browse(share="Pictures")
-    await ftp.browse(use_tls=True)
     assert calls == [("list", "SeeStar", "seestar.local"), ("get", "SeeStar", "seestar.local"),
-                     ("list", "DWARF 3", "dwarf.local"), ("list", "StellarMate", "sm.local"),
-                     ("list", "iTelescope", "dwarf.local")]
+                     ("list", "DWARF 3", "dwarf.local"), ("list", "StellarMate", "sm.local")]
 
 
 @pytest.mark.requirement("TC-LIB-010")
@@ -1864,10 +1847,10 @@ def _merge_env(monkeypatch):
     return mw, shown
 
 
-@pytest.mark.requirement("TC-LIB-100")
-@pytest.mark.priority("P2")
-def test_tc_lib_100_merge_renames_object_in_database_files_and_headers(library, qt_app, monkeypatch):
-    """LIB-100: merging 'M42' into 'M31' updates the catalog, sessions, FITS headers and file/folder names."""
+@pytest.mark.requirement("TC-LIB-030")
+@pytest.mark.priority("MVP")
+def test_tc_lib_030_merge_renames_object_in_database_files_and_headers(library, qt_app, monkeypatch):
+    """LIB-030: merging 'M42' into 'M31' updates the catalog, sessions, FITS headers and file/folder names."""
     from astropy.io import fits
 
     from galileo.library.models import fitsFile, fitsSession
@@ -1895,10 +1878,10 @@ def test_tc_lib_100_merge_renames_object_in_database_files_and_headers(library, 
     assert shown and shown[-1][1] == "Merge Successful"
 
 
-@pytest.mark.requirement("TC-LIB-100")
-@pytest.mark.priority("P2")
-def test_tc_lib_100_merge_database_only_leaves_files_alone(library, qt_app, monkeypatch):
-    """LIB-100: with 'change filenames' off only the catalog records change."""
+@pytest.mark.requirement("TC-LIB-030")
+@pytest.mark.priority("MVP")
+def test_tc_lib_030_merge_database_only_leaves_files_alone(library, qt_app, monkeypatch):
+    """LIB-030: with 'change filenames' off only the catalog records change."""
     from galileo.library.models import fitsFile
 
     write_light_frames(library.incoming)
@@ -1917,10 +1900,10 @@ def test_tc_lib_100_merge_database_only_leaves_files_alone(library, qt_app, monk
     assert "Files renamed on disk" not in widget.results_text.toPlainText()
 
 
-@pytest.mark.requirement("TC-LIB-100")
-@pytest.mark.priority("P2")
-def test_tc_lib_100_merge_validates_input(library, qt_app, monkeypatch):
-    """LIB-100: empty, identical or unknown object names are reported and change nothing."""
+@pytest.mark.requirement("TC-LIB-030")
+@pytest.mark.priority("MVP")
+def test_tc_lib_030_merge_validates_input(library, qt_app, monkeypatch):
+    """LIB-030: empty, identical or unknown object names are reported and change nothing."""
     mw, shown = _merge_env(monkeypatch)
     widget = mw.MergeWidget()
 

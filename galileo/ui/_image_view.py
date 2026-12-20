@@ -18,10 +18,11 @@ from PySide6.QtWidgets import (
     QGraphicsPixmapItem,
     QGraphicsScene,
     QGraphicsView,
-    QHBoxLayout,
     QLabel,
     QPushButton,
 )
+
+from galileo.ui.screen_fit import WrapLayout
 
 
 class ImagePreviewView(QGraphicsView):
@@ -117,10 +118,10 @@ class ImagePreviewView(QGraphicsView):
             self.fit_to_window()
 
 
-def build_zoom_toolbar(image_view: ImagePreviewView, label: QLabel | None = None) -> QHBoxLayout:
+def build_zoom_toolbar(image_view: ImagePreviewView, label: QLabel | None = None) -> WrapLayout:
     """A row for the top-right corner of a preview: *label* (if given, stretched
     to the left) followed by Fit / 1:1 / + / − buttons wired to *image_view*."""
-    row = QHBoxLayout()
+    row = WrapLayout()
     row.setSpacing(4)
     if label is not None:
         row.addWidget(label, 1)

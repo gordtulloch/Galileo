@@ -21,6 +21,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from galileo.notices import NoticeEvent
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ class NoticePanel(QFrame):
             f"QFrame#NoticePanel QLabel#NoticeTitle {{ color: {colours['text_bright']}; font-weight: bold; }}"
             f"QFrame#NoticePanel QLabel#NoticeMessage {{ color: {colours['text_dim']}; }}"
             f"QFrame#NoticePanel QPushButton {{ background: transparent; border: none; color: {colours['text_dim']};"
-            f" font-size: 15px; padding: 0 4px; }}"
+            f" font-size: {fonts.px(15)}px; padding: 0 4px; }}"
             f"QFrame#NoticePanel QPushButton:hover {{ color: {colours['text_bright']}; }}")
         row = QHBoxLayout(self)
         row.setContentsMargins(10, 6, 4, 6)

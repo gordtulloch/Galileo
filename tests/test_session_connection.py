@@ -45,23 +45,19 @@ def _fields(page):
 
 @pytest.mark.requirement("TC-PROF-140")
 @pytest.mark.priority("P2")
-def test_tc_prof_140_a_server_entered_once_defaults_every_unsaved_equipment_page(window, monkeypatch):
+def test_tc_prof_140_a_server_entered_once_defaults_every_unsaved_equipment_page(window):
     """PROF-140: entering a Driver and Server on one Equipment page fills the pages already open and those
-    opened later, including the Driver and its Port, but never a page with a saved device or a loopback host."""
-    from PySide6.QtWidgets import QMessageBox
-
+    opened later, including the Driver and its Port, but never a page with a saved device."""
     from galileo.observatory import save_device_config
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: None)    # PROF-130's refusal message
     save_device_config(window._current_pier, "dome", driver="Alpaca", server="dome.local", port=11111)
 
     mount = _fields(window._build_mount_page())                 # open before anything is entered
-    assert mount[1].text() == "" and mount[0].currentText() == "Alpaca"
+    assert mount[1].text() == "localhost" and mount[0].currentText() == "Alpaca"
 
     driver, server, port = _fields(window._build_camera_page())
     driver.setCurrentText("INDI")
-    server.setText("localhost")
-    server.editingFinished.emit()                               # refused by PROF-130, so not shared
-    assert mount[1].text() == ""
+    server.editingFinished.emit()                               # the untouched default is not shared
+    assert (mount[0].currentText(), mount[1].text()) == ("Alpaca", "localhost")
 
     server.setText("spao-master.local")
     server.editingFinished.emit()

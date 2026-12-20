@@ -11,6 +11,20 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-19 — Remove iTelescope downloading — Status: Pending
+
+**Change:** iTelescope downloads no longer work by any method, so the source is gone: the Download dialog entry, the
+FTPS listing/download code and the certificate setting, the username/password settings and keychain functions, and the
+command-line `-t iTelescope`, `-u` and `-p`. Downloaded files now always keep their telescope folder. Detection of
+already-downloaded iTelescope frames as pre-calibrated (by `TELESCOP`) is deliberately kept.
+
+**Galileo-specific to translate:** module paths, settings store; AstroFiler's keychain/ini handling may differ.
+**Files:** `galileo/library/services/telescope.py`, `telescope_ftps.py` (deleted), `galileo/library/config.py`,
+`galileo/library/adapters/ftp.py`, `galileo/commands/download.py`, `galileo/ui/library/download_dialog.py`,
+`config_widget.py`.
+
+---
+
 ## 2026-11-26 — Masters screen; unique master IDs — Status: Pending
 
 **Change:** New Library > Masters screen to view, recreate or delete a master. Recreation restacks from the source

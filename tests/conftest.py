@@ -428,6 +428,13 @@ def _fresh_notices():
 
 
 @pytest.fixture(autouse=True)
+def _local_save_folder_in_tmp(monkeypatch, tmp_path_factory):
+    """Captures save locally by default (IMG-250); keep them out of the user's real data folder."""
+    folder = tmp_path_factory.mktemp("captures")
+    monkeypatch.setattr("galileo.imaging_settings.default_local_save_folder", lambda: folder)
+
+
+@pytest.fixture(autouse=True)
 def _cpu_work_in_threads(monkeypatch):
     """Run ``galileo.core.compute.run_cpu`` work in a thread, not the worker pool.
 

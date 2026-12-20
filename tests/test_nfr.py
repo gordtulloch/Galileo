@@ -509,9 +509,8 @@ def test_tc_nfr_sec_020_indi_alpaca_wan_security_documentation():
 
 @pytest.mark.requirement("TC-NFR-SEC-030")
 @pytest.mark.priority("P2")
-def test_tc_nfr_sec_030_itelescope_password_stored_in_keychain_not_plaintext(tmp_path, monkeypatch):
-    """NFR-SEC-030: the iTelescope password lives in the OS keychain; a plaintext one left in library.ini
-    by an older version is migrated on next read and stripped from the file."""
+def test_tc_nfr_sec_030_sftp_password_stored_in_keychain_not_plaintext(tmp_path, monkeypatch):
+    """NFR-SEC-030: the SFTP server password lives in the OS keychain, never in the settings file."""
     import keyring
     from galileo.library import config as library_config
 
@@ -537,22 +536,15 @@ def test_tc_nfr_sec_030_itelescope_password_stored_in_keychain_not_plaintext(tmp
     library_config.set_config_path(ini)
     try:
         # Round-trip through the keychain: never written to library.ini in plaintext.
-        library_config.set_itelescope_password("s3cret")
-        assert library_config.get_itelescope_password() == "s3cret"
-        assert store[("galileo-library", "itelescope")] == "s3cret"
-        assert not ini.exists() or "itelescope_password" not in ini.read_text()
+        library_config.set_sftp_password("s3cret")
+        assert library_config.get_sftp_password() == "s3cret"
+        assert store[("galileo-library", "sftp")] == "s3cret"
+        assert not ini.exists() or "s3cret" not in ini.read_text()
 
-        # A plaintext password left by an older version is migrated in and removed from the file.
-        store.clear()
-        ini.write_text("[DEFAULT]\nitelescope_password = legacy123\n")
-        assert library_config.get_itelescope_password() == "legacy123"
-        assert store[("galileo-library", "itelescope")] == "legacy123"
-        assert "itelescope_password" not in ini.read_text()
-
-        # Clearing the password doesn't raise even when nothing is stored.
-        store.clear()
-        library_config.set_itelescope_password("")
-        assert library_config.get_itelescope_password() == ""
+        # Clearing the password doesn't raise, whether or not one is stored.
+        library_config.set_sftp_password("")
+        library_config.set_sftp_password("")
+        assert library_config.get_sftp_password() == ""
     finally:
         library_config.set_config_path(None)
 

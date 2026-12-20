@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
 
 from galileo.library.models import fitsFile as FitsFileModel
 from galileo.library.core.duplicates import find_duplicate_hashes
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -27,18 +28,19 @@ class DuplicatesWidget(QWidget):
         # Title and description
         title_label = QLabel("Duplicate Files Management")
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title_label.setStyleSheet("font-size: 16px; font-weight: bold; margin: 10px;")
+        title_label.setStyleSheet(f"font-size: {fonts.px(16)}px; font-weight: bold; margin: 10px;")
         layout.addWidget(title_label)
 
         description = QLabel("Files with identical content (same hash) are considered duplicates.\n"
                            "You can safely remove all but one copy of each duplicate group.")
         description.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        description.setWordWrap(True)
         description.setStyleSheet("margin: 5px;")
         layout.addWidget(description)
 
         # Refresh button
         refresh_button = QPushButton("Refresh Duplicates")
-        refresh_button.setStyleSheet("QPushButton { font-size: 11px; }")
+        refresh_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(11)}px; }}")
         refresh_button.clicked.connect(self.refresh_duplicates)
         layout.addWidget(refresh_button)
 

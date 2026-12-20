@@ -11,12 +11,10 @@ import ipaddress
 import os
 import logging
 from galileo.library.config import (
-    get_itelescope_password,
     load_config as load_library_config,
 )
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from galileo.library.services.telescope_ftp import FtpMixin
-from galileo.library.services.telescope_ftps import FtpsMixin, _new_ftps_client  # noqa: F401  (re-exported)
 from galileo.library.services.telescope_sftp import SftpMixin
 from galileo.library.services.telescope_smb import SMB_AVAILABLE, SmbMixin, SMBConnection
 
@@ -29,7 +27,7 @@ logging.getLogger('SMB.SMBConnection').setLevel(logging.WARNING)
 logging.getLogger('SMB.SMBProtocol').setLevel(logging.WARNING)
 
 
-class SmartTelescopeManager(SmbMixin, FtpMixin, FtpsMixin, SftpMixin):
+class SmartTelescopeManager(SmbMixin, FtpMixin, SftpMixin):
     """Manages connections to smart telescopes."""
 
     def __init__(self):
@@ -63,14 +61,6 @@ class SmartTelescopeManager(SmbMixin, FtpMixin, FtpsMixin, SftpMixin):
                 'fits_path': 'RawData',  # Raw FITS are stored in /RawData
                 'port': 21
             },
-            'iTelescope': {
-                'default_hostname': 'data.itelescope.net',
-                'default_username': '',  # nosec B105 -- To be configured by user
-                'default_password': '',  # To be configured by user
-                'protocol': 'ftps',  # FTP with TLS
-                'fits_path': '',  # Start scanning from root
-                'port': 21
-            },
             'SFTP': {
                 # A remote-telescope/observatory data server over SSH (EXT-120, LIB-170). The host comes
                 # from the Download dialog or --hostname; the account, key, folder and host-key policy
@@ -82,16 +72,6 @@ class SmartTelescopeManager(SmbMixin, FtpMixin, FtpsMixin, SftpMixin):
                 'fits_path': '/'
             }
         }
-
-    def get_itelescope_credentials(self):
-        """Get iTelescope credentials — username from the config file, password from the OS keychain (NFR-SEC-010)."""
-        try:
-            config = load_library_config()
-            username = config.get('DEFAULT', 'itelescope_username', fallback='')
-            return username.strip(), get_itelescope_password().strip()
-        except Exception:
-            logger.exception("Error reading iTelescope credentials")
-            return '', ''
 
     def get_celestron_hostname(self):
         """The Celestron Origin's hostname or IP from the library settings ('' if unset)."""
@@ -200,16 +180,6 @@ class SmartTelescopeManager(SmbMixin, FtpMixin, FtpsMixin, SftpMixin):
                 return None, "Enter the SFTP server's hostname or IP address."
             return hostname, None
 
-        # For iTelescope, bypass all network scanning and SMB checks
-        if telescope_type == 'iTelescope':
-            if hostname:
-                logger.info(f"Using provided iTelescope hostname: {hostname}")
-                return hostname, None
-            else:
-                default_hostname = self.supported_telescopes['iTelescope']['default_hostname']
-                logger.info(f"Using default iTelescope hostname: {default_hostname}")
-                return default_hostname, None
-
         if protocol == 'smb' and not SMB_AVAILABLE:
             logger.error("SMB protocol not available. Install pysmb package.")
             return None, "SMB protocol not available. Install pysmb package."
@@ -280,11 +250,7 @@ class SmartTelescopeManager(SmbMixin, FtpMixin, FtpsMixin, SftpMixin):
             except Exception as e:
                 logger.debug(f"Default hostname {default_hostname} not reachable: {e}")
 
-        # Scan network for device (no reverse DNS lookups for SeeStar, skip entirely for iTelescope)
-        if telescope_type == 'iTelescope':
-            logger.error("iTelescope should have been handled above - network scanning not applicable")
-            return None, "iTelescope configuration error"
-
+        # Scan network for device (no reverse DNS lookups for SeeStar)
         if not network_range:
             network_range = self.get_local_network()
             logger.debug(f"Using auto-detected network range: {network_range}")
@@ -351,8 +317,6 @@ class SmartTelescopeManager(SmbMixin, FtpMixin, FtpsMixin, SftpMixin):
         # Check protocol type
         if config.get('protocol') == 'ftp':
             return self._get_fits_files_ftp(telescope_type, ip, username, password)
-        elif config.get('protocol') == 'ftps':
-            return self._get_fits_files_ftps(telescope_type, ip, username, password)
         elif config.get('protocol') == 'sftp':
             return self._get_fits_files_sftp(ip)
         else:
@@ -360,8 +324,8 @@ class SmartTelescopeManager(SmbMixin, FtpMixin, FtpsMixin, SftpMixin):
 
 
     def _extract_object_from_filename(self, filename):
-        """Extract object name from iTelescope filename if possible."""
-        # iTelescope filenames might contain object information
+        """Extract object name from a telescope filename if possible."""
+        # Filenames might contain object information
         # This is a basic implementation - may need refinement based on actual filename patterns
         try:
             # Remove 'calibrated' prefix and file extension
@@ -400,8 +364,6 @@ class SmartTelescopeManager(SmbMixin, FtpMixin, FtpsMixin, SftpMixin):
         # Check protocol type
         if config.get('protocol') == 'ftp':
             return self._download_file_ftp(telescope_type, ip, file_info, local_path, progress_callback)
-        elif config.get('protocol') == 'ftps':
-            return self._download_file_ftps(telescope_type, ip, file_info, local_path, username, password, progress_callback)
         elif config.get('protocol') == 'sftp':
             return self._download_file_sftp(ip, file_info, local_path, progress_callback)
         else:

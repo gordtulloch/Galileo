@@ -15,6 +15,7 @@ from astropy.io import fits
 from galileo.library.core import fitsProcessing
 from galileo.library.services.telescope import smart_telescope_manager
 from galileo.library.config import get_sftp_settings, load_config as load_library_config
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ class TelescopeDownloadWorker(QThread):
             with fits.open(fits_path, mode='update') as hdul:
                 header = hdul[0].header
 
-                # For iTelescope, preserve the original OBJECT header and don't modify it
+                # Only Seestar folder names say what the object is; leave other headers alone
                 if "seestar" in telescope_type.lower():
                     # Extract OBJECT from folder name (strip _sub or _mosaic_sub suffix)
                     object_name = folder_name
@@ -168,8 +169,6 @@ class TelescopeDownloadWorker(QThread):
     def _protocol_label(self) -> str:
         if self.telescope_type in ["SeeStar", "StellarMate"]:
             return "SMB"
-        if self.telescope_type == "iTelescope":
-            return "FTPS"
         if self.telescope_type == "SFTP":
             return "SFTP"
         return "FTP"
@@ -208,20 +207,11 @@ class TelescopeDownloadWorker(QThread):
         logger.info("Scanning for FITS files...")
         self.progress_percent_updated.emit(20)
 
-        # Get credentials for iTelescope if needed
-        self.username = None
-        self.password = None
-        if self.telescope_type == "iTelescope":
-            self.username, self.password = smart_telescope_manager.get_itelescope_credentials()
-            if not self.username or not self.password:
-                self._fail("iTelescope credentials not configured. Please configure in Config → Smart Telescopes tab.")
-                return None
-
         if self.telescope_type == "SFTP" and not get_sftp_settings()["username"]:
             self._fail("SFTP account not configured. Please set it in Options > Library > Smart Telescopes.")
             return None
 
-        fits_files, error = smart_telescope_manager.get_fits_files(self.telescope_type, ip, self.username, self.password)
+        fits_files, error = smart_telescope_manager.get_fits_files(self.telescope_type, ip)
 
         if self._stop_requested:
             return None
@@ -244,11 +234,8 @@ class TelescopeDownloadWorker(QThread):
         return fits_files
 
     def _local_path_for(self, file_info: dict) -> str:
-        """Where a telescope file is saved: iTelescope flat in the target folder, others keep their folder."""
-        file_name = file_info['name']
-        if self.telescope_type == 'iTelescope':
-            return os.path.join(self.target_directory, file_name)
-        return os.path.join(self.target_directory, file_info.get('folder_name', 'unknown'), file_name)
+        """Where a telescope file is saved: its telescope folder, under the target folder."""
+        return os.path.join(self.target_directory, file_info.get('folder_name', 'unknown'), file_info['name'])
 
     def _download_one(self, i: int, total: int, file_info: dict, ip: str, tally: "_DownloadTally") -> None:
         """Step 3 (30% to 90%): download, unzip, fix headers, register and (optionally) delete one file."""
@@ -261,7 +248,6 @@ class TelescopeDownloadWorker(QThread):
 
         success, error = smart_telescope_manager.download_file(
             self.telescope_type, ip, file_info, local_path,
-            self.username, self.password,
             progress_callback=lambda progress: not self._stop_requested
         )
 
@@ -371,7 +357,6 @@ class SmartTelescopeDownloadDialog(QDialog):
         self.telescope_list.addItem("SeeStar")
         self.telescope_list.addItem("StellarMate")
         self.telescope_list.addItem("DWARF 3")
-        self.telescope_list.addItem("iTelescope")
         self.telescope_list.addItem("Celestron Origin")
         self.telescope_list.addItem("SFTP")
         self.telescope_list.setCurrentRow(0)
@@ -399,7 +384,7 @@ class SmartTelescopeDownloadDialog(QDialog):
         self.target_dir_edit.setText(default_target_dir)
 
         self.browse_target_button = QPushButton("Browse...")
-        self.browse_target_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.browse_target_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.browse_target_button.clicked.connect(self.browse_target_directory)
 
         target_dir_layout = QHBoxLayout()
@@ -419,9 +404,9 @@ class SmartTelescopeDownloadDialog(QDialog):
         # Buttons
         button_layout = QHBoxLayout()
         self.download_button = QPushButton("Download")
-        self.download_button.setStyleSheet("QPushButton { font-size: 11px; }")
+        self.download_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(11)}px; }}")
         self.cancel_button = QPushButton("Cancel")
-        self.cancel_button.setStyleSheet("QPushButton { font-size: 11px; }")
+        self.cancel_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(11)}px; }}")
 
         button_layout.addStretch()
         button_layout.addWidget(self.download_button)
@@ -482,8 +467,6 @@ class SmartTelescopeDownloadDialog(QDialog):
                 self.hostname_edit.setText("stellarmate.local")
             elif telescope_type == "DWARF 3":
                 self.hostname_edit.setText("dwarf.local")
-            elif telescope_type == "iTelescope":
-                self.hostname_edit.setText("data.itelescope.net")
             elif telescope_type == "Celestron Origin":
                 # Prefer the address saved under Options > Library; the Origin's hotspot default otherwise
                 self.hostname_edit.setText(smart_telescope_manager.get_celestron_hostname() or "192.168.1.208")

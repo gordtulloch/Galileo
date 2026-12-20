@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import logging
 import time
 
-from ._common import _when_visible, _DEFAULT_PORTS, QWidget, guard_loopback_edit, apply_session_connection, share_session_connection
+from ._common import _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.device_ops import disconnect_all, scan_devices
 from galileo.weather_ops import banner_text, format_value, read_device, run_blocking, violations
 
@@ -123,8 +123,7 @@ class AppWindowWeatherPageMixin:
         driver_combo.addItems(driver_choices)
         table.setCellWidget(0, 0, driver_combo)
 
-        server_edit = QLineEdit()
-        guard_loopback_edit(server_edit)
+        server_edit = ServerEdit()
         server_edit.setPlaceholderText("FQDN or IP, e.g. weather.local or 192.168.1.60")
         server_edit.setMaxLength(40)
         table.setCellWidget(0, 1, server_edit)
@@ -708,7 +707,8 @@ class AppWindowWeatherPageMixin:
         # --- the protective stop's settings (SAFE-030, SAFE-040, SAFE-140) ------------------------------
         from galileo.safety_supervisor import MIN_STABLE_S, load_settings, save_settings
         stop_box = QGroupBox("Protective stop")
-        stop_row = QHBoxLayout(stop_box)
+        from galileo.ui.screen_fit import WrapLayout
+        stop_row = WrapLayout(stop_box)
         stop_check = QCheckBox("Park and stop when unsafe")
         roof_check = QCheckBox("Close the roof")
         restart_check = QCheckBox("Restart scheduled sessions")
@@ -720,10 +720,8 @@ class AppWindowWeatherPageMixin:
         stable_spin.setSuffix(" min")
         for widget in (stop_check, roof_check):
             stop_row.addWidget(widget)
-        stop_row.addWidget(QLabel("Lost device grace"))
-        stop_row.addWidget(grace_spin)
-        stop_row.addWidget(QLabel("Safe for"))
-        stop_row.addWidget(stable_spin)
+        stop_row.addGroup(QLabel("Lost device grace"), grace_spin)
+        stop_row.addGroup(QLabel("Safe for"), stable_spin)
         stop_row.addWidget(restart_check)
         stop_row.addStretch(1)
         layout.addWidget(stop_box)

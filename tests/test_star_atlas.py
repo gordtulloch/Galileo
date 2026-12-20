@@ -477,14 +477,16 @@ def test_planning_and_science_sections_carry_their_own_menus(window):
 @pytest.mark.requirement("TC-UI-020")
 @pytest.mark.priority("P2")
 def test_options_has_a_settings_placeholder_for_each_primary_section(window):
-    """Options opens onto one settings page per primary sidebar section, in the same order,
-    each a titled placeholder until its real settings are built (Library's and Plugins' are
+    """Options opens onto General (the application as a whole, UI-040), then one settings page
+    per primary sidebar section, in the same order, each a titled placeholder until its real settings are built (Library's and Plugins' are
     real: see test_lib.py / test_plug.py). Notifications and Plugins are Options-only entries
     appended after the primary sections — they aren't primary sidebar sections."""
     from PySide6 import QtWidgets
     from galileo.ui.app_window import OPTIONS_ITEMS, PRIMARY_SECTIONS
-    assert [i[:2] for i in OPTIONS_ITEMS[:len(PRIMARY_SECTIONS)]] == [s[:2] for s in PRIMARY_SECTIONS]
-    assert OPTIONS_ITEMS[len(PRIMARY_SECTIONS):] == [
+    assert OPTIONS_ITEMS[0][:2] == ("general", "General")
+    section_items = OPTIONS_ITEMS[1:len(PRIMARY_SECTIONS) + 1]
+    assert [i[:2] for i in section_items] == [s[:2] for s in PRIMARY_SECTIONS]
+    assert OPTIONS_ITEMS[len(PRIMARY_SECTIONS) + 1:] == [
         ("notifications", "Notifications", "notifications"), ("connect_link", "Connect Link", "connect_link"),
         ("connect_link_outreach", "Outreach", "connect_link"), ("plugins", "Plugins", "plugins")]
 
@@ -492,7 +494,7 @@ def test_options_has_a_settings_placeholder_for_each_primary_section(window):
         [" ".join(b.text().split()) for b in c.findChildren(QtWidgets.QToolButton)]
         for c in window._nav_columns if c.objectName() == "SecondarySidebar"
     ]
-    expected = [s[1] for s in PRIMARY_SECTIONS] + ["Notifications", "Connect Link", "Outreach", "Plugins"]
+    expected = ["General"] + [s[1] for s in PRIMARY_SECTIONS] + ["Notifications", "Connect Link", "Outreach", "Plugins"]
     # An installed plugin may add its own entry after the core ones.
     assert any(menu[:len(expected)] == expected for menu in menus)
 

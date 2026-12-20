@@ -499,7 +499,7 @@ def test_tc_eqp_foc_050_travel_limits_must_leave_a_range():
 @pytest.mark.priority("P2")
 def test_tc_foc_090_layout_follows_the_frame_shape_unless_chosen(window, page):
     """FOC-090: like the Imaging screen, a portrait frame moves the image to a full-height column on the right
-    and "Choose layout manually" overrides the frame's shape."""
+    and the Portrait / Landscape button overrides the frame's shape."""
     from galileo.ui.imaging import LANDSCAPE, PORTRAIT
     choice = page.layout_choice
     assert choice.orientation == LANDSCAPE and page._image_box.parent() is page._right
@@ -509,10 +509,11 @@ def test_tc_foc_090_layout_follows_the_frame_shape_unless_chosen(window, page):
     ))
     assert _pump(window, lambda: choice.orientation == PORTRAIT)
     assert page._image_box.parent() is page and page._curve_box.parent() is page and not page._right.isVisibleTo(page)
-    choice.check.setChecked(True)
-    choice.combo.setCurrentIndex(0)                     # Landscape, whatever the frame
+    assert choice.button.text() == "Landscape"
+    choice.button.click()                               # Landscape, whatever the frame
     assert choice.orientation == LANDSCAPE and page._image_box.parent() is page._right
-    choice.check.setChecked(False)
+    choice.button.click()                               # back to the frame's own shape: following it again
+    assert choice.manual is None
     assert choice.orientation == PORTRAIT
 
 
@@ -630,7 +631,7 @@ def test_tc_foc_070_options_focus_page_persists_per_pier(window, page):
     from galileo.autofocus import AutofocusParams
     from galileo.observatory import save_autofocus_params
     save_autofocus_params(
-        pier, AutofocusParams(step_size=321, num_points=11, exposure_s=4.5, backlash_compensation=77))
+        pier, AutofocusParams(step_size=321, num_points=11, exposure_s=4.5, backlash_compensation=77, binning=3))
 
     window._on_pier_changed()
 
@@ -638,6 +639,7 @@ def test_tc_foc_070_options_focus_page_persists_per_pier(window, page):
     assert page.points_spin.value() == 11
     assert page.exposure_spin.value() == 4.5
     assert page.backlash_spin.value() == 77
+    assert page.binning_spin.value() == 3
     assert options_page is window._options_page   # built once, reused rather than rebuilt
 
 
@@ -679,9 +681,11 @@ def test_tc_foc_070_editing_the_focus_screen_directly_persists_without_a_save_bu
     page.points_spin.setValue(13)
     page.exposure_spin.setValue(6.5)
     page.backlash_spin.setValue(88)
+    page.binning_spin.setValue(2)
 
     saved = get_autofocus_params(pier)
     assert (saved.step_size, saved.num_points, saved.exposure_s, saved.backlash_compensation) == (444, 13, 6.5, 88)
+    assert saved.binning == 2
 
     # Switch away and back — the screen reloads what was just typed, not the old defaults.
     other_pier = create_pier(create_observatory("Obs FOC-070 Direct Other"), "Other Pier")
@@ -695,6 +699,7 @@ def test_tc_foc_070_editing_the_focus_screen_directly_persists_without_a_save_bu
     assert page.points_spin.value() == 13
     assert page.exposure_spin.value() == 6.5
     assert page.backlash_spin.value() == 88
+    assert page.binning_spin.value() == 2
 
 
 @pytest.mark.requirement("TC-FOC-070")

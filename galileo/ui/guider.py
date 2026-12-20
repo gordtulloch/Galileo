@@ -130,6 +130,7 @@ class GuiderPage(QWidget):
         row.addWidget(self.save_btn)
         layout.addLayout(row)
         self.status_label = QLabel("")
+        self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
 
         content = QWidget()

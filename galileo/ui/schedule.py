@@ -59,6 +59,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from galileo.ui.screen_fit import WrapLayout
 from galileo.ui.schedule_dialogs import (  # noqa: F401  (re-exported: these used to live in this module)
     _EditJobDialog,
     _EditTimeDialog,
@@ -188,7 +189,7 @@ class SchedulePageWidget(QWidget):
         title.setObjectName("PageTitle")
         outer.addWidget(title)
 
-        controls_bar = QHBoxLayout()
+        controls_bar = WrapLayout()
         self._zoom_out_btn = QPushButton("Zoom Out")
         self._zoom_out_btn.clicked.connect(self._zoom_out)
         controls_bar.addWidget(self._zoom_out_btn)
@@ -227,12 +228,14 @@ class SchedulePageWidget(QWidget):
         self._forward_btn.clicked.connect(lambda: self._shift_day(1))
         nav_bar.addWidget(self._forward_btn)
         self._subtitle = QLabel()
+        self._subtitle.setWordWrap(True)
         self._subtitle.setObjectName("PageSubtitle")
         self._subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         nav_bar.addWidget(self._subtitle, 1)
         outer.addLayout(nav_bar)
 
         self._status = QLabel("")
+        self._status.setWordWrap(True)
         self._status.setObjectName("StatusHint")
         outer.addWidget(self._status)
 

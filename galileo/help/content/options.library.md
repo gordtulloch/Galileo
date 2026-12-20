@@ -111,21 +111,6 @@ The fewest calibration frames needed to build a master frame, 2 to 100. More fra
 
 Shows progress windows while masters are built. Turn off for unattended processing.
 
-## iTelescope Configuration
-
-Your account on iTelescope, a remote-telescope service, used by **Download** on the Images screen to fetch your calibrated files.
-
-## iTelescope Username
-<!-- keys: itelescope-configuration-username -->
-Your iTelescope account name.
-
-## iTelescope Password
-<!-- keys: itelescope-configuration-password -->
-Your iTelescope password, used to sign in over FTPS to download files.
-
-## Verify the server's certificate
-When on (the default), Galileo checks that the iTelescope server presents a valid certificate for its name before it sends your password. Turn it off only if connecting fails with a certificate error; the link is then still encrypted but could be intercepted.
-
 ## Celestron Origin Configuration
 
 The address of your Celestron Origin smart telescope, used by **Download** on the Images screen.

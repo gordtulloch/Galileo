@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from ._common import QWidget
 import contextlib
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +105,7 @@ class AppWindowPluginsPageMixin:
         def _update_tag() -> QLabel:
             tag = QLabel("Update available")
             tag.setStyleSheet(
-                "border: none; border-radius: 4px; padding: 1px 6px; font-size: 11px;"
+                f"border: none; border-radius: 4px; padding: 1px 6px; font-size: {fonts.px(11)}px;"
                 " font-weight: bold; color: #ffffff; background: #d9822b;"
             )
             return tag
@@ -171,7 +172,7 @@ class AppWindowPluginsPageMixin:
                         icon_lbl.setStyleSheet("border: none;")
                     else:
                         icon_lbl.setText("★")
-                        icon_lbl.setStyleSheet("font-size: 24px; border: none;")
+                        icon_lbl.setStyleSheet(f"font-size: {fonts.px(24)}px; border: none;")
                     card_outer.addWidget(icon_lbl, 0, Qt.AlignmentFlag.AlignTop)
 
                     right_col = QVBoxLayout()
@@ -179,7 +180,7 @@ class AppWindowPluginsPageMixin:
 
                     header_row = QHBoxLayout()
                     name_lbl = QLabel(f"<b>{record.manifest.name}</b>")
-                    name_lbl.setStyleSheet("border: none; font-size: 13px;")
+                    name_lbl.setStyleSheet(f"border: none; font-size: {fonts.px(13)}px;")
                     header_row.addWidget(name_lbl)
                     header_row.addStretch()
 
@@ -231,7 +232,7 @@ class AppWindowPluginsPageMixin:
                     if self._plugin_has_options(plugin_name):
                         gear_btn = QPushButton("⚙")
                         gear_btn.setFixedWidth(40)
-                        gear_btn.setStyleSheet("padding: 2px 0px; font-size: 16px;")
+                        gear_btn.setStyleSheet(f"padding: 2px 0px; font-size: {fonts.px(16)}px;")
                         gear_btn.setToolTip(f"Open {plugin_name} settings")
                         gear_btn.setAccessibleName("Settings")
                         gear_btn.clicked.connect(
@@ -352,10 +353,24 @@ class AppWindowPluginsPageMixin:
 
         _fetch_thread: _FetchThread | None = None
 
+        def _updates_shown() -> dict[str, str]:
+            """``{plugin name: newer version}`` for the tiles that carry an update tag."""
+            mgr = _mgr()
+            found: dict[str, str] = {}
+            for record in (mgr.list_installed() if mgr else []):
+                newer = _update_entry(record.manifest.name, record.manifest.version)
+                if newer is not None:
+                    found[record.manifest.name] = newer.version
+            return found
+
         def _remember_latest(entries: list) -> None:
+            before = _updates_shown()
             _latest.clear()
             _latest.update({e.name: e for e in entries})
-            _refresh_installed()
+            # Rebuild the Installed tiles only when a tag changes: destroying and re-creating them
+            # while the Marketplace cards are being built is needless widget churn.
+            if _updates_shown() != before:
+                _refresh_installed()
 
         def _populate_market(entries: list, error: str) -> None:
             market_progress.setVisible(False)
@@ -410,7 +425,7 @@ class AppWindowPluginsPageMixin:
                     icon_lbl.setPixmap(px)
                 else:
                     icon_lbl.setText("★")
-                    icon_lbl.setStyleSheet("font-size: 24px; border: none;")
+                    icon_lbl.setStyleSheet(f"font-size: {fonts.px(24)}px; border: none;")
                 card_outer.addWidget(icon_lbl, 0, Qt.AlignmentFlag.AlignTop)
 
                 # Right column: name/meta/description + install button
@@ -419,7 +434,7 @@ class AppWindowPluginsPageMixin:
 
                 header_row = QHBoxLayout()
                 name_lbl = QLabel(f"<b>{entry.name}</b>")
-                name_lbl.setStyleSheet("border: none; font-size: 13px;")
+                name_lbl.setStyleSheet(f"border: none; font-size: {fonts.px(13)}px;")
                 header_row.addWidget(name_lbl)
                 header_row.addStretch()
 

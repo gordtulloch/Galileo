@@ -140,8 +140,8 @@ def test_tc_ui_020_layout_ignores_corrupt_saved_data(tmp_path):
     """UI-020: unknown/duplicate/malformed saved entries are dropped and new panels appended."""
     from galileo.ui.imaging_layout import DEFAULT_ORDER, ImagingLayout, ImagingLayoutStore
 
-    layout = ImagingLayout.from_dict({"order": ["progress", "progress", "bogus", 3, "histogram"], "hidden": ["x", "view"]})
-    assert layout.order[:2] == ["progress", "histogram"]
+    layout = ImagingLayout.from_dict({"order": ["progress", "progress", "bogus", 3, "view"], "hidden": ["x", "view"]})
+    assert layout.order[:2] == ["progress", "view"]
     assert sorted(layout.order) == sorted(DEFAULT_ORDER)
     assert layout.hidden == {"view"}
     assert ImagingLayout.from_dict("junk").is_default()

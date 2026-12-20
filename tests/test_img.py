@@ -359,10 +359,13 @@ def test_tc_img_110_a_stale_off_thread_preview_is_not_shown():
 
 
 def _wait_for_preview_renders(window):
-    """Wait for the Imaging page's debayer re-render threads and deliver their results."""
-    for thread in list(window._imaging_preview_renders):
-        thread.wait(10000)
-    window.app.processEvents()
+    """Wait for the Imaging page's preview renders and deliver their results."""
+    renderer = window._imaging_preview_renderer
+    for _ in range(20):
+        renderer.join(10)
+        window.app.processEvents()
+        if not renderer.busy:
+            break
 
 
 
@@ -409,6 +412,21 @@ def test_tc_img_110_existing_device_configs_table_gains_the_bayer_column(tmp_pat
 
 @pytest.mark.requirement("TC-IMG-120")
 @pytest.mark.priority("P2")
+def test_tc_img_120_settings_column_widens_to_fit_its_controls(window):
+    """IMG-120: the settings column never cuts off its controls, whatever width the Qt version gives them."""
+    from PySide6.QtWidgets import QScrollArea
+    ui = window._imaging_ui
+    panel = ui["settings_panel"]
+    scroll = next(s for s in ui["page"].findChildren(QScrollArea) if s.widget() is panel)
+    ui["capture_button"].setMinimumWidth(380)        # stands in for a style with wider controls
+    panel.layout().activate()
+    ui["layout_state"]["orientation"] = None
+    ui["apply_orientation"]()
+    assert scroll.width() >= panel.minimumSizeHint().width() + scroll.verticalScrollBar().sizeHint().width()
+
+
+@pytest.mark.requirement("TC-IMG-120")
+@pytest.mark.priority("P2")
 def test_tc_img_120_orientation_is_detected_from_the_frame_shape():
     """IMG-120: a frame taller than it is wide is portrait; wider, square or absent is landscape."""
     import numpy as np
@@ -442,13 +460,13 @@ def test_tc_img_120_service_follows_the_frame_unless_the_user_chooses(imaging_se
 @pytest.mark.requirement("TC-IMG-120")
 @pytest.mark.priority("P2")
 def test_tc_img_120_portrait_frame_gives_the_preview_the_right_side_and_docks_the_rest_left(window):
-    """IMG-120: for a portrait frame the preview becomes a full-height column one third of the page wide, the stretch slider/histogram/progress sit to its left; the log pane no longer exists (NOTE-010)."""
+    """IMG-120: for a portrait frame the preview becomes a full-height column one third of the page wide, the progress bar sits to its left; the log pane no longer exists (NOTE-010)."""
     import numpy as np
     ui, service = window._imaging_ui, window._imaging_service
     dock, content = ui["dock_panel"], ui["content"]
     nudge = ui["nudge_group"]
     assert nudge.window() is ui["nudge_dialog"], "the nudge pad lives in the Mount Control dialog, in any layout"
-    secondary = (ui["histogram"], ui["progress"])
+    secondary = (ui["progress"],)
 
     ui["apply_orientation"]()
     assert all(w.parentWidget() is content for w in secondary), "landscape keeps them under the preview"
@@ -488,26 +506,22 @@ def test_tc_img_120_portrait_frame_gives_the_preview_the_right_side_and_docks_th
 
 @pytest.mark.requirement("TC-IMG-120")
 @pytest.mark.priority("P2")
-def test_tc_img_120_manual_checkbox_overrides_the_detected_layout(window):
-    """IMG-120: ticking the manual box lets the user pick portrait or landscape whatever the frame; unticking returns to automatic."""
+def test_tc_img_120_button_overrides_the_detected_layout(window):
+    """IMG-120: the Portrait / Landscape button switches layout whatever the frame; switching back to the frame's shape returns to automatic."""
     import numpy as np
     ui, service = window._imaging_ui, window._imaging_service
-    check, combo = ui["orientation_check"], ui["orientation_combo"]
-    assert not check.isChecked() and not combo.isEnabled()
+    button = ui["orientation_button"]
 
     service.current_frame = np.zeros((200, 300), dtype=np.uint16)      # landscape frame
     ui["apply_orientation"]()
-    check.setChecked(True)
-    assert combo.isEnabled() and combo.currentData() == "landscape", "starts from what is shown, so nothing jumps"
-    assert ui["histogram"].parentWidget() is ui["content"]
+    assert button.text() == "Portrait"
+    button.click()
+    assert service.orientation == "portrait" and button.text() == "Landscape"
+    assert ui["progress"].parentWidget() is ui["dock_panel"]
 
-    combo.setCurrentIndex(combo.findData("portrait"))
-    assert service.orientation == "portrait"
-    assert ui["histogram"].parentWidget() is ui["dock_panel"]
-
-    check.setChecked(False)
-    assert not combo.isEnabled() and service.manual_orientation is None
-    assert ui["histogram"].parentWidget() is ui["content"], "back to following the (landscape) frame"
+    button.click()
+    assert service.manual_orientation is None, "back to following the (landscape) frame"
+    assert ui["progress"].parentWidget() is ui["content"]
 
 
 # ---------------------------------------------------------------------------
@@ -1106,7 +1120,9 @@ async def test_tc_img_150_auto_save_off_keeps_frames_out_of_the_library(library_
 @pytest.mark.requirement("TC-IMG-150")
 @pytest.mark.priority("P2")
 async def test_tc_img_150_a_frame_the_library_refuses_is_kept_and_explained(library_repo, monkeypatch):
-    """IMG-150: a frame that can't be registered stays in the scratch folder and the page is told why."""
+    """IMG-150: a frame that can't be registered stays where it was written (the local save folder by
+    default, IMG-250) and the page is told why."""
+    from galileo import imaging_settings
     from galileo.library.registrar import LibraryRegistrar
     from galileo.ui.imaging import ImagingService
     monkeypatch.setattr(LibraryRegistrar, "register_capture", lambda self, path: None)
@@ -1117,7 +1133,7 @@ async def test_tc_img_150_a_frame_the_library_refuses_is_kept_and_explained(libr
     ids = await service.capture_series(1, 1.0, frame_type="Light")
 
     assert ids == []
-    kept = list(library_repo.scratch.rglob("*.fits"))
+    kept = list(imaging_settings.default_local_save_folder().rglob("*.fits"))
     assert len(kept) == 1 and service.last_saved_path == kept[0]
     assert str(kept[0]) in service.library_note
 
@@ -1576,14 +1592,17 @@ def test_tc_img_170_imaging_options_default_to_auto_and_round_trip(settings_db):
     from galileo.metadata import BITPIX_AUTO
     from galileo.settings_store import set_setting
 
-    defaults = {"bitpix": BITPIX_AUTO, "mosaic_overlap_pct": 10.0, "mosaic_settle_s": 5.0}
+    defaults = {"bitpix": BITPIX_AUTO, "mosaic_overlap_pct": 10.0, "mosaic_settle_s": 5.0,
+                "upload_mode": "local", "local_save_folder": ""}
     assert load_imaging_settings() == defaults
 
     save_imaging_settings({"bitpix": 16, "mosaic_overlap_pct": 25.0, "mosaic_settle_s": 12.0})
-    assert load_imaging_settings() == {"bitpix": 16, "mosaic_overlap_pct": 25.0, "mosaic_settle_s": 12.0}
+    assert load_imaging_settings() == {"bitpix": 16, "mosaic_overlap_pct": 25.0, "mosaic_settle_s": 12.0,
+                                       "upload_mode": "local", "local_save_folder": ""}
 
     set_setting("imaging", "bitpix", "not a real choice")
-    assert load_imaging_settings() == {"bitpix": BITPIX_AUTO, "mosaic_overlap_pct": 25.0, "mosaic_settle_s": 12.0}, "an unrecognised value is not trusted"
+    assert load_imaging_settings() == {"bitpix": BITPIX_AUTO, "mosaic_overlap_pct": 25.0, "mosaic_settle_s": 12.0,
+                                       "upload_mode": "local", "local_save_folder": ""}, "an unrecognised value is not trusted"
 
 
 @pytest.mark.requirement("TC-IMG-170")
@@ -2251,26 +2270,16 @@ def _skewed_frame():
 
 @pytest.mark.requirement("TC-IMG-190")
 @pytest.mark.priority("P2")
-def test_tc_img_190_stretch_level_maps_to_a_half_percent_wide_clip_range():
-    """IMG-190: the slider's full 0..100 range spans 0..2.5% clipped from each tail — halved from
-    the 0..5% first tried, which testing found too coarse (every useful setting sat within the
-    first couple of clicks). DEFAULT_STRETCH_LEVEL is a couple of clicks in on that finer scale."""
+def test_tc_img_190_every_part_of_the_stretch_slider_brightens_the_background():
+    """IMG-190: the slider sets the brightness the sky background is brought to, so each quarter of its
+    travel makes a visible change (the old percentile clip did nearly nothing in its upper half)."""
     import numpy as np
-    from galileo.ui.imaging import _auto_stretch, DEFAULT_STRETCH_LEVEL
-
-    assert DEFAULT_STRETCH_LEVEL == 2
+    from galileo.ui.imaging import _auto_stretch
 
     data = _skewed_frame()
-    default_result = _auto_stretch(data, DEFAULT_STRETCH_LEVEL)
+    medians = [float(np.median(_auto_stretch(data, level))) for level in (0, 25, 50, 75, 100)]
 
-    d = data.astype(np.float32)
-    margin = DEFAULT_STRETCH_LEVEL / 40.0
-    lo, hi = np.percentile(d, margin), np.percentile(d, 100.0 - margin)
-    expected = np.clip((d - lo) / (hi - lo + 1e-9), 0, 1)
-    expected = (expected * 255).astype(np.uint8)
-
-    assert np.array_equal(default_result, expected)
-    assert not np.array_equal(_auto_stretch(data, 0), _auto_stretch(data, 100))
+    assert all(later - earlier > 20 for earlier, later in zip(medians, medians[1:], strict=False)), medians
 
 
 @pytest.mark.requirement("TC-IMG-190")
@@ -2312,21 +2321,23 @@ def test_tc_img_190_set_stretch_clamps_and_marks_the_preview_stale(imaging_servi
 
 @pytest.mark.requirement("TC-IMG-190")
 @pytest.mark.priority("P2")
-def test_tc_img_190_imaging_page_has_a_stretch_slider_above_the_histogram(window):
-    """IMG-190: the Imaging page offers a 0..100 stretch slider, defaulting to the level that
-    reproduces the preview's original fixed clip, so nothing changes for a user who never touches it."""
+def test_tc_img_190_histogram_button_opens_a_window_with_the_stretch_slider(window):
+    """IMG-190: the stretch slider lives in a Histogram window opened from a button beside Crosshair;
+    closing the window releases the button."""
     from galileo.ui.imaging import DEFAULT_STRETCH_LEVEL
     ui = window._imaging_ui
-    slider = ui["stretch_slider"]
-    assert slider.minimum() == 0 and slider.maximum() == 100
-    assert slider.value() == DEFAULT_STRETCH_LEVEL
-    assert window._imaging_service.stretch_level == DEFAULT_STRETCH_LEVEL
+    button, dialog = ui["histogram_button"], ui["histogram_dialog"]
+    assert button.text() == "Histogram" and dialog.isHidden()
+    button.setChecked(True)
+    assert dialog.isVisible()
+    assert (dialog.stretch_slider.minimum(), dialog.stretch_slider.maximum()) == (0, 100)
+    assert dialog.stretch_slider.value() == DEFAULT_STRETCH_LEVEL == window._imaging_service.stretch_level
+    dialog.close()
+    assert not button.isChecked()
 
 
 def _wait_for_stretch_render(window):
-    """Let the Imaging page's debounce timer fire and its worker thread finish (IMG-190)."""
-    QtTest = pytest.importorskip("PySide6.QtTest")
-    QtTest.QTest.qWait(400)
+    """Let the Imaging page's render thread finish (IMG-190)."""
     _wait_for_preview_renders(window)
 
 
@@ -2341,7 +2352,7 @@ def test_tc_img_190_moving_the_slider_updates_the_service_and_re_renders(window)
     service.frame_stats = {"mean": 1.0}
     service._analysed_frame = raw
 
-    slider = window._imaging_ui["stretch_slider"]
+    slider = window._imaging_ui["histogram_dialog"].stretch_slider
     slider.setValue(90)
     _wait_for_stretch_render(window)
 
@@ -2349,6 +2360,95 @@ def test_tc_img_190_moving_the_slider_updates_the_service_and_re_renders(window)
     assert service.current_frame is raw, "the raw frame must be untouched"
     assert service.frame_stats == {"mean": 1.0}, "stretching must not recompute statistics"
     assert service.current_preview is not None and service.current_preview.max() <= 255
+
+
+@pytest.mark.requirement("TC-IMG-190")
+@pytest.mark.priority("P2")
+def test_tc_img_190_dragging_the_slider_renders_one_at_a_time(window):
+    """IMG-190: moves made while a render is running are folded into one further render, so a drag
+    cannot pile up threads (which crashed the application)."""
+    import threading
+    service = window._imaging_service
+    service.current_frame = _skewed_frame()
+    release, calls = threading.Event(), []
+    real = service.render_preview
+
+    def slow():
+        calls.append(service.stretch_level)
+        release.wait(10)
+        return real()
+
+    service.render_preview = slow
+    try:
+        slider = window._imaging_ui["histogram_dialog"].stretch_slider
+        for level in range(1, 41):
+            slider.setValue(level)
+        release.set()
+        _wait_for_preview_renders(window)
+    finally:
+        service.render_preview = real
+
+    assert len(calls) == 2 and calls[-1] == 40, calls
+
+
+# ---------------------------------------------------------------------------
+# TC-IMG-240 — Histogram window
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-IMG-240")
+@pytest.mark.priority("P2")
+def test_tc_img_240_points_set_by_hand_change_only_the_preview(imaging_service):
+    """IMG-240: shadows, midtones and highlights set the preview's transfer curve per channel and
+    report what they clip; the raw frame is untouched and the stretch slider returns to automatic."""
+    import numpy as np
+    from galileo import histogram_stretch as hs
+
+    raw = np.arange(65536, dtype=np.uint16).reshape(256, 256)
+    imaging_service.current_frame = raw
+    imaging_service.set_stretch_params([hs.StretchParams(0.25, 0.5, 0.75)])
+    preview = imaging_service.current_preview
+
+    assert preview.min() == 0 and preview.max() == 255
+    assert (preview == 0).mean() == pytest.approx(0.25, abs=0.01)
+    source = imaging_service.stretch_source()
+    black, white = hs.clipped_percent(source.histograms[0], imaging_service.stretch_params()[0])
+    assert black == pytest.approx(25, abs=0.1) and white == pytest.approx(25, abs=0.1)
+    assert hs.output_histogram(source.histograms[0], imaging_service.stretch_params()[0]).sum() == raw.size
+    assert np.array_equal(imaging_service.current_frame, np.arange(65536, dtype=np.uint16).reshape(256, 256))
+
+    imaging_service.set_stretch(30)
+    assert imaging_service.stretch_manual is None
+
+
+@pytest.mark.requirement("TC-IMG-240")
+@pytest.mark.priority("P2")
+def test_tc_img_240_window_edits_only_the_selected_channels(window):
+    """IMG-240: with a colour frame, the R, G and B buttons choose which channels an edit changes; the
+    window also draws the input and the stretched histogram, and zooms."""
+    import numpy as np
+    service = window._imaging_service
+    service.current_frame = np.random.default_rng(0).integers(0, 60000, (64, 64, 3)).astype(np.uint16)
+    service.set_stretch(50)
+    dialog = window._imaging_ui["histogram_dialog"]
+    window._imaging_ui["histogram_button"].setChecked(True)
+    dialog.channel_buttons[1].setChecked(False)
+    dialog.channel_buttons[2].setChecked(False)
+    before = service.stretch_params()
+
+    dialog.spins["shadows"].setValue(0.1)
+    _wait_for_preview_renders(window)
+
+    after = service.stretch_params()
+    assert after[0].shadows == pytest.approx(0.1) and after[1:] == before[1:]
+    assert dialog.stretch_value.text() == "Manual"
+    for index in (1, 0):
+        dialog.show_combo.setCurrentIndex(index)
+        dialog.plot.grab()
+    dialog.zoom_slider.setValue(300)
+    assert dialog.plot.zoom == pytest.approx(8)
+    dialog.linear_button.click()
+    assert service.stretch_params()[0].shadows == 0 and service.stretch_params()[0].midtones == 0.5
+    dialog.close()
 
 
 # ---------------------------------------------------------------------------
@@ -2607,24 +2707,17 @@ async def test_tc_img_220_annotated_frames_never_reach_the_library(library_repo,
 @pytest.mark.requirement("TC-UI-020")
 @pytest.mark.priority("P2")
 def test_tc_ui_020_imaging_page_applies_and_persists_panel_layout(window, tmp_path, monkeypatch):
-    """UI-020: the Imaging page hides/reorders panels from the saved layout at start-up,
-    and the View panel no longer offers a Panels button."""
-    from PySide6.QtWidgets import QPushButton
+    """UI-020: the Imaging page hides panels from the saved layout at start-up, and the View panel no
+    longer offers a Panels button."""
+    from PySide6.QtWidgets import QProgressBar, QPushButton
     from galileo.ui.imaging_layout import ImagingLayout, ImagingLayoutStore
 
     saved = ImagingLayout()
-    saved.set_visible("histogram", False)
-    saved.move("progress", -5)
+    saved.set_visible("progress", False)
     ImagingLayoutStore().save(saved)
 
     page = window._build_imaging_page()
-    hist = next(w for w in page.findChildren(window.QtWidgets.QWidget) if type(w).__name__ == "_HistogramWidget")
-    assert hist.isHidden()
-    lay = hist.parentWidget().layout()
-    names = [lay.itemAt(i).widget() for i in range(lay.count())]
-    stretch_idx = next(i for i, w in enumerate(names) if w is not None and w.findChildren(window.QtWidgets.QSlider))
-    assert not any(w.__class__.__name__ == "QLabel" and w.text() == "Log" for w in names if w is not None)
-    assert stretch_idx >= 0
+    assert page.findChild(QProgressBar).parentWidget().isHidden()
     assert not any(b.text() == "Panels…" for b in page.findChildren(QPushButton))
 
 
@@ -2755,6 +2848,19 @@ def test_tc_img_130_mount_control_button_opens_the_nudge_dialog_in_front_of_the_
     button.click()
     assert dialog.isVisible() and ui["nudge_group"].isVisibleTo(dialog)
     dialog.hide()
+
+
+@pytest.mark.requirement("TC-IMG-130")
+@pytest.mark.priority("P2")
+def test_tc_img_130_mount_control_dialog_stays_open_when_the_imaging_page_is_left(window):
+    """IMG-130: leaving the Imaging screen does not close the Mount Control window."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+    ui = window._imaging_ui
+    ui["mount_control_btn"].click()
+    QApplication.sendEvent(ui["page"], QEvent(QEvent.Type.Hide))
+    assert ui["nudge_dialog"].isVisible()
+    ui["nudge_dialog"].hide()
 
 
 @pytest.mark.requirement("TC-IMG-130")
@@ -3063,3 +3169,36 @@ async def test_tc_img_030_manual_flat_posts_its_average_adu(imaging_service, mon
     for other in ("Light", "Dark", "Flat Dark"):
         await imaging_service.capture_and_preview(duration=2.0, frame_type=other)
     assert posted == []
+
+
+@pytest.mark.requirement("TC-IMG-250")
+@pytest.mark.priority("P2")
+@pytest.mark.parametrize(("mode", "auto_save", "in_folder", "in_library"), [
+    ("local", True, 0, 1), ("both", True, 1, 1), ("download", True, 0, 1),
+    ("local", False, 1, 0), ("both", False, 1, 0), ("download", False, 0, 0),
+])
+async def test_tc_img_250_the_save_mode_decides_what_stays_in_the_folder(
+        library_repo, tmp_path, mode, auto_save, in_folder, in_library):
+    """IMG-250: Save Local hands the folder's file to the Library, Both also keeps a copy, Download keeps none."""
+    from galileo.imaging_settings import load_imaging_settings, save_imaging_settings
+    from galileo.library.models import fitsFile
+    from galileo.ui.imaging import ImagingService
+    folder = tmp_path / "local"
+    settings = load_imaging_settings()
+    save_imaging_settings({**settings, "upload_mode": mode, "local_save_folder": str(folder)})
+    try:
+        service = ImagingService(camera=_CountingCamera())
+        service.auto_save_to_library = auto_save
+        await service.capture_series(1, 1.0)
+        assert len(list(folder.glob("*.fits"))) == in_folder
+        assert fitsFile.select().count() == in_library
+    finally:
+        save_imaging_settings(settings)
+
+
+@pytest.mark.requirement("TC-IMG-250")
+@pytest.mark.priority("P2")
+def test_tc_img_250_save_local_is_the_default():
+    """IMG-250: an unset save mode means Save Local."""
+    from galileo.imaging_settings import DEFAULTS
+    assert DEFAULTS["upload_mode"] == "local"

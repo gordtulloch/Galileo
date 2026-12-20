@@ -253,9 +253,10 @@ class FocusPage(QWidget):
         self._subtract_dark = False
         self._dark_rig: dict = {}
         self._dark_exposure: dict = {}
+        self._dark_binning: dict = {}
         self._exposure_timer = QTimer(self)
         self._exposure_timer.timeout.connect(self._update_exposure_bar)
-        # True while ``reload()`` is setting the step/points/exposure/backlash spin boxes from a
+        # True while ``reload()`` is setting the step/points/exposure/backlash/binning spin boxes from a
         # saved Pier's settings, so those set-calls' own ``valueChanged`` signals don't immediately
         # save the just-loaded values right back (and, for a Pier with none saved yet, don't create
         # a settings row out of the defaults just by looking at it).
@@ -305,6 +306,7 @@ class FocusPage(QWidget):
         title.setObjectName("PageTitle")
         layout.addWidget(title)
         self.status_label = QLabel(_IDLE_STATUS)
+        self.status_label.setWordWrap(True)
         self.status_label.setProperty("helpKey", "status")
         layout.addWidget(self.status_label)
 
@@ -315,7 +317,7 @@ class FocusPage(QWidget):
         self._content.addWidget(self._right, 1)
         layout.addLayout(self._content, 1)
         self.layout_choice = FrameLayoutChoice(self, self._image_box, self._apply_orientation)
-        self._left_layout.insertWidget(self._left_layout.count() - 1, self.layout_choice.group)
+        self._zoom_toolbar.insertWidget(1, self.layout_choice.button)     # beside Fit
 
     def _build_left_column(self) -> QWidget:
         column = QWidget()
@@ -400,6 +402,13 @@ class FocusPage(QWidget):
         self.exposure_spin.setToolTip("Exposure time of each frame measured during the sweep.")
         self.exposure_spin.valueChanged.connect(self._save_autofocus_params)
         grid.addWidget(self.exposure_spin, 1, 1)
+        grid.addWidget(QLabel("Binning:"), 1, 2)
+        self.binning_spin = QSpinBox()
+        self.binning_spin.setRange(1, 4)
+        self.binning_spin.setValue(AutofocusParams.binning)
+        self.binning_spin.setToolTip("Camera binning (both axes) for the focus exposures; 1 is unbinned.")
+        self.binning_spin.valueChanged.connect(self._save_autofocus_params)
+        grid.addWidget(self.binning_spin, 1, 3)
         grid.addWidget(QLabel("Gain:"), 2, 0)
         self.gain_spin = QSpinBox()
         self.gain_spin.setRange(0, 100000)
@@ -493,7 +502,8 @@ class FocusPage(QWidget):
         column.setSpacing(8)
         self.image_view = FocusImageView()
         self.image_view.setProperty("helpKey", "frame")
-        column.addLayout(build_zoom_toolbar(self.image_view))
+        self._zoom_toolbar = build_zoom_toolbar(self.image_view)
+        column.addLayout(self._zoom_toolbar)
         column.addWidget(self.image_view, 1)
 
         self._curve_box = QWidget()
@@ -571,10 +581,12 @@ class FocusPage(QWidget):
         if rig is None:
             return None, "Subtract dark: the telescope and camera are not known."
         from galileo.dark_master import dark_for_frame
-        return dark_for_frame(rig[0], rig[1], self._dark_exposure.get(key), 1, 1, np.shape(frame))
+        binning = self._dark_binning.get(key, 1)
+        return dark_for_frame(rig[0], rig[1], self._dark_exposure.get(key), binning, binning, np.shape(frame))
 
     def _on_exposure_started_event(self, event) -> None:
         self._dark_exposure[event.payload.get("pier_key")] = float(event.payload.get("duration_s", 0.0))
+        self._dark_binning[event.payload.get("pier_key")] = int(event.payload.get("binning", 1))
         self._exposure_started.emit(event.payload.get("pier_key"), float(event.payload.get("duration_s", 0.0)))
 
     def _on_frame_event(self, event) -> None:
@@ -801,7 +813,7 @@ class FocusPage(QWidget):
         service = self._services[key] = AutofocusService(
             camera=camera, focuser=focuser, exposure_s=self.exposure_spin.value(),
             backlash_compensation=self.backlash_spin.value(), pier_key=key,
-            gain=self.gain_spin.value(), offset=self.offset_spin.value(),
+            gain=self.gain_spin.value(), offset=self.offset_spin.value(), binning=self.binning_spin.value(),
         )
         self._sync_buttons()
         threading.Thread(
@@ -927,7 +939,7 @@ class FocusPage(QWidget):
         from galileo.autofocus import AutofocusService
         service = AutofocusService(
             camera=camera, exposure_s=self.exposure_spin.value(), pier_key=key,
-            gain=self.gain_spin.value(), offset=self.offset_spin.value(),
+            gain=self.gain_spin.value(), offset=self.offset_spin.value(), binning=self.binning_spin.value(),
         )
         if self._subtract_dark:
             self._remember_rig(key)
@@ -1081,13 +1093,14 @@ class FocusPage(QWidget):
                 self.points_spin.setValue(params.num_points)
                 self.exposure_spin.setValue(params.exposure_s)
                 self.backlash_spin.setValue(params.backlash_compensation)
+                self.binning_spin.setValue(params.binning)
             finally:
                 self._loading_settings = False
         self._redraw_from_last(key)
         self._sync_buttons()
 
     def _save_autofocus_params(self) -> None:
-        """Persist the step/points/exposure/backlash controls as this Pier's saved
+        """Persist the step/points/exposure/backlash/binning controls as this Pier's saved
         autofocus defaults as soon as the user changes one, so they're there again
         next time the screen (or Options > Focus, which reads the same record) loads —
         not only when explicitly saved from Options > Focus."""
@@ -1101,6 +1114,7 @@ class FocusPage(QWidget):
         save_autofocus_params(pier, AutofocusParams(
             step_size=self.step_spin.value(), num_points=self.points_spin.value(),
             exposure_s=self.exposure_spin.value(), backlash_compensation=self.backlash_spin.value(),
+            binning=self.binning_spin.value(),
         ))
         refresh = getattr(self._window, "_focus_settings_refresh", None)
         if refresh is not None:

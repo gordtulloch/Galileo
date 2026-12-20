@@ -61,7 +61,8 @@ class SolveBuildMixin(_MixinBase):
         upper = QVBoxLayout(self._image_box)
         upper.setContentsMargins(0, 0, 0, 0)
         self.image_view = SolveImageView()
-        upper.addLayout(self._build_image_tools())
+        self._zoom_toolbar = self._build_image_tools()
+        upper.addLayout(self._zoom_toolbar)
         upper.addWidget(self.image_view, 1)
         self._results_box = QWidget()
         lower = QVBoxLayout(self._results_box)
@@ -72,7 +73,7 @@ class SolveBuildMixin(_MixinBase):
         self._right_layout.addWidget(self._results_box, 2)
         root.addWidget(self._right, 1)
         self.layout_choice = FrameLayoutChoice(self, self._image_box, self._apply_orientation)
-        self._left_layout.insertWidget(self._left_layout.count() - 1, self.layout_choice.group)
+        self._zoom_toolbar.insertWidget(1, self.layout_choice.button)     # beside Fit
 
     def _apply_orientation(self, orientation: str) -> None:
         """Landscape: the frame above the results, right of the controls. Portrait: the results
@@ -347,7 +348,9 @@ class SolveBuildMixin(_MixinBase):
         results = QWidget()
         layout = QVBoxLayout(results)
         layout.setContentsMargins(6, 6, 6, 6)
-        layout.addWidget(QLabel("The results of each solve, from Capture & Solve, Load & Slew, or any other part of Galileo, appear below."))
+        intro = QLabel("The results of each solve, from Capture & Solve, Load & Slew, or any other part of Galileo, appear below.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self._results_splitter = splitter

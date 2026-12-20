@@ -194,7 +194,7 @@ Driver chooses Alpaca or INDI. Server is the name or network address of the comp
 
 > PAUSE: 6
 
-One rule catches people out. Galileo refuses the address localhost, and the numeric loopback address, even when the server is on the same computer. Use the computer's real name or its address on your network. The reason is that a saved address has to mean the same computer from every Galileo installation that shares it.
+The server field starts as localhost, which is right when the server is on this computer. Otherwise enter that computer's name or its address on your network. If several Galileo installations share settings, use the real name, because localhost means a different computer on each.
 
 Then press Scan. Galileo asks the server what it offers and fills the Device list. Choose your device, press Connect, and press Save. Nothing is remembered until you press Save.
 
@@ -260,7 +260,7 @@ Set your travel limits. Move to each safe end and press Set Min and Set Max, and
 
 > SCREEN: Rotator page.
 
-The Rotator page turns the camera to an angle, sets zero, reverses direction and sets backlash. It can also derotate continuously, which cancels the field rotation you get on an altitude-azimuth mount.
+The Rotator page turns the camera to an angle, sets zero, reverses direction and sets backlash.
 
 > PAUSE: 6
 
@@ -376,7 +376,7 @@ On Linux, a camera that's detected but won't open often needs permission rules i
 
 > PAUSE: 9
 
-If automatic connection fails, Galileo shows a notice with the reason, and the log has the detail. A saved address marked in red is one using localhost, which needs replacing.
+If automatic connection fails, Galileo shows a notice with the reason, and the log has the detail.
 
 ## 24. Smart telescopes
 

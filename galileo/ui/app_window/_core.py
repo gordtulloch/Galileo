@@ -14,6 +14,9 @@ from ._common import _NEW_OBSERVATORY_LABEL, _MANUAL_URL, PRIMARY_SECTIONS, OPTI
 from ._widgets import _NavColumn
 from galileo import community
 from galileo.ui.help import SCREEN_PROPERTY, HelpController, tag_help_screen
+from galileo.ui import fonts
+if _HAS_QT:
+    from galileo.ui.screen_fit import ElidedComboBox, PageStack, install_screen_fit, scroll_sidebar, scroll_when_too_small, size_to_current_page
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +43,7 @@ class AppWindowCoreMixin:
         if not _HAS_QT:
             return
 
+        fonts.load()    # before anything is styled
         from galileo.ui.theme import ThemeManager
         self._theme = ThemeManager()
         self._nav_columns: list[_NavColumn] = []
@@ -131,11 +135,14 @@ class AppWindowCoreMixin:
         self._primary_stack, primary_sidebar = cast("AppWindowState", self)._build_primary_nav()
         self._primary_nav = primary_sidebar
         cast("AppWindowState", self)._apply_horizon()     # the top bar picked the Observatory before the pages existed
-        root.addWidget(primary_sidebar)
-        root.addWidget(self._primary_stack, 1)
+        # Sidebar and pages scroll separately, so a tall sidebar never scrolls the page on a short screen.
+        root.addWidget(scroll_sidebar(primary_sidebar))
+        size_to_current_page(self._primary_stack)
+        root.addWidget(scroll_when_too_small(self._primary_stack), 1)
         outer.addWidget(body, 1)
 
         self._window.setCentralWidget(central)
+        install_screen_fit(self._window)
         self._plugin_manager.site_provider = cast("AppWindowState", self)._plugin_site_location
         cast("AppWindowState", self)._build_plugin_docks()
         self._plugin_manager.add_change_listener(cast("AppWindowState", self)._on_plugins_changed)
@@ -196,19 +203,19 @@ class AppWindowCoreMixin:
             self._window.setWindowOpacity(1.0)
 
     def _build_top_bar(self: AppWindowState) -> QWidget:
-        from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QComboBox, QPushButton, QCheckBox
+        from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QPushButton, QCheckBox
         from PySide6.QtCore import QTimer
 
         bar = QWidget()
         bar.setObjectName("TopBar")
-        bar.setFixedHeight(42)
+        bar.setFixedHeight(fonts.taller(42))
+        self._top_bar = bar
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(14, 4, 14, 4)
         layout.setSpacing(8)
 
         layout.addWidget(QLabel("Observatory:"))
-        self._observatory_combo = QComboBox()
-        self._observatory_combo.setMinimumWidth(180)
+        self._observatory_combo = ElidedComboBox()
         self._observatory_combo.addItem(_NEW_OBSERVATORY_LABEL)
         self._observatory_combo.activated.connect(self._on_observatory_activated)
         layout.addWidget(self._observatory_combo)
@@ -236,8 +243,7 @@ class AppWindowCoreMixin:
 
         self._pier_label = QLabel("Pier:")
         layout.addWidget(self._pier_label)
-        self._pier_combo = QComboBox()
-        self._pier_combo.setMinimumWidth(180)
+        self._pier_combo = ElidedComboBox()
         self._pier_combo.setEnabled(False)
         self._pier_combo.activated.connect(self._on_pier_activated)
         layout.addWidget(self._pier_combo)
@@ -294,8 +300,7 @@ class AppWindowCoreMixin:
         self._optics_label = QLabel("Optics:")
         self._optics_label.setVisible(False)
         layout.addWidget(self._optics_label)
-        self._optics_combo = QComboBox()
-        self._optics_combo.setMinimumWidth(220)
+        self._optics_combo = ElidedComboBox()
         self._optics_combo.setVisible(False)
         self._optics_combo.activated.connect(self._on_optics_activated)
         layout.addWidget(self._optics_combo)
@@ -310,8 +315,7 @@ class AppWindowCoreMixin:
         self._camera_label = QLabel("Camera:")
         self._camera_label.setVisible(False)
         layout.addWidget(self._camera_label)
-        self._camera_combo = QComboBox()
-        self._camera_combo.setMinimumWidth(180)
+        self._camera_combo = ElidedComboBox()
         self._camera_combo.setVisible(False)
         self._camera_combo.activated.connect(self._on_camera_activated)
         layout.addWidget(self._camera_combo)
@@ -321,6 +325,7 @@ class AppWindowCoreMixin:
         # The selected Pier's current object (IMG-140): whatever was last picked in the Star Atlas.
         self._current_object_label = QLabel()
         self._current_object_label.setObjectName("CurrentObjectLabel")
+        self._current_object_label.setMinimumWidth(1)   # clipped rather than widening the window
         self._current_object_label.setToolTip(
             "The current object of this Pier, set by selecting an item in the Star Atlas. Captured frames "
             "are named after it, and Solve's Slew to Target slews to it.")
@@ -387,6 +392,7 @@ class AppWindowCoreMixin:
             item_id: (lambda label=label: self._build_placeholder_page(f"{label} settings"))
             for item_id, label, _icon in OPTIONS_ITEMS
         }
+        option_builders["general"] = self._build_general_settings_page
         option_builders["library"] = self._build_library_settings_page
         option_builders["star_atlas"] = self._build_star_atlas_settings_page
         option_builders["planning"] = self._build_planning_settings_page
@@ -975,7 +981,7 @@ class AppWindowCoreMixin:
         (the same layout as Equipment): one page per ``(id, label, icon)`` in
         ``items``, built by ``builders[id]`` or, if none is given, a
         placeholder."""
-        from PySide6.QtWidgets import QWidget, QHBoxLayout, QStackedWidget
+        from PySide6.QtWidgets import QWidget, QHBoxLayout
 
         page = QWidget()
         page.setObjectName("SubmenuPage")
@@ -985,7 +991,7 @@ class AppWindowCoreMixin:
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        stack = QStackedWidget()
+        stack = PageStack()
         subpages: dict[str, QWidget] = {}
 
         def build_subpage(item_id: str, label: str, builder) -> QWidget:
@@ -1034,11 +1040,12 @@ class AppWindowCoreMixin:
             stack.removeWidget(sub)
             sub.deleteLater()
 
+        size_to_current_page(stack)   # a tall subpage must not make the short ones scroll
         page._add_subpage = add_subpage
         page._remove_subpage = remove_subpage
         page._has_subpage = lambda item_id: item_id in subpages
 
-        layout.addWidget(secondary)
+        layout.addWidget(scroll_sidebar(secondary))
         layout.addWidget(stack, 1)
         return page
 
@@ -1057,6 +1064,70 @@ class AppWindowCoreMixin:
                 "This plugin panel failed to load — see the log for details. "
                 "Reinstall or remove the plugin in Options › Plugins.",
             )
+
+    def _build_general_settings_page(self: AppWindowState) -> QWidget:
+        """Options > General: settings for the application as a whole (UI-040)."""
+        from PySide6.QtWidgets import QFormLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget
+
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(10)
+        heading = QLabel("General")
+        heading.setObjectName("PageTitle")
+        layout.addWidget(heading)
+
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+        size_spin = QSpinBox()
+        size_spin.setRange(fonts.MINIMUM, fonts.MAXIMUM)
+        size_spin.setSuffix(" pt")
+        size_spin.setKeyboardTracking(False)   # typing "14" must not apply "1" on the way
+        size_spin.setValue(fonts.size())
+        size_spin.setToolTip("The size of Galileo's text (UI-040).")
+        form.addRow("Font size", size_spin)
+        reset_btn = QPushButton("Reset to default")
+        reset_btn.setToolTip("Go back to the default font size for this computer.")
+        form.addRow("", reset_btn)
+        layout.addLayout(form)
+
+        note = QLabel("A few labels and buttons pick up a new size after Galileo restarts.")
+        note.setObjectName("PageSubtitle")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addStretch(1)
+
+        def _changed(value: int) -> None:
+            if not fonts.set_size(value):
+                logger.warning("The font size could not be saved")
+            self._apply_font_size()
+
+        def _reset() -> None:
+            fonts.reset()
+            size_spin.blockSignals(True)
+            size_spin.setValue(fonts.size())
+            size_spin.blockSignals(False)
+            self._apply_font_size()
+
+        size_spin.valueChanged.connect(_changed)
+        reset_btn.clicked.connect(_reset)
+        return page
+
+    def _apply_font_size(self: AppWindowState) -> None:
+        """Restyle for the current font size and resize the bars that hold text."""
+        from PySide6.QtWidgets import QToolButton
+
+        self._theme.set_theme(self._theme.current_theme)
+        self._top_bar.setFixedHeight(fonts.taller(42))
+        for column in self._window.findChildren(_NavColumn):
+            column.setFixedWidth(fonts.nav_width())
+            for button in column.findChildren(QToolButton):
+                height = button.property("designHeight")
+                if height:
+                    button.setMinimumHeight(fonts.taller(int(height)))
+            area = column.parentWidget().parentWidget()     # column -> viewport -> scroll area
+            if area is not None and area.objectName() == "SidebarScroll":
+                area.setFixedWidth(fonts.nav_width())
 
     def _build_placeholder_page(
         self: AppWindowState,

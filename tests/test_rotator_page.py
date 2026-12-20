@@ -6,22 +6,19 @@
 Drives the real Qt widgets with a fake rotator adapter — the first UI-level
 tests in the suite — covering the parts a user sees and touches: the shared
 connection line every Equipment page has, connect/status display, Goto,
-Reverse, backlash availability, and the derotation target/rate readout. The
-reference layout is assets/samples/rot.png; EQP-ROT-010 covers the position
-display and move commands.
+Reverse and backlash availability. EQP-ROT-010 covers the position display and
+move commands. Field derotation is not on the screen in the initial release.
 """
 
 from __future__ import annotations
 
 import os
-import re
 
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
-from galileo import derotation
 from galileo.exceptions import DevicePropertyError
 
 
@@ -104,8 +101,7 @@ def test_tc_eqp_rot_010_page_keeps_the_shared_connection_line(window):
     assert [combos[0].itemText(i) for i in range(combos[0].count())] == ["Alpaca", "INDI"]
     for text in ("Scan", "Connect", "Save"):
         _button(page, text)
-    # ...plus the derotation-screen controls from the reference layout.
-    for text in ("Goto", "Set Current Position as Zero", "Start Derotation", "Browse Folder", "Sync"):
+    for text in ("Goto", "Set Current Position as Zero"):
         _button(page, text)
     _find(page, QtWidgets.QCheckBox, "Reverse")
 
@@ -156,63 +152,14 @@ def test_tc_eqp_rot_010_backlash_only_enabled_when_the_driver_supports_it(window
     slider = next(s for s in page.findChildren(QtWidgets.QSlider) if s.maximum() == 1000)
     assert slider.isEnabled() and slider.value() == 5         # driver's 0.5 shown in tenths
     slider.setValue(25)
-    # Two "OK" buttons: backlash (added first) and derotation-rate correction.
     next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "OK").click()
     assert ("set_backlash", 2.5) in rotator.calls
 
 
-@pytest.mark.priority("P3")
-def test_derotation_target_gives_altaz_and_a_signed_rate_that_reverse_flips(window):
-    """A target on the meridian 30° from the zenith reads alt 60°, and Ω·cos(lat)·cos(az)/cos(alt) = −Ω at lat 60°."""
-    import datetime
-    rotator = FakeRotator()
-    page = _connect(window, rotator)
-
-    lat, lon = [s for s in page.findChildren(QtWidgets.QDoubleSpinBox) if s.suffix() in ("° N", "° E")]
-    lat.setValue(60.0)
-    lon.setValue(0.0)
-    lst_hours = derotation.local_sidereal_deg(datetime.datetime.now(datetime.UTC), 0.0) / 15.0
-    _, h, m, s = derotation.to_sexagesimal(lst_hours)
-    ints = list(page.findChildren(QtWidgets.QSpinBox))
-    ra_h, ra_m, dec_d = next(w for w in ints if w.suffix() == " h"), next(w for w in ints if w.suffix() == " m"), \
-        next(w for w in ints if w.suffix() == " °")
-    ra_s = next(w for w in page.findChildren(QtWidgets.QDoubleSpinBox) if w.suffix() == " s")
-    ra_h.setValue(h)
-    ra_m.setValue(m)
-    ra_s.setValue(s)
-    dec_d.setValue(30)
-
-    labels = [w.text() for w in page.findChildren(QtWidgets.QLabel)]
-    assert any(re.fullmatch(r"60\.\d\d°", t) for t in labels)   # altitude
-    assert any(t.startswith("-0.25") for t in labels)            # rate, deg/min
-
-    _find(page, QtWidgets.QCheckBox, "Reverse").click()       # reversing flips the derotation direction
-    labels = [w.text() for w in page.findChildren(QtWidgets.QLabel)]
-    assert any(t.startswith("0.25") for t in labels)
-
-
-@pytest.mark.priority("P3")
-def test_start_derotation_needs_a_target_then_locks_goto_while_running(window):
-    """Start with no target is refused; with a target it toggles to Stop and locks Goto/Set-as-Zero."""
-    import datetime
-    page = _connect(window, FakeRotator())
-    _button(page, "Start Derotation").click()
-    assert window.boxes and window.boxes[-1] == "No target"
-
-    lat, lon = [s for s in page.findChildren(QtWidgets.QDoubleSpinBox) if s.suffix() in ("° N", "° E")]
-    lat.setValue(60.0)
-    lon.setValue(0.0)
-    lst_hours = derotation.local_sidereal_deg(datetime.datetime.now(datetime.UTC), 0.0) / 15.0
-    _, h, m, _s = derotation.to_sexagesimal(lst_hours)
-    ints = page.findChildren(QtWidgets.QSpinBox)
-    next(w for w in ints if w.suffix() == " h").setValue(h)
-    next(w for w in ints if w.suffix() == " m").setValue(m)
-    next(w for w in ints if w.suffix() == " °").setValue(30)
-
-    _button(page, "Start Derotation").click()
-    stop = _button(page, "Stop Derotation")
-    assert not _button(page, "Goto").isEnabled() and not _button(page, "Set Current Position as Zero").isEnabled()
-
-    stop.click()
-    _button(page, "Start Derotation")                          # button text is restored
-    assert _button(page, "Goto").isEnabled() and _button(page, "Set Current Position as Zero").isEnabled()
+@pytest.mark.requirement("TC-EQP-ROT-010")
+@pytest.mark.priority("P2")
+def test_tc_eqp_rot_010_page_offers_no_derotation(window):
+    """EQP-ROT-010: derotation is left out of the initial release, so the page shows none of it."""
+    page = window._build_rotator_page()
+    shown = [w.text() for cls in (QtWidgets.QPushButton, QtWidgets.QLabel) for w in page.findChildren(cls)]
+    assert not [t for t in shown if "derotat" in t.lower() or t in ("Sync", "Browse Folder", "Latitude")]

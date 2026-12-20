@@ -514,3 +514,12 @@ def test_tc_foc_010_low_hfr_from_few_stars_is_ignored():
     assert unreliable_points([2.0], [0]) == [True]    # no stars at all: only the placeholder HFR
     assert unreliable_points([2.0, 3.0], [-1, -1]) == [False, False]   # not measured: not judged
     assert unreliable_points([], []) == []
+
+
+@pytest.mark.requirement("TC-FOC-070")
+@pytest.mark.priority("MVP")
+def test_tc_foc_070_binning_reaches_the_camera():
+    """FOC-070: the configured binning is passed with the focus exposures; 1 leaves it to the adapter."""
+    from galileo.autofocus import AutofocusService
+    assert AutofocusService(binning=2)._exposure_options() == {"binning": 2}
+    assert AutofocusService()._exposure_options() == {}

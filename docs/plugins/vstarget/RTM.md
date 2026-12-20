@@ -38,7 +38,7 @@ This RTM maps every numbered requirement in [this plugin's SRS](SRS.md) to the S
 | `VST-030` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-030` |
 | `VST-040` | P2 | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-040` |
 | `VST-050` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-050` |
-| `VST-060` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-060` |
+| `VST-060` | — | Retired; superseded by `VST-100` | — | — |
 | `VST-070` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-070` |
 | `VST-080` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-080` |
 | `VST-090` | MVP | SDD 3.1 `galileo.plugins.vstarget.planning` | Test | `TC-VST-090` |

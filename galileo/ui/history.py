@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from galileo.history import SessionHistory, get_history
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ class _MetricsChart(QWidget):
         painter.fillRect(self.rect(), QColor("#1a1a1a"))
         foreground = QColor("#cccccc")
         font = QFont(painter.font())
-        font.setPointSizeF(8.0)
+        font.setPointSizeF(fonts.pt(8.0))
         painter.setFont(font)
         painter.setPen(foreground)
         plot = QRectF(44, 18, self.width() - 96, self.height() - 40)

@@ -71,7 +71,7 @@ PSD constraints PC1–PC7 apply and are not restated, except where a requirement
 | C2 replicable-table registry | A model declares itself replicable with its natural key and node-local fields. **Core SRS `REPL-030`, `040`.** |
 | C3 settings-changed event | Published on the event bus after a bulk apply. **Core SRS `REPL-050`.** |
 | C4 busy signal | The session executor exposes whether a session is running. **Core SRS `REPL-060`.** |
-| C5 loopback guard | Device and PHD2 addresses may not be `localhost`, `127.0.0.0/8`, `::1` or `0.0.0.0` (only loopback; D10). **Core SRS `PROF-130`, `GUIDE-100`.** |
+| C5 loopback guard | PHD2 addresses may not be `localhost`, `127.0.0.0/8`, `::1` or `0.0.0.0` (only loopback; D10). Device addresses may be, and default to `localhost`. **Core SRS `GUIDE-100`, `PROF-130`.** |
 | C6 sync tables | Core owns, by numbered migration, the tables NodeConnect needs (outbox, inbox, snapshots, run reports, transfer queue, peer state) and offers them to the plugin through a port. **Core SRS `REPL-070`.** |
 | C7 Library location state | `fitsFile` records whether the file is *Local* or *On Master*, with retrieval support, alongside the existing cloud-backed state. **Core SRS `LIB-200`–`220`; session-history transfer form `HIST-050`.** |
 | Library ingest (`LIB-*`) | The Master receives transferred frames through the normal Library ingest path. |

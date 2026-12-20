@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainte
 from galileo.planning import minor_bodies as mb
 from galileo.planning import sky_survey
 from galileo.planning import star_atlas as sa
+from galileo.ui import fonts
 
 
 # Sky colour by the Sun's altitude (degrees): night → twilight → day.
@@ -358,7 +359,7 @@ class StarAtlasPaintMixin(_MixinBase):
         if not self.show_labels:
             return
         font = QFont(p.font())
-        font.setPointSizeF(8.5)
+        font.setPointSizeF(fonts.pt(8.5))
         font.setBold(False)
         p.setFont(font)
         p.setPen(_LABEL_COLOR)
@@ -410,7 +411,7 @@ class StarAtlasPaintMixin(_MixinBase):
         if not marked:
             return
         font = QFont(p.font())
-        font.setPointSizeF(8.5)
+        font.setPointSizeF(fonts.pt(8.5))
         font.setBold(True)
         p.setFont(font)
         px_per_arcmin = vp.scale * 2.0 * math.tan(math.radians(1.0 / 60.0) / 2.0)
@@ -442,7 +443,7 @@ class StarAtlasPaintMixin(_MixinBase):
         if not self.show_pier_markers:
             return
         font = QFont(p.font())
-        font.setPointSizeF(8.5)
+        font.setPointSizeF(fonts.pt(8.5))
         font.setBold(True)
         p.setFont(font)
         for marker in self.pier_markers:
@@ -516,7 +517,7 @@ class StarAtlasPaintMixin(_MixinBase):
 
     def _draw_overlay(self, p: QPainter) -> None:
         font = QFont(p.font())
-        font.setPointSizeF(8.5)
+        font.setPointSizeF(fonts.pt(8.5))
         font.setBold(False)
         p.setFont(font)
         p.setPen(QColor(220, 230, 240, 200))

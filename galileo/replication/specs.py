@@ -144,7 +144,7 @@ PAYLOAD_COLUMNS: dict[str, tuple[str, ...]] = {
                        "flip_enabled", "flip_ha_deg", "alt_limits_enabled", "min_alt", "max_alt", "alt_tracking_only",
                        "ha_limits_enabled", "max_ha_hours", "default_gain", "default_offset", "emergency_focus",
                        "focuser_mode", "travel_min", "travel_max", "cool_on_connect", "cool_target_c"),
-    "autofocus_settings": ("step_size", "num_points", "exposure_s", "backlash_compensation"),
+    "autofocus_settings": ("step_size", "num_points", "exposure_s", "backlash_compensation", "binning"),
     "solver_settings": ("fov_hint_deg", "search_radius_deg", "downsample", "backend", "nova_api_key"),
     "filter_offsets": ("is_primary", "measurement_1", "measurement_2", "measurement_3", "measurement_4",
                        "offset_steps"),

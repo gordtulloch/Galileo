@@ -28,7 +28,7 @@ If your files are already in the repository folder, use Regenerate. It clears th
 
 Notice that Regenerate clears the catalog first, so anything recorded only in the database should be considered before you press it.
 
-The Download button fetches files from other places and imports them. It works with smart telescopes on your network, such as a Seestar, a DWARF or a Celestron Origin, with the iTelescope remote observatory service, and with any SFTP server, such as a computer at a remote site.
+The Download button fetches files from other places and imports them. It works with smart telescopes on your network, such as a Seestar, a DWARF or a Celestron Origin, and with any SFTP server, such as a computer at a remote site.
 
 Set accounts and addresses on the Smart Telescopes tab. Passwords are kept in your operating system's credential store, not in a settings file. For SFTP you can use a key file instead of a password, and for servers reached over the internet, turn on the option to connect only to hosts you already trust.
 

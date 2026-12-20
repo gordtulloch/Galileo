@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QVBoxLayout, QHBoxLayout, QScrollArea,
 
 from astropy.io import fits
 from galileo.library.models import fitsFile as FitsFileModel, Mapping as MappingModel
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ class MappingsWidget(QWidget):
 
         # Add button at the top
         add_button = QPushButton("Add Mapping")
-        add_button.setStyleSheet("QPushButton { font-size: 11px; }")
+        add_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(11)}px; }}")
         add_button.clicked.connect(lambda: self.add_mapping_row())
         layout.addWidget(add_button)
 
@@ -67,21 +68,21 @@ class MappingsWidget(QWidget):
         self.update_files_checkbox = QCheckBox("Update FITS headers on disk")
         self.update_files_checkbox.setChecked(True)
         self.update_files_checkbox.setToolTip("Also update the FITS headers in the actual files on disk")
-        self.update_files_checkbox.setStyleSheet("QCheckBox { font-size: 10px; }")
+        self.update_files_checkbox.setStyleSheet(f"QCheckBox {{ font-size: {fonts.px(10)}px; }}")
         checkbox_layout.addWidget(self.update_files_checkbox)
 
         # Apply to database checkbox
         self.apply_to_database_checkbox = QCheckBox("Apply mappings to database")
         self.apply_to_database_checkbox.setChecked(True)
         self.apply_to_database_checkbox.setToolTip("Apply the mappings to update database records")
-        self.apply_to_database_checkbox.setStyleSheet("QCheckBox { font-size: 10px; }")
+        self.apply_to_database_checkbox.setStyleSheet(f"QCheckBox {{ font-size: {fonts.px(10)}px; }}")
         checkbox_layout.addWidget(self.apply_to_database_checkbox)
 
         # Reorganize files checkbox
         self.reorganize_files_checkbox = QCheckBox("Reorganize repository folders")
         self.reorganize_files_checkbox.setChecked(True)
         self.reorganize_files_checkbox.setToolTip("Move files to correct folder structure when telescope/instrument mappings are applied")
-        self.reorganize_files_checkbox.setStyleSheet("QCheckBox { font-size: 10px; }")
+        self.reorganize_files_checkbox.setStyleSheet(f"QCheckBox {{ font-size: {fonts.px(10)}px; }}")
         checkbox_layout.addWidget(self.reorganize_files_checkbox)
 
         bottom_layout.addLayout(checkbox_layout)
@@ -167,7 +168,7 @@ class MappingsWidget(QWidget):
                 background-color: #1d1d1d;
                 color: #22ff22;
             }
-        """)
+        """.replace("font-size: 10px", f"font-size: {fonts.px(10)}px"))
         apply_button.clicked.connect(lambda: self.apply_single_mapping(row_widget))
 
         # Delete button
@@ -193,7 +194,7 @@ class MappingsWidget(QWidget):
                 background-color: #1d1d1d;
                 color: #ff2222;
             }
-        """)
+        """.replace("font-size: 10px", f"font-size: {fonts.px(10)}px"))
         delete_button.clicked.connect(lambda: self.delete_mapping_row(row_widget))
 
         # Add to layout
@@ -433,7 +434,7 @@ class MappingsWidget(QWidget):
                 if hasattr(row_widget, 'apply_button'):
                     row_widget.apply_button.setText("✓")
                     row_widget.apply_button.setToolTip("Mapping applied and saved to database")
-                    row_widget.apply_button.setStyleSheet(self._APPLIED_BUTTON_STYLE)
+                    row_widget.apply_button.setStyleSheet(self._APPLIED_BUTTON_STYLE.replace("font-size: 10px", f"font-size: {fonts.px(10)}px"))
 
                 # Show success message
                 if total_updates > 0 or headers_updated > 0 or files_moved > 0:

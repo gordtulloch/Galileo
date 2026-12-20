@@ -21,6 +21,7 @@ from galileo.ui.library.sessions_tree import (
 from galileo.ui.library.sessions_menu import (
     SessionsMenuMixin,
 )
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ class SessionsWidget(SessionsMenuMixin, SessionsTreeMixin, SessionsStackingMixin
         # Controls
         controls_layout = QHBoxLayout()
         self.regenerate_button = QPushButton("Regenerate")
-        self.regenerate_button.setStyleSheet("QPushButton { font-size: 11px; }")
+        self.regenerate_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(11)}px; }}")
         self.regenerate_button.setToolTip("Clear all sessions and regenerate: Update Lights → Update Calibrations → Link Sessions")
 
         controls_layout.addWidget(self.regenerate_button)

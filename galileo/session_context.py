@@ -92,7 +92,7 @@ def assemble_context(
         from galileo.autofocus import AutofocusService
         params, offsets = autofocus_inputs()
         service = AutofocusService(
-            camera=camera, focuser=focuser, exposure_s=params.exposure_s,
+            camera=camera, focuser=focuser, exposure_s=params.exposure_s, binning=params.binning,
             backlash_compensation=params.backlash_compensation, pier_key=key, filter_offsets=offsets)
         service._current_position = int(getattr(focuser, "position", 0) or 0)
         return ConfiguredAutofocus(service, params.step_size, params.num_points)

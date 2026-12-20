@@ -4,16 +4,18 @@ import os
 import logging
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+from PySide6.QtWidgets import (QAbstractItemView, QWidget, QVBoxLayout, QLabel, QPushButton,
                                QLineEdit, QComboBox, QTreeWidget, QTreeWidgetItem,
                                QCheckBox, QProgressDialog, QApplication, QMessageBox,
                                QMenu, QDialog, QDialogButtonBox)
 from PySide6.QtGui import QTextCursor
 
+from galileo.ui.screen_fit import WrapLayout
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 from ._worker import run_in_worker
 from .download_dialog import SmartTelescopeDownloadDialog
 from galileo.library.config import load_config as load_library_config, save_config as save_library_config
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -83,26 +85,26 @@ class ImagesWidget(QWidget):
         layout = QVBoxLayout(self)
 
         # Combined search and filter controls in single row
-        controls_layout = QHBoxLayout()
+        controls_layout = WrapLayout()
 
         # Add regenerate button first
         self.regenerate_button = QPushButton("Regenerate")
-        self.regenerate_button.setMaximumSize(100, 28)
-        self.regenerate_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.regenerate_button.setMaximumHeight(28)
+        self.regenerate_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.regenerate_button.setToolTip("Regenerate repository database from existing files")
         self.regenerate_button.clicked.connect(self.sync_repo)
 
         # Add load new button after regenerate
         self.load_new_button = QPushButton("Load New")
-        self.load_new_button.setMaximumSize(100, 28)
-        self.load_new_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.load_new_button.setMaximumHeight(28)
+        self.load_new_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.load_new_button.setToolTip("Load new FITS and XISF files from incoming directory")
         self.load_new_button.clicked.connect(self.load_repo)
 
         # Add download button after load new
         self.download_button = QPushButton("Download")
-        self.download_button.setMaximumSize(100, 28)
-        self.download_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.download_button.setMaximumHeight(28)
+        self.download_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.download_button.setToolTip("Download files from telescope")
         self.download_button.clicked.connect(self.show_download_dialog)
 
@@ -113,11 +115,11 @@ class ImagesWidget(QWidget):
         self.search_input.setPlaceholderText("Search object names...")
         self.search_input.setMaximumWidth(250)
         self.search_button = QPushButton("Search")
-        self.search_button.setMaximumSize(80, 28)
-        self.search_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.search_button.setMaximumHeight(28)
+        self.search_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.clear_search_button = QPushButton("Clear")
-        self.clear_search_button.setMaximumSize(60, 28)
-        self.clear_search_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.clear_search_button.setMaximumHeight(28)
+        self.clear_search_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
 
         # Add sort control
         sort_label = QLabel("Sort by:")
@@ -142,14 +144,11 @@ class ImagesWidget(QWidget):
         controls_layout.addWidget(self.regenerate_button)
         controls_layout.addWidget(self.load_new_button)
         controls_layout.addWidget(self.download_button)
-        controls_layout.addWidget(search_label)
-        controls_layout.addWidget(self.search_input)
+        controls_layout.addGroup(search_label, self.search_input)
         controls_layout.addWidget(self.search_button)
         controls_layout.addWidget(self.clear_search_button)
-        controls_layout.addWidget(sort_label)
-        controls_layout.addWidget(self.sort_combo)
-        controls_layout.addWidget(filter_label)
-        controls_layout.addWidget(self.frame_filter_combo)
+        controls_layout.addGroup(sort_label, self.sort_combo)
+        controls_layout.addGroup(filter_label, self.frame_filter_combo)
         controls_layout.addWidget(self.show_deleted_checkbox)
         controls_layout.addStretch()
 

@@ -158,6 +158,10 @@ Which solver to use. Galileo remembers the last one you pick here, for each Pier
 
 The local ASTAP solver, which works with no internet connection. Its location and defaults are set in Options › Solve.
 
+## Skyshot (blind, local)
+
+Solves with **Skyshot**, a fast *blind* solver running on this computer: it works out where the camera points from the stars alone, so it also recovers when the mount's position is badly wrong. The button appears only when the Skyshot plugin is installed and enabled. The program and a star index must be downloaded first, on the plugin's page in Options. The *Search radius* and *Field-of-view hint* in Options › Solve do not apply to it.
+
 ## Frame
 
 The frame most recently captured or loaded for solving, with a caption above it describing it. Use the zoom buttons to look closer.
@@ -250,10 +254,6 @@ The altitude adjuster: **↑** raise the polar axis, **↓** lower it. Like **Le
 
 The aiming view that appears once the axis has been measured. The **circle** is where the mount's polar axis points now; the **X** is the celestial pole, drawn in the orientation of the camera frame. Turn the altitude and azimuth adjusters to bring the X into the circle: the circle turns green when the error is within a minute of arc. It updates with every solve. Some solvers don't report the field geometry it needs, in which case it isn't drawn and the written corrections above are all you get.
 
-## Choose layout manually
+## Portrait / Landscape
 
-By default the screen arranges itself to suit the frame: a portrait frame (taller than it is wide) gets a full-height column on the right, about a third of the screen wide, with everything else beside it; in that arrangement the Solution Results error plot (the bullseye) sits above the results table. Tick this to pick the arrangement yourself with **Layout**.
-
-## Layout
-
-**Landscape** or **Portrait** arrangement of the screen. Available only when **Choose layout manually** is ticked.
+On the row with **Fit**. Switches the screen to the other arrangement; the button names the one you will get. By default the screen follows the shape of the frame: a portrait frame (taller than it is wide) gets a full-height column, about a third of the screen wide, with everything else beside it. In portrait, the Solution Results error plot (the bullseye) sits above the results table. Switching back to the frame's own shape resumes following it.

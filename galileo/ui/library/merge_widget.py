@@ -12,6 +12,7 @@ from astropy.io import fits
 
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 from galileo.library.config import load_config as load_library_config
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +91,7 @@ class MergeWidget(QWidget):
         # Title
         title_label = QLabel("Object Name Merge/Rename Tool")
         title_font = QFont()
-        title_font.setPointSize(16)
+        title_font.setPointSize(round(fonts.pt(16)))
         title_font.setBold(True)
         title_label.setFont(title_font)
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -132,11 +133,11 @@ class MergeWidget(QWidget):
         # Buttons
         button_layout = QHBoxLayout()
         self.preview_button = QPushButton("Preview Changes")
-        self.preview_button.setStyleSheet("QPushButton { font-size: 11px; }")
+        self.preview_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(11)}px; }}")
         self.merge_button = QPushButton("Execute Merge")
-        self.merge_button.setStyleSheet("QPushButton { font-size: 11px; }")
+        self.merge_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(11)}px; }}")
         self.clear_button = QPushButton("Clear Fields")
-        self.clear_button.setStyleSheet("QPushButton { font-size: 11px; }")
+        self.clear_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(11)}px; }}")
 
         self.preview_button.clicked.connect(self.preview_merge)
         self.merge_button.clicked.connect(self.execute_merge)

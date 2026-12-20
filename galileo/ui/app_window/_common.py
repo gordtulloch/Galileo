@@ -30,16 +30,16 @@ _MANUAL_URL = "https://github.com/gordtulloch/Galileo/tree/main/docs"
 if TYPE_CHECKING:
     # mypy sees the real Qt types (PySide6 is a declared dependency); the fallback below is runtime-only.
     from PySide6.QtCore import QThread, Signal
-    from PySide6.QtWidgets import QDialog, QFormLayout, QLabel, QPlainTextEdit, QWidget
+    from PySide6.QtWidgets import QDialog, QFormLayout, QLabel, QLineEdit, QPlainTextEdit, QWidget
     _HAS_QT = True
 else:
     try:
         from PySide6.QtCore import QThread, Signal
-        from PySide6.QtWidgets import QDialog, QFormLayout, QLabel, QPlainTextEdit, QWidget
+        from PySide6.QtWidgets import QDialog, QFormLayout, QLabel, QLineEdit, QPlainTextEdit, QWidget
         _HAS_QT = True
     except ImportError:
         _HAS_QT = False
-        QThread = QDialog = QFormLayout = QLabel = QPlainTextEdit = QWidget = None
+        QThread = QDialog = QFormLayout = QLabel = QLineEdit = QPlainTextEdit = QWidget = None
 
         def Signal(*_args, **_kwargs):  # headless stand-in: signals are simply absent
             return None
@@ -52,12 +52,14 @@ if TYPE_CHECKING:
     _QWidgetBase = QWidget
     _QLabelBase = QLabel
     _QPlainTextEditBase = QPlainTextEdit
+    _QLineEditBase = QLineEdit
 else:
     _QThreadBase = QThread if _HAS_QT else object
     _QDialogBase = QDialog if _HAS_QT else object
     _QWidgetBase = QWidget if _HAS_QT else object
     _QLabelBase = QLabel if _HAS_QT else object
     _QPlainTextEditBase = QPlainTextEdit if _HAS_QT else object
+    _QLineEditBase = QLineEdit if _HAS_QT else object
 
 _NEW_OBSERVATORY_LABEL = "New Observatory…"
 _NEW_PIER_LABEL = "New Pier…"
@@ -89,9 +91,9 @@ PRIMARY_SECTIONS = [
 OPTIONS_SECTION = ("options", "Options", "options")
 
 # Options opens onto one settings page per primary section, in the same order,
-# plus a few Options-only entries that aren't primary sections themselves —
+# after General (application-wide settings), plus a few other Options-only entries —
 # "plugins" is the in-app Plugin Manager (PLUG-030/PLUG-060).
-OPTIONS_ITEMS = [*PRIMARY_SECTIONS, ("notifications", "Notifications", "notifications"),
+OPTIONS_ITEMS = [("general", "General", "options"), *PRIMARY_SECTIONS, ("notifications", "Notifications", "notifications"),
                  ("connect_link", "Connect Link", "connect_link"),
                  ("connect_link_outreach", "Outreach", "connect_link"), ("plugins", "Plugins", "plugins")]
 
@@ -237,7 +239,7 @@ from galileo.coordinate_format import format_hms as _format_hms  # noqa: E402,F4
 
 
 def guard_loopback_edit(edit) -> None:
-    """Refuse a loopback address in a device host field (PROF-130, GUIDE-100). When the user finishes
+    """Refuse a loopback address in the PHD2 host field (GUIDE-100). When the user finishes
     editing, ``localhost``, ``127.x.x.x``, ``::1`` and ``0.0.0.0`` are cleared with a message asking for the
     machine's real host name or LAN address, so a stored address means the same machine on every node."""
     from galileo.net import loopback_message
@@ -257,6 +259,28 @@ def guard_loopback_edit(edit) -> None:
 
     edit.textChanged.connect(flag)
     edit.editingFinished.connect(check)
+
+
+DEFAULT_SERVER = "localhost"
+
+
+class ServerEdit(_QLineEditBase):
+    """An Equipment page's Server field. It shows ``localhost`` until it is overridden (PROF-130), and knows
+    whether it still holds that default, which a saved or typed ``localhost`` does not."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.is_default = False
+        self.textEdited.connect(lambda _text: setattr(self, "is_default", False))
+        self.set_default()
+
+    def setText(self, text: str) -> None:
+        self.is_default = False
+        super().setText(text)
+
+    def set_default(self) -> None:
+        self.setText(DEFAULT_SERVER)
+        self.is_default = True
 
 
 def _session_connection_fields(window) -> list:
@@ -284,18 +308,16 @@ def apply_session_connection(window, driver_combo, server_edit, port_spin) -> No
         return
     if driver_combo is not None:
         driver_combo.setCurrentIndex(0)
-    server_edit.clear()
+    server_edit.set_default()
     port_spin.setValue(_DEFAULT_PORTS.get(drivers[0], _DEFAULT_PORTS["Alpaca"]))
 
 
 def share_session_connection(window, driver_combo, server_edit, port_spin) -> None:
     """Make an equipment page's Driver/Server/Port the session's shared connection (PROF-140). When the user
     enters a server (or changes the Driver or Port next to one), that connection is remembered for the rest of
-    the session and copied straight into every other equipment page whose Server is still empty; pages
+    the session and copied straight into every other equipment page whose Server is still the default or empty; pages
     loaded later get it through :func:`apply_session_connection`. Pages with a saved device are not touched.
     Nothing is written to the database: it lasts until Galileo closes."""
-    from galileo.net import loopback_message
-
     fields = _session_connection_fields(window)
     entry = (driver_combo, server_edit, port_spin)
     fields.append(entry)
@@ -304,7 +326,7 @@ def share_session_connection(window, driver_combo, server_edit, port_spin) -> No
         if getattr(window, "_applying_session_connection", False):
             return
         server = server_edit.text().strip()
-        if not server or loopback_message(server):
+        if not server or server_edit.is_default:
             return
         driver = driver_combo.currentText() if driver_combo is not None else "INDI"
         window._session_connection = (driver, server, port_spin.value())
@@ -327,7 +349,7 @@ def _fill_empty_pages(window, source) -> None:
         for entry in fields:
             combo = entry[0]
             compatible = combo.findText(driver) >= 0 if combo is not None else driver == "INDI"
-            if entry is not source and compatible and not entry[1].text().strip():
+            if entry is not source and compatible and (entry[1].is_default or not entry[1].text().strip()):
                 apply_session_connection(window, *entry)
     finally:
         window._applying_session_connection = False

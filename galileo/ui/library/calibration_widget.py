@@ -21,6 +21,7 @@ from PySide6.QtGui import QFontDatabase, QTextCursor
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
                                QSpinBox, QVBoxLayout, QWidget)
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ class CalibrationWidget(QWidget):
 
         title = QLabel("Auto-Calibration")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet("font-size: 16px; font-weight: bold; margin: 10px;")
+        title.setStyleSheet(f"font-size: {fonts.px(16)}px; font-weight: bold; margin: 10px;")
         layout.addWidget(title)
 
         self.parameters_box = QGroupBox("Parameters")

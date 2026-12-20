@@ -7,13 +7,12 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                                QComboBox, QSpinBox, QFileDialog, QMessageBox,
                                QTabWidget)
 from galileo.library.config import (
-    get_itelescope_password,
     get_sftp_password,
     load_config as load_library_config,
     save_config as save_library_config,
-    set_itelescope_password,
     set_sftp_password,
 )
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +75,7 @@ class ConfigWidget(QWidget):
         source_path_layout = QHBoxLayout()
         self.source_path = QLineEdit()
         self.source_path_button = QPushButton("Browse...")
-        self.source_path_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.source_path_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.source_path_button.clicked.connect(self.browse_source_path)
         source_path_layout.addWidget(self.source_path)
         source_path_layout.addWidget(self.source_path_button)
@@ -85,7 +84,7 @@ class ConfigWidget(QWidget):
         repo_path_layout = QHBoxLayout()
         self.repo_path = QLineEdit()
         self.repo_path_button = QPushButton("Browse...")
-        self.repo_path_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.repo_path_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.repo_path_button.clicked.connect(self.browse_repo_path)
         repo_path_layout.addWidget(self.repo_path)
         repo_path_layout.addWidget(self.repo_path_button)
@@ -95,7 +94,7 @@ class ConfigWidget(QWidget):
         self.temp_path = QLineEdit()
         self.temp_path.setPlaceholderText("Leave empty to use system default temp folder")
         self.temp_path_button = QPushButton("Browse...")
-        self.temp_path_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.temp_path_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.temp_path_button.clicked.connect(self.browse_temp_path)
         temp_path_layout.addWidget(self.temp_path)
         temp_path_layout.addWidget(self.temp_path_button)
@@ -170,7 +169,7 @@ class ConfigWidget(QWidget):
         self.fits_viewer_path = QLineEdit()
         self.fits_viewer_path.setPlaceholderText("Select external FITS file viewer...")
         self.fits_viewer_button = QPushButton("Browse...")
-        self.fits_viewer_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.fits_viewer_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.fits_viewer_button.clicked.connect(self.browse_fits_viewer)
         fits_viewer_layout.addWidget(self.fits_viewer_path)
         fits_viewer_layout.addWidget(self.fits_viewer_button)
@@ -240,7 +239,7 @@ class ConfigWidget(QWidget):
             "See GCS_SETUP_GUIDE.md for detailed instructions."
         )
         self.auth_file_button = QPushButton("Browse...")
-        self.auth_file_button.setStyleSheet("QPushButton { font-size: 10px; }")
+        self.auth_file_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
         self.auth_file_button.clicked.connect(self.browse_auth_file)
         auth_file_layout.addWidget(self.auth_file_path)
         auth_file_layout.addWidget(self.auth_file_button)
@@ -318,45 +317,9 @@ class ConfigWidget(QWidget):
         self.tab_widget.addTab(calibration_tab, "Calibration")
 
     def create_smart_telescopes_tab(self):
-        """Create the Smart Telescopes tab with iTelescope Configuration."""
+        """Create the Smart Telescopes tab."""
         smart_telescopes_tab = QWidget()
         layout = QVBoxLayout(smart_telescopes_tab)
-
-        # iTelescope settings group
-        itelescope_group = QGroupBox("iTelescope Configuration")
-        itelescope_layout = QFormLayout(itelescope_group)
-
-        # iTelescope Username
-        self.itelescope_username = QLineEdit()
-        self.itelescope_username.setPlaceholderText("Your iTelescope username")
-        self.itelescope_username.setToolTip(
-            "Username for your iTelescope account.\n\n"
-            "This is required to connect to data.itelescope.net via FTPS\n"
-            "and download calibrated files from your iTelescope sessions."
-        )
-
-        # iTelescope Password
-        self.itelescope_password = QLineEdit()
-        self.itelescope_password.setPlaceholderText("Your iTelescope password")
-        self.itelescope_password.setEchoMode(QLineEdit.Password)
-        self.itelescope_password.setToolTip(
-            "Password for your iTelescope account.\n\n"
-            "This is securely stored and used for FTPS authentication\n"
-            "to download calibrated files from iTelescope."
-        )
-
-        itelescope_layout.addRow("Username:", self.itelescope_username)
-        self.itelescope_verify_tls = QCheckBox("Verify the server's certificate")
-        self.itelescope_verify_tls.setChecked(True)
-        self.itelescope_verify_tls.setToolTip(
-            "Check that data.itelescope.net presents a valid certificate for its name before sending your password.\n"
-            "Turn this off only if the connection fails with a certificate error; the link is then still\n"
-            "encrypted but could be intercepted."
-        )
-        itelescope_layout.addRow("Password:", self.itelescope_password)
-        itelescope_layout.addRow("", self.itelescope_verify_tls)
-
-        layout.addWidget(itelescope_group)
 
         # Celestron Origin settings group
         celestron_group = QGroupBox("Celestron Origin Configuration")
@@ -455,15 +418,8 @@ class ConfigWidget(QWidget):
             config.set('DEFAULT', 'min_files_per_master', str(self.min_files_per_master.value()))
             config.set('DEFAULT', 'auto_calibration_progress', str(self.auto_calibration_progress.isChecked()))
 
-            # iTelescope settings — the password goes to the OS keychain (NFR-SEC-010), not the ini file
-            config.set('DEFAULT', 'itelescope_username', self.itelescope_username.text().strip())
-            if config.has_option('DEFAULT', 'itelescope_password'):
-                config.remove_option('DEFAULT', 'itelescope_password')
-            set_itelescope_password(self.itelescope_password.text().strip())
-
             # Celestron Origin settings
             config.set('DEFAULT', 'celestron_hostname', self.celestron_hostname.text().strip())
-            config.set('DEFAULT', 'itelescope_verify_tls', str(self.itelescope_verify_tls.isChecked()))
 
             # SFTP server settings (EXT-120) - likewise, the password goes to the keychain
             config.set('DEFAULT', 'sftp_username', self.sftp_username.text().strip())
@@ -498,7 +454,6 @@ class ConfigWidget(QWidget):
     _TEXT_SETTINGS = (
         ("source_path", "source"), ("repo_path", "repo"), ("temp_path", "temp_folder"),
         ("fits_viewer_path", "fits_viewer_path"), ("bucket_url", "bucket_url"), ("auth_file_path", "auth_file_path"),
-        ("itelescope_username", "itelescope_username"),
     )
     _FLAG_SETTINGS = (
         ("refresh_on_startup", "refresh_on_startup"), ("save_modified_headers", "save_modified_headers"),
@@ -527,7 +482,7 @@ class ConfigWidget(QWidget):
 
             self._load_suppress_delete_warnings(config)
             self._load_cloud_settings(config)
-            self._load_itelescope_and_sftp_settings(config)
+            self._load_telescope_settings(config)
 
             if config.has_option('DEFAULT', 'compression_algorithm'):
                 compression_algorithm = config.get('DEFAULT', 'compression_algorithm', fallback='fits_gzip2')
@@ -570,10 +525,8 @@ class ConfigWidget(QWidget):
                     self.sync_profile.setCurrentIndex(i)
                     break
 
-    def _load_itelescope_and_sftp_settings(self, config) -> None:
-        self.itelescope_password.setText(get_itelescope_password())
+    def _load_telescope_settings(self, config) -> None:
         self.celestron_hostname.setText(config.get('DEFAULT', 'celestron_hostname', fallback=''))
-        self.itelescope_verify_tls.setChecked(_is_on(config.get('DEFAULT', 'itelescope_verify_tls', fallback='True')))
 
         self.sftp_username.setText(config.get('DEFAULT', 'sftp_username', fallback=''))
         self.sftp_key_path.setText(config.get('DEFAULT', 'sftp_key_path', fallback=''))
@@ -601,11 +554,8 @@ class ConfigWidget(QWidget):
         self.min_files_per_master.setValue(3)
         self.auto_calibration_progress.setChecked(True)
 
-        # iTelescope defaults
-        self.itelescope_username.setText("")
-        self.itelescope_password.setText("")
+        # Celestron Origin default
         self.celestron_hostname.setText("")
-        self.itelescope_verify_tls.setChecked(True)
 
         # SFTP defaults
         self.sftp_username.setText("")

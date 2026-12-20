@@ -5,7 +5,7 @@
 galileo.commands.download - Command line utility to download files from smart telescopes
 
 This script connects to smart telescopes and downloads FITS files to the incoming folder.
-Supports SeeStar, StellarMate, and iTelescope with their respective protocols (SMB/FTPS).
+Supports SeeStar, StellarMate, DWARF, Celestron Origin and SFTP servers (SMB, FTP and SFTP).
 
 Usage:
     python -m galileo.commands.download [options]
@@ -14,12 +14,10 @@ Options:
     -h, --help              Show this help message and exit
     -v, --verbose           Enable verbose logging
     -c, --config            Path to configuration file (default: library.ini in the Galileo config folder)
-    -t, --telescope TYPE    Telescope type: SeeStar, StellarMate, DWARF 3, Celestron Origin, iTelescope, SFTP
+    -t, --telescope TYPE    Telescope type: SeeStar, StellarMate, DWARF 3, Celestron Origin, SFTP
     -H, --hostname HOST     Hostname or IP address of telescope
     -n, --network RANGE     Network range to scan (e.g., 192.168.1.0/24)
     -d, --destination DIR   Download destination folder
-    -u, --username USER     Username for telescope connection (iTelescope)
-    -p, --password PASS     Password for telescope connection (iTelescope)
     --delete                Delete files from telescope after download
     --dry-run               Show what would be downloaded without downloading
 
@@ -28,7 +26,6 @@ Telescope Types:
     StellarMate - StellarMate device (SMB protocol)
     DWARF 3     - DWARF 3 / DWARF Mini smart telescope (FTP protocol)
     Celestron Origin - Celestron Origin smart telescope (anonymous FTP; address from --hostname or Options > Library)
-    iTelescope  - iTelescope network (FTPS protocol)
     SFTP        - any SFTP server (needs --hostname; account, key and folder come from Options > Library)
 
 Examples:
@@ -37,9 +34,6 @@ Examples:
 
     # Download from DWARF 3 at default IP
     python -m galileo.commands.download -t "DWARF 3" -v
-
-    # Download from specific iTelescope with credentials
-    python -m galileo.commands.download -t iTelescope -u username -p password
 
     # Download from StellarMate at specific IP
     python -m galileo.commands.download -t StellarMate -H 192.168.1.100
@@ -174,7 +168,7 @@ def get_destination_folder(config, override_path=None):
     except (configparser.NoOptionError, configparser.NoSectionError) as exc:
         raise ValueError("source folder not found in configuration") from exc
 
-def download_files(telescope_type, hostname, network, destination, username=None, password=None, delete_files=False, dry_run=False):
+def download_files(telescope_type, hostname, network, destination, delete_files=False, dry_run=False):
     """Download files from smart telescope."""
     logger = logging.getLogger(__name__)
 
@@ -201,20 +195,9 @@ def download_files(telescope_type, hostname, network, destination, username=None
 
     logger.info(f"Found {telescope_type} telescope at {ip}")
 
-    # Get credentials for iTelescope if not provided
-    if telescope_type == "iTelescope" and (not username or not password):
-        logger.info("Getting iTelescope credentials from configuration...")
-        cred_username, cred_password = manager.get_itelescope_credentials()
-        username = username or cred_username
-        password = password or cred_password
-
-        if not username or not password:
-            logger.error("iTelescope credentials required. Use -u and -p options or configure in the library settings (Options > Library)")
-            return False
-
     # Get file list
     logger.info("Scanning for FITS files...")
-    fits_files, error = manager.get_fits_files(telescope_type, ip, username, password)
+    fits_files, error = manager.get_fits_files(telescope_type, ip)
 
     if error:
         logger.error(f"Failed to get file list: {error}")
@@ -245,17 +228,13 @@ def download_files(telescope_type, hostname, network, destination, username=None
         file_name = file_info['name']
         logger.info(f"Downloading {i}/{len(fits_files)}: {file_name}")
 
-        # Create local file path (directly in destination for iTelescope, preserve structure for others)
-        if telescope_type == 'iTelescope':
-            local_path = os.path.join(destination, file_name)
-        else:
-            folder_name = file_info.get('folder_name', 'unknown')
-            local_dir = os.path.join(destination, folder_name)
-            os.makedirs(local_dir, exist_ok=True)
-            local_path = os.path.join(local_dir, file_name)
+        # Create local file path, preserving the telescope's folder structure
+        local_dir = os.path.join(destination, file_info.get('folder_name', 'unknown'))
+        os.makedirs(local_dir, exist_ok=True)
+        local_path = os.path.join(local_dir, file_name)
 
         # Download file
-        success, error = manager.download_file(telescope_type, ip, file_info, local_path, username, password)
+        success, error = manager.download_file(telescope_type, ip, file_info, local_path)
 
         if success:
             downloaded_count += 1
@@ -340,7 +319,7 @@ def main():
     parser.add_argument('-c', '--config', default=None,
                         help='Path to configuration file (default: library.ini in the Galileo config folder)')
     parser.add_argument('-t', '--telescope', required=True,
-                        choices=['SeeStar', 'StellarMate', 'DWARF 3', 'Celestron Origin', 'iTelescope', 'SFTP'],
+                        choices=['SeeStar', 'StellarMate', 'DWARF 3', 'Celestron Origin', 'SFTP'],
                         help='Telescope type')
     parser.add_argument('-H', '--hostname',
                         help='Hostname or IP address of telescope')
@@ -348,10 +327,6 @@ def main():
                         help='Network range to scan (e.g., 192.168.1.0/24)')
     parser.add_argument('-d', '--destination',
                         help='Download destination folder')
-    parser.add_argument('-u', '--username',
-                        help='Username for telescope connection (iTelescope)')
-    parser.add_argument('-p', '--password',
-                        help='Password for telescope connection (iTelescope)')
     parser.add_argument('--delete', action='store_true',
                         help='Delete files from telescope after download')
     parser.add_argument('--dry-run', action='store_true',
@@ -372,28 +347,12 @@ def main():
         destination = get_destination_folder(config, args.destination)
         logger.info(f"Destination folder: {destination}")
 
-        # Validate iTelescope requirements
-        if args.telescope == 'iTelescope' and not args.dry_run and not args.username and not args.password:
-            # Check if credentials are in config
-            try:
-                from galileo.library.config import get_itelescope_password
-                config_username = config.get('DEFAULT', 'itelescope_username', fallback='')
-                config_password = get_itelescope_password()
-                if not config_username or not config_password:
-                    logger.error("iTelescope requires credentials. Use -u/-p options or configure in the library settings (Options > Library)")
-                    return 1
-            except Exception:
-                logger.exception("iTelescope requires credentials. Use -u/-p options or configure in the library settings (Options > Library)")
-                return 1
-
         # Download files
         success = download_files(
             telescope_type=args.telescope,
             hostname=args.hostname,
             network=args.network,
             destination=destination,
-            username=args.username,
-            password=args.password,
             delete_files=args.delete,
             dry_run=args.dry_run
         )

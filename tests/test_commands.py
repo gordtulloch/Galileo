@@ -720,9 +720,6 @@ class FakeTelescopeManager:
     def find_telescope(self, telescope_type, network_range=None, hostname=None):
         return (self.found, None) if self.found else (None, "not on this network")
 
-    def get_itelescope_credentials(self):
-        return "user", "pw"
-
     def close_sftp_sessions(self):
         pass
 
@@ -802,19 +799,16 @@ def test_tc_lib_130_download_files_dry_run_failures_and_missing_telescope(librar
 
 @pytest.mark.requirement("TC-LIB-130")
 @pytest.mark.priority("P2")
-def test_tc_lib_130_download_itelescope_credentials_and_sftp_choice(library, cli, monkeypatch):
-    """LIB-130: iTelescope needs credentials (-u/-p or the saved ones) and exits 1 without them; SFTP is an accepted telescope type."""
+def test_tc_lib_130_download_telescope_type_choice(library, cli, monkeypatch):
+    """LIB-130: SFTP is an accepted telescope type; an unknown one (iTelescope is no longer offered) exits 2."""
     from galileo.commands import download
-
-    monkeypatch.setattr("galileo.library.config.get_itelescope_password", lambda: "")
-    assert cli.run(download, "-t", "iTelescope") == 1
 
     seen = {}
     monkeypatch.setattr(download, "download_files", lambda **kw: seen.update(kw) or True)
     assert cli.run(download, "-t", "SFTP", "-H", "observatory.example", "--dry-run", "-d", str(library.root / "dl")) == 0
     assert seen["telescope_type"] == "SFTP" and seen["hostname"] == "observatory.example" and seen["dry_run"] is True
 
-    assert cli.run(download, "-t", "NotATelescope") == 2
+    assert cli.run(download, "-t", "iTelescope") == 2
 
 
 # ---------------------------------------------------------------------------

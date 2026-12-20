@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
 from galileo import dashboard_timeline as tl
 from galileo import node_health
 from galileo.dashboard_timeline import PierActivity, PierTimeline, TimelineRecorder
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -257,10 +258,10 @@ class PierTimelineWidget(QWidget):
             return x0 + (t - t0) / (t1 - t0) * (x1 - x0)
 
         small = QFont(self.font())
-        small.setPointSizeF(7.5)
+        small.setPointSizeF(fonts.pt(7.5))
         bold = QFont(small)
         bold.setBold(True)
-        bold.setPointSizeF(8.5)
+        bold.setPointSizeF(fonts.pt(8.5))
 
         # Header: Pier name and its one-line status.
         p.setFont(bold)

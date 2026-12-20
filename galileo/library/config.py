@@ -69,7 +69,7 @@ def _is_secret(key: str) -> bool:
 
 def _import_legacy_ini() -> None:
     """One-time upgrade: copy the non-secret ``[DEFAULT]`` values of an old ``library.ini`` into the
-    database (a plaintext iTelescope/SFTP password goes to the keychain), then rename it ``*.migrated``."""
+    database, then rename it ``*.migrated``."""
     from galileo import settings_store
     legacy = get_config_dir() / CONFIG_FILENAME
     if not legacy.exists() or not settings_store.available():
@@ -80,9 +80,6 @@ def _import_legacy_ini() -> None:
         values = {k: v for k, v in parser.defaults().items() if not _is_secret(k)}
         if not settings_store.get_namespace(LIBRARY_NAMESPACE) and values and not settings_store.set_namespace(LIBRARY_NAMESPACE, values):
             return
-        legacy_password = parser.defaults().get("itelescope_password", "").strip()
-        if legacy_password:
-            set_itelescope_password(legacy_password)
         settings_store.mark_migrated(legacy)
     except Exception:
         logger.exception("Could not import the legacy library.ini")
@@ -179,70 +176,10 @@ def get_temp_folder() -> str:
 
 
 # ---------------------------------------------------------------------------
-# iTelescope password (NFR-SEC-010): the OS keychain, not library.ini in plain text
-# ---------------------------------------------------------------------------
-
-_KEYRING_SERVICE = "galileo-library"
-_KEYRING_ITELESCOPE_USER = "itelescope"
-
-
-def get_itelescope_verify_tls() -> bool:
-    """Whether to verify the iTelescope FTPS server certificate (Options > Library; on by default)."""
-    value = load_config().get("DEFAULT", "itelescope_verify_tls", fallback="True")
-    return value.strip().lower() in ("true", "1", "yes", "on")
-
-
-def get_itelescope_password() -> str:
-    """The iTelescope FTPS password, from the OS keychain.
-
-    A plaintext ``itelescope_password`` left in ``library.ini`` by an older version is migrated
-    into the keychain and stripped from the file the first time this is called. If the keychain
-    itself is unavailable (no backend on a headless Linux box, a locked keychain, …) this logs a
-    warning and returns an empty string rather than raising — the caller is expected to treat that
-    the same as "no password configured".
-    """
-    stored = None
-    try:
-        import keyring
-        stored = keyring.get_password(_KEYRING_SERVICE, _KEYRING_ITELESCOPE_USER)
-    except Exception:
-        logger.warning("Could not read the iTelescope password from the OS keychain", exc_info=True)
-
-    if stored:
-        return stored
-
-    config = load_config()
-    legacy = config.get("DEFAULT", "itelescope_password", fallback="").strip()
-    if legacy:
-        set_itelescope_password(legacy)
-        config.remove_option("DEFAULT", "itelescope_password")
-        save_config(config)
-        logger.info("Migrated the iTelescope password from library.ini into the OS keychain")
-        return legacy
-
-    return ""
-
-
-def set_itelescope_password(password: str) -> None:
-    """Store the iTelescope FTPS password in the OS keychain rather than ``library.ini``."""
-    try:
-        import keyring
-        if password:
-            keyring.set_password(_KEYRING_SERVICE, _KEYRING_ITELESCOPE_USER, password)
-        else:
-            try:
-                keyring.delete_password(_KEYRING_SERVICE, _KEYRING_ITELESCOPE_USER)
-            except Exception:
-                # nothing was stored, or this backend can't delete — either way, nothing to do
-                logger.debug("Could not delete iTelescope password from the OS keychain", exc_info=True)
-    except Exception:
-        logger.warning("Could not save the iTelescope password to the OS keychain", exc_info=True)
-
-
-# ---------------------------------------------------------------------------
 # SFTP server (EXT-120, LIB-170): the connection settings live in library.ini, the password in the keychain
 # ---------------------------------------------------------------------------
 
+_KEYRING_SERVICE = "galileo-library"
 _KEYRING_SFTP_USER = "sftp"
 
 

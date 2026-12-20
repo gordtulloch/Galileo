@@ -20,11 +20,12 @@ from typing import TYPE_CHECKING, Any
 
 from galileo.ui.qt_helpers import take_widget
 
-from ._common import _DEFAULT_PORTS, QWidget, _when_visible, guard_loopback_edit, apply_session_connection, share_session_connection
+from ._common import _DEFAULT_PORTS, QWidget, _when_visible, ServerEdit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
 from galileo.device_ops import NOT_CONNECTED, UNSUPPORTED, disconnect_all, scan_devices
 from galileo.imaging_switches import can_show, set_shown, shown_ids
 from galileo.switch_ops import SwitchOps, format_reading, panel_signature
+from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
 
@@ -87,8 +88,7 @@ class AppWindowSwitchPageMixin:
         driver_combo = QComboBox()
         driver_combo.addItems(["Alpaca", "INDI"])
         table.setCellWidget(0, 0, driver_combo)
-        server_edit = QLineEdit()
-        guard_loopback_edit(server_edit)
+        server_edit = ServerEdit()
         server_edit.setPlaceholderText("FQDN or IP, e.g. stellarmate.local or 192.168.1.50")
         server_edit.setMaxLength(40)
         table.setCellWidget(0, 1, server_edit)
@@ -128,7 +128,7 @@ class AppWindowSwitchPageMixin:
         adapters_by_pier = PierAdapters(_Category.SWITCH)
 
         def dot_style(prop_state: str) -> str:
-            return f"color: {_STATE_COLOR.get(prop_state, '#888888')}; font-size: 14px;"
+            return f"color: {_STATE_COLOR.get(prop_state, '#888888')}; font-size: {fonts.px(14)}px;"
 
         def set_accent(button, active: bool) -> None:
             button.setObjectName("AccentButton" if active else "")
@@ -426,6 +426,7 @@ class AppWindowSwitchPageMixin:
         def show_placeholder(text: str) -> None:
             clear_panel()
             placeholder = QLabel(text)
+            placeholder.setWordWrap(True)
             placeholder.setObjectName("CriteriaHeading")
             placeholder.setWordWrap(True)
             panel_container.addWidget(placeholder)

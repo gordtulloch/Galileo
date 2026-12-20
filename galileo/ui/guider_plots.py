@@ -12,6 +12,7 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
 from galileo.ui._image_view import ImagePreviewView
+from galileo.ui import fonts
 
 
 _PLOT_BG = QColor("#000000")
@@ -53,7 +54,7 @@ class _PlotBase(QWidget):
         else:
             painter.fillRect(self.rect(), _PLOT_BG)
         font = QFont(painter.font())
-        font.setPointSizeF(8.0)
+        font.setPointSizeF(fonts.pt(8.0))
         painter.setFont(font)
         return painter
 

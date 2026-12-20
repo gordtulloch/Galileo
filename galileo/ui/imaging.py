@@ -17,6 +17,7 @@ from galileo.core.compute import run_cpu
 from galileo.dark_master import dark_for_frame, subtract
 from galileo.current_object import safe_file_stem
 from galileo.debayer import BAYER_PATTERNS, DEFAULT_PATTERN, debayer
+from galileo.histogram_stretch import Source, StretchParams, autostretch, prepare, render
 from galileo.livestack import LIVE_STACK_MIN_FRAMES, LiveStacker, MosaicStacker
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ DEFAULT_OFFSET = 0      # what the Imaging page's Offset field starts at (IMG-15
 # The full range was found by testing to be too coarse — useful settings all sat within the first
 # few clicks — so _auto_stretch's percentile margin only spans half of what it first did, and the
 # default sits at what testing found to be a good, natural-looking setting on that halved scale.
-DEFAULT_STRETCH_LEVEL = 2
+DEFAULT_STRETCH_LEVEL = 48
 
 PORTRAIT = "portrait"
 LANDSCAPE = "landscape"
@@ -137,6 +138,9 @@ class ImagingService:
         # Auto-stretch strength (IMG-190), set by the slider above the histogram. Preview-only —
         # never affects current_frame, frame_stats, frame_histogram or a saved file.
         self.stretch_level: int = DEFAULT_STRETCH_LEVEL
+        self.stretch_linked = False                             # autostretch colour channels together
+        self.stretch_manual: list[StretchParams] | None = None  # set by hand in place of the autostretch
+        self._stretch_cache: tuple | None = None                # (inputs, prepared source, note)
         self._preview_generation: int = 0          # bumped by each display-setting change; stale renders are dropped
         # The Pier's current object (IMG-140): names saved frames and is written to their OBJECT keyword.
         self.object_name: str = ""
@@ -185,6 +189,10 @@ class ImagingService:
         # changed setting takes effect on the next screen build rather than needing a restart.
         from galileo.imaging_settings import load_imaging_settings
         self.bitpix: int | str = load_imaging_settings()["bitpix"]
+        # Where the frame being captured is to be saved (IMG-250), re-read from the settings at each capture.
+        self.upload_mode = "download"
+        self.local_folder: Path | None = None
+        self._driver_file: Path | None = None      # what the camera itself saved for that frame
         # Framing Assistant (IMG-180): a mosaic defined and run directly from this tab.
         self.active_mosaic = None
         self.mosaic_settle_s: float | None = None   # None: use Options > Imaging at capture time
@@ -398,8 +406,7 @@ class ImagingService:
                 self.series_done = index
                 self.last_sub_frame = self.current_frame
                 # The sub is what goes to the Library; the stack is kept separately and saved on request.
-                if self.auto_save_to_library:
-                    self._auto_save_to_library(index)
+                self._save_captured_frame(index)
                 if stacking:
                     await self._stack_current_frame()
                 self._announce_frame()
@@ -593,8 +600,7 @@ class ImagingService:
                     raise
                 self.series_done = index
                 # The sub is what goes to the Library; the mosaic composite is kept separately.
-                if self.auto_save_to_library:
-                    self._auto_save_to_library(index)
+                self._save_captured_frame(index)
                 if solving and step.pane_index not in solve_queued and self.current_frame is not None:
                     solve_queued.add(step.pane_index)
                     pane = panels[step.pane_index]
@@ -783,10 +789,33 @@ class ImagingService:
         from galileo.library.config import get_temp_folder
         return Path(get_temp_folder()) / "galileo-capture"
 
-    def _auto_save_to_library(self, index: int) -> None:
-        """Write the current frame, with its full header, to the scratch folder and register it in
-        the Library, which moves it into the repository. A frame that can't be registered stays in
-        the scratch folder (``last_saved_path``) and ``library_note`` says why."""
+    def _save_captured_frame(self, index: int) -> None:
+        """Save the frame just captured as the upload mode asks (IMG-250) and add it to the Library.
+
+        ``local`` writes it to the local save folder and the Library takes it from there; ``both``
+        also leaves a copy in that folder; ``download`` goes by way of the scratch folder. A file the
+        camera itself saved is replaced by Galileo's own, which has the full header."""
+        kept = False
+        if self.upload_mode == "both" or (self.upload_mode == "local" and not self.auto_save_to_library):
+            copy = self._write_frame_file(self._local_folder(), index)
+            kept = copy is not None
+            self.last_saved_path = copy or self.last_saved_path
+        if self.auto_save_to_library:
+            written = self._auto_save_to_library(index)
+            kept = kept or (self.upload_mode == "local" and written)
+        if kept and self._driver_file is not None:
+            try:
+                Path(self._driver_file).unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Could not remove the camera's copy %s", self._driver_file, exc_info=True)
+            self._driver_file = None
+
+    def _local_folder(self) -> Path:
+        from galileo.imaging_settings import default_local_save_folder
+        return self.local_folder or default_local_save_folder()
+
+    def _write_frame_file(self, folder: Path, index: int) -> Path | None:
+        """Write the current frame, with its full header, into *folder*; ``None`` if it couldn't be."""
         meta = self.frame_metadata()
         frame_type = meta.get("frame_type", "Light")
         if frame_type.lower().startswith("light") and not meta.get("object"):
@@ -794,11 +823,26 @@ class ImagingService:
             self.library_note = "No current object, so frames were filed under 'Unknown' — pick one in the Star Atlas."
         stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S")
         stem = safe_file_stem(meta.get("object")) or self.file_stem
-        path = self._scratch_folder() / f"{stem}_{frame_type}_{stamp}_{index:03d}.fits"
-        _save_fits(self.current_frame, path, self.object_name, meta, self.bitpix)
+        path = folder / f"{stem}_{frame_type}_{stamp}_{index:03d}.fits"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            _save_fits(self.current_frame, path, self.object_name, meta, self.bitpix)
+        except OSError:
+            logger.exception("Could not write %s", path)
         if not path.exists():
-            self.library_note = "The frame could not be written to the scratch folder — see the log."
-            return
+            self.library_note = f"The frame could not be written to {folder} — see the log."
+            return None
+        return path
+
+    def _auto_save_to_library(self, index: int) -> bool:
+        """Write the current frame to the local save folder (``local`` upload mode) or the scratch
+        folder, and register it in the Library, which moves it into the repository. A frame that
+        can't be registered stays where it was written (``last_saved_path``) and ``library_note``
+        says why. Returns whether the file was written."""
+        local = self.upload_mode == "local" and self.scratch_dir is None
+        path = self._write_frame_file(self._local_folder() if local else self._scratch_folder(), index)
+        if path is None:
+            return False
         registrar = self.library_registrar
         if registrar is None:
             from galileo.library.registrar import LibraryRegistrar
@@ -809,6 +853,7 @@ class ImagingService:
         else:
             self.last_saved_path = path
             self.library_note = f"The frame was not added to the Library and is at {path} — see the log."
+        return True
 
     # --- Layout orientation (IMG-120) ------------------------------------
 
@@ -857,10 +902,20 @@ class ImagingService:
         if self.binning > 1 or self.binning_y > 1:
             options["binning"] = int(self.binning)
             options["binning_y"] = int(self.binning_y)
+        from galileo.imaging_settings import load_imaging_settings, local_save_folder
+        settings = load_imaging_settings()
+        self.upload_mode, self.local_folder = settings["upload_mode"], local_save_folder(settings)
+        self._driver_file = None
+        camera_saves = getattr(self._camera, "supports_upload_mode", False) is True
+        if camera_saves and self.upload_mode != "download":
+            options["upload"] = self.upload_mode
+            options["upload_dir"] = str(self.local_folder.resolve())
         self.exposure_started_at, self.exposure_seconds = time.time(), float(duration)
         try:
             await self._camera.start_exposure(duration=duration, frame_type=frame_type, **options)
             data = await self._camera.get_image_array()
+            if camera_saves:
+                self._driver_file = self._camera.last_upload_file
             actual = await self._read_gain_offset()
         finally:
             self.exposure_started_at = None
@@ -979,23 +1034,58 @@ class ImagingService:
         preview, note = self._render_preview(frame)
         return generation, frame, preview, note
 
-    def apply_preview(self, rendered: tuple | None) -> bool:
+    def apply_preview(self, rendered: tuple | None, superseded_ok: bool = False) -> bool:
         """Show a preview from :meth:`render_preview`, unless the frame or display settings have
-        changed since it was started (a newer render is on its way). Returns whether it was used."""
+        changed since it was started (a newer render is on its way). Returns whether it was used.
+        *superseded_ok* shows it anyway if the frame is the same, for a caller that renders one at a
+        time and already has the newer one queued, so the preview follows a slider while it moves."""
         if rendered is None:
             return False
         generation, frame, preview, note = rendered
-        if generation != self._preview_generation or frame is not self.current_frame:
+        if frame is not self.current_frame or (generation != self._preview_generation and not superseded_ok):
             return False
         self.current_preview, self.debayer_note = preview, note
         return True
 
     def set_stretch(self, level: int, rebuild: bool = True) -> None:
-        """Set the auto-stretch slider's strength (0..100, IMG-190), re-rendering the current
-        frame at once unless ``rebuild`` is false — the Imaging page passes false and re-renders
-        on a worker thread instead (:meth:`render_preview` / :meth:`apply_preview`), since a debayer
-        and stretch takes seconds on a large frame (NFR-PERF-020)."""
+        """Autostretch the preview at the stretch slider's strength (0..100, IMG-190), replacing any
+        points set by hand. Re-renders at once unless ``rebuild`` is false — the Imaging page passes
+        false and renders on a worker thread (:meth:`render_preview` / :meth:`apply_preview`), since
+        this takes seconds on a large frame (NFR-PERF-020)."""
         self.stretch_level = max(0, min(100, int(level)))
+        self.stretch_manual = None
+        self._stretch_changed(rebuild)
+
+    def set_stretch_params(self, params: list, rebuild: bool = True) -> None:
+        """Stretch with these points, one :class:`StretchParams` per colour channel (IMG-240)."""
+        self.stretch_manual = list(params)
+        self._stretch_changed(rebuild)
+
+    def set_stretch_linked(self, linked: bool, rebuild: bool = True) -> None:
+        """Autostretch the colour channels together (keeps the colour) or each on its own."""
+        self.stretch_linked = bool(linked)
+        self.stretch_manual = None
+        self._stretch_changed(rebuild)
+
+    def stretch_source(self) -> Source | None:
+        """What the preview on screen was stretched from, for its histogram. ``None`` until a frame
+        has been rendered; never does the work itself, so it is safe on the UI thread."""
+        cache = self._stretch_cache
+        if cache is None or cache[0][0] is not self.current_frame:
+            return None
+        return cache[1]
+
+    def stretch_params(self, source: Source | None = None) -> list:
+        """The points in use on *source* (default: the frame on screen), one set per channel."""
+        source = source if source is not None else self.stretch_source()
+        channels = len(source.histograms) if source is not None else 1
+        if self.stretch_manual is not None:
+            return (self.stretch_manual + [self.stretch_manual[-1]] * channels)[:channels]
+        if source is None:
+            return [StretchParams()]
+        return autostretch(source.histograms, self.stretch_level, self.stretch_linked)
+
+    def _stretch_changed(self, rebuild: bool) -> None:
         self._preview_generation += 1
         if rebuild:
             self._rebuild_preview()
@@ -1084,14 +1174,24 @@ class ImagingService:
 
     def _render_preview(self, data) -> tuple:
         """``(preview, debayer note)`` for *data*: the 8-bit stretch, debayered if asked to."""
-        shown, note = data, ""
         dark = self._dark_data if self.subtract_dark and data is not self._subtracted_stack else None
-        if dark is not None and getattr(shown, "shape", None) == dark.shape:
-            # Subtract on the raw mosaic, before debayering, as calibration does.
-            shown = subtract(shown, dark)
-        if self.debayer_enabled:
-            shown, note = self._debayered(data)
-        return _auto_stretch(shown, self.stretch_level), note
+        if dark is not None and getattr(data, "shape", None) != dark.shape:
+            dark = None
+        pattern = (self.bayer_pattern or self.fallback_bayer_pattern or DEFAULT_PATTERN) \
+            if self.debayer_enabled else None
+        # Subtracting, debayering and counting are done once per frame, so moving the slider is quick.
+        inputs = (data, dark, pattern)
+        cache = self._stretch_cache
+        if cache is None or cache[0][0] is not data or cache[0][1] is not dark or cache[0][2] != pattern:
+            shown, note = data, ""
+            if dark is not None:
+                # Subtract on the raw mosaic, before debayering, as calibration does.
+                shown = subtract(shown, dark)
+            if pattern is not None:
+                shown, note = self._debayered(shown)
+            cache = self._stretch_cache = (inputs, prepare(shown), note)
+        _inputs, source, note = cache
+        return render(source, self.stretch_params(source)), note
 
     async def _analyse_current_frame(self) -> None:
         """Build the preview, statistics and histogram for ``current_frame``, all off the UI thread
@@ -1177,28 +1277,15 @@ class ImagingService:
 # ---------------------------------------------------------------------------
 
 def _auto_stretch(data, stretch_level: int = DEFAULT_STRETCH_LEVEL):
-    """Return an 8-bit auto-stretched preview array — ``(height, width)`` for
-    a single plane, ``(height, width, 3)`` for colour. Each colour plane is
-    stretched on its own, which also balances the background: a Bayer sensor
-    has twice as many green pixels, so a common stretch would tint the image.
-
-    *stretch_level* (0..100, IMG-190) sets how much of each plane's low/high
-    tail is clipped to black/white before the remainder is stretched to fill
-    the full range — higher clips more, giving a brighter, higher-contrast
-    but more washed-out preview; lower keeps more of the original dynamic
-    range."""
+    """An 8-bit autostretched preview of *data* — ``(height, width)`` for a single plane,
+    ``(height, width, 3)`` for colour, each plane stretched on its own (IMG-190)."""
     try:
-        import numpy as np
         if data is None:
             return None
-        d = data.astype(np.float32)
-        if d.ndim == 3:
-            return np.stack([_auto_stretch(d[..., i], stretch_level) for i in range(d.shape[2])], axis=-1)
-        margin = max(0, min(100, stretch_level)) / 40.0   # 0 .. 2.5% clipped from each tail
-        lo, hi = float(np.percentile(d, margin)), float(np.percentile(d, 100.0 - margin))
-        stretched = np.clip((d - lo) / (hi - lo + 1e-9), 0, 1)
-        return (stretched * 255).astype(np.uint8)
+        source = prepare(data)
+        return render(source, autostretch(source.histograms, stretch_level))
     except Exception:
+        logger.debug("Could not stretch a preview", exc_info=True)
         return None
 
 

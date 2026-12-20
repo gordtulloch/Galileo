@@ -92,7 +92,7 @@ class FocusStartedEvent(Event):
 
 class FocusExposureStartedEvent(Event):
     """A focus exposure (autofocus sample or manual capture/loop) began. Payload:
-    ``duration_s``. Lets the Focus screen show exposure progress."""
+    ``duration_s`` and ``binning``. Lets the Focus screen show exposure progress and match a dark master."""
 
 class FocusFrameEvent(Event):
     """One autofocus exposure was measured. Payload: ``position``, ``frame``

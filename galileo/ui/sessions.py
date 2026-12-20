@@ -1182,6 +1182,7 @@ class SessionsPageWidget(QWidget):
         outer.addWidget(title)
 
         self._status = QLabel("")
+        self._status.setWordWrap(True)
         self._status.setObjectName("StatusHint")
         outer.addWidget(self._status)
 
