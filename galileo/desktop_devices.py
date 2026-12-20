@@ -15,7 +15,6 @@ lives for the process; it is the desktop's own, not a connection to a separate e
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import threading
 from collections.abc import Callable
@@ -67,7 +66,8 @@ def connect(pier: Any, category: Any, slot: str, driver: str, server: str, port:
     """Connect one device through the service and return the adapter (``None`` when it failed). Blocks, like the
     screens' own connect does."""
     from galileo.engine.devices import pier_id
-    return asyncio.run(service().connect_device(
+    from galileo import connect_status
+    return connect_status.run(service().connect_device(
         pier_id(pier), getattr(category, "value", str(category)), slot or "primary", driver, server, port,
         device_name, configure))
 

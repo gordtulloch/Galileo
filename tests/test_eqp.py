@@ -2105,3 +2105,27 @@ def test_tc_eqp_080_autoconfigure_detects_asks_and_saves(settings_db, monkeypatc
         autoconfigure.detect(["camera"], "INDI", "pi.local", 7624, lambda kind, names: None)
     with pytest.raises(autoconfigure.Cancelled):
         autoconfigure.detect(["mount"], "INDI", "pi.local", 7624, choose, should_cancel=lambda: True)
+
+
+@pytest.mark.requirement("TC-EQP-090")
+@pytest.mark.priority("P2")
+def test_tc_eqp_090_progress_reaches_the_status_bar_and_a_dialog(window, monkeypatch):
+    """EQP-090: while a connect reports progress, the screen shows it, and the outcome stays in the status bar."""
+    import asyncio
+
+    from PySide6.QtWidgets import QProgressDialog
+
+    from galileo import connect_status
+
+    shown = []
+    monkeypatch.setattr(QProgressDialog, "setLabelText", lambda self, text: shown.append(text))
+
+    async def slow_connect():
+        await asyncio.to_thread(connect_status.report, "Focuser: scanning for serial ports")
+        await asyncio.sleep(0.3)
+        return "done"
+
+    assert connect_status.run(slow_connect()) == "done"
+    assert shown == ["Focuser: scanning for serial ports"]
+    window.app.processEvents()
+    assert window._window.statusBar().currentMessage() == "Focuser: scanning for serial ports"

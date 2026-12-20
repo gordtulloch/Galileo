@@ -99,7 +99,7 @@ Saves the live stack (see **Live Stack**) to the Library or to a FITS file. Grey
 
 ## Auto-Save to Library
 
-When ticked (the default), every frame is written to a scratch folder and registered in the Library, which files it in your repository — it then appears on Library › Images. Needs the repository folder set in Options › Library. Turn it off for throwaway test exposures.
+When ticked (the default), every frame is written to a scratch folder and registered in the Library, which files it in your repository — it then appears on Library › Images. Needs the repository folder set in Options › Library. Turn it off for throwaway test exposures. Your choice is remembered, so it stays off until you tick it again, including after a restart.
 
 ## View
 

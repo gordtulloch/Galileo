@@ -5,6 +5,8 @@ The Rotator page controls a camera rotator, which turns the camera so that your 
 
 Set-up: choose the **Driver**, **Server**, press **Scan**, pick the rotator, **Connect**. Each change is saved as you make it, under the Pier selected in the top bar; there is no Save button.
 
+**If an INDI device does not connect** and it uses a serial port, Galileo turns on the driver's **Auto Search**, has it scan the serial ports and connects again. The status bar and a progress window say what is being tried and which port answered. The search can take up to a minute and a half.
+
 ## Backlash
 
 Mechanical slack in the rotator's gears, in steps (0 to 100). If the driver supports it, the slider sets how many steps the rotator overshoots and returns on a move, so it always arrives from the same direction. Greyed out when the driver has no backlash setting. Move the slider and press **OK** to apply it.

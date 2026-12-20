@@ -46,3 +46,37 @@ def test_tc_ui_040_font_size_is_saved_and_styles_the_interface(database):
     fonts.reset()
     fonts.load()
     assert fonts.size() == fonts.default_size()
+
+
+@pytest.mark.requirement("TC-UI-040")
+@pytest.mark.priority("P2")
+def test_tc_ui_040_font_size_waits_for_submit(database):
+    """UI-040: changing the value redraws nothing until the user submits it."""
+    from unittest.mock import MagicMock
+
+    from galileo.ui.app_window import AppWindow
+
+    fonts = database
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = MagicMock()
+    page = AppWindow._build_general_settings_page(window)
+    spin = page.findChild(QtWidgets.QSpinBox)
+    buttons = {b.text(): b for b in page.findChildren(QtWidgets.QPushButton)}
+    submit = buttons["Submit"]
+    assert not submit.isEnabled()
+
+    spin.setValue(fonts.default_size() + 5)
+    assert submit.isEnabled()
+    assert fonts.size() == fonts.default_size()
+    window._apply_font_size.assert_not_called()
+
+    submit.click()
+    assert fonts.size() == fonts.default_size() + 5
+    assert not submit.isEnabled()
+    window._apply_font_size.assert_called_once_with()
+
+    buttons["Reset to default"].click()
+    assert fonts.size() == fonts.default_size() + 5      # only the box has changed
+    submit.click()
+    assert fonts.size() == fonts.default_size()
+    assert app is not None

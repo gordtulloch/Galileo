@@ -5,6 +5,8 @@ The Dome page controls an observatory dome or roll-off roof shutter, shows its s
 
 Set-up: choose the **Driver**, **Server**, press **Scan**, pick the dome, **Connect**. Each change is saved as you make it, under the Pier selected in the top bar; there is no Save button.
 
+**If an INDI device does not connect** and it uses a serial port, Galileo turns on the driver's **Auto Search**, has it scan the serial ports and connects again. The status bar and a progress window say what is being tried and which port answered. The search can take up to a minute and a half.
+
 ## Shutter
 
 The shutter's state in large type: Open, Closed, Opening, Closing or Error. — means unknown or not connected.

@@ -7,6 +7,8 @@ Set-up: choose the **Driver**, enter the **Server**, press **Scan**, pick the mo
 
 The left side is status and safety (what the mount reports, meridian flip, limits); the right side is control (coordinates to slew to, tracking, and the N/S/E/W pad).
 
+**If an INDI device does not connect** and it uses a serial port, Galileo turns on the driver's **Auto Search**, has it scan the serial ports and connects again. The status bar and a progress window say what is being tried and which port answered. The search can take up to a minute and a half.
+
 ## Name
 
 The mount's name as reported by its driver.

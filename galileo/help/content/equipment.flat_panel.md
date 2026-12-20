@@ -5,6 +5,8 @@ The Flat Panel page controls an illuminated panel used to take flat frames: eith
 
 Set-up: choose the **Driver**, **Server**, press **Scan**, pick the panel, **Connect**. Each change is saved as you make it, under the Pier selected in the top bar; there is no Save button.
 
+**If an INDI device does not connect** and it uses a serial port, Galileo turns on the driver's **Auto Search**, has it scan the serial ports and connects again. The status bar and a progress window say what is being tried and which port answered. The search can take up to a minute and a half.
+
 ## Panel Type
 
 **Flat Panel**: a motorised cover plus a light (the Cover and Light controls both apply). **Observatory Panel**: a fixed, light-only panel with no cover, so the cover controls are hidden.

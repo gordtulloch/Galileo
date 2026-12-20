@@ -100,6 +100,8 @@ class AppWindowCoreMixin:
         from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QStatusBar
         from galileo import __version__
         self._window = QMainWindow()
+        from galileo.ui import connect_progress
+        connect_progress.install(self._window)
         self._window.setWindowTitle(f"Galileo {__version__}")
         self._window.resize(1400, 900)
         cast("AppWindowState", self)._install_quit_dialog_hook()
@@ -1084,7 +1086,9 @@ class AppWindowCoreMixin:
 
     def _build_general_settings_page(self: AppWindowState) -> QWidget:
         """Options > General: settings for the application as a whole (UI-040)."""
-        from PySide6.QtWidgets import QFormLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget
+        from PySide6.QtWidgets import (
+            QFormLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+        )
 
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -1099,13 +1103,18 @@ class AppWindowCoreMixin:
         size_spin = QSpinBox()
         size_spin.setRange(fonts.MINIMUM, fonts.MAXIMUM)
         size_spin.setSuffix(" pt")
-        size_spin.setKeyboardTracking(False)   # typing "14" must not apply "1" on the way
         size_spin.setValue(fonts.size())
         size_spin.setToolTip("The size of Galileo's text (UI-040).")
         form.addRow("Font size", size_spin)
         reset_btn = QPushButton("Reset to default")
-        reset_btn.setToolTip("Go back to the default font size for this computer.")
-        form.addRow("", reset_btn)
+        reset_btn.setToolTip("Put the default font size for this computer in the box. Press Submit to apply it.")
+        submit_btn = QPushButton("Submit")
+        submit_btn.setToolTip("Save the font size and redraw the screens with it.")
+        submit_btn.setEnabled(False)           # nothing to apply until the value differs from the one in use
+        buttons = QHBoxLayout()
+        buttons.addWidget(submit_btn)
+        buttons.addWidget(reset_btn)
+        form.addRow("", buttons)
         layout.addLayout(form)
 
         note = QLabel("A few labels and buttons pick up a new size after Galileo restarts.")
@@ -1114,20 +1123,19 @@ class AppWindowCoreMixin:
         layout.addWidget(note)
         layout.addStretch(1)
 
-        def _changed(value: int) -> None:
-            if not fonts.set_size(value):
+        # Restyling every screen is slow, so it waits for Submit rather than following each step of the box.
+        def _submit() -> None:
+            value = size_spin.value()
+            if value == fonts.default_size():
+                fonts.reset()                  # keep following the computer's default
+            elif not fonts.set_size(value):
                 logger.warning("The font size could not be saved")
+            submit_btn.setEnabled(False)
             self._apply_font_size()
 
-        def _reset() -> None:
-            fonts.reset()
-            size_spin.blockSignals(True)
-            size_spin.setValue(fonts.size())
-            size_spin.blockSignals(False)
-            self._apply_font_size()
-
-        size_spin.valueChanged.connect(_changed)
-        reset_btn.clicked.connect(_reset)
+        size_spin.valueChanged.connect(lambda value: submit_btn.setEnabled(value != fonts.size()))
+        submit_btn.clicked.connect(_submit)
+        reset_btn.clicked.connect(lambda: size_spin.setValue(fonts.default_size()))
         return page
 
     def _apply_font_size(self: AppWindowState) -> None:

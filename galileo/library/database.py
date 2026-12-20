@@ -32,6 +32,10 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _LOCK_RETRIES = 5
 _LOCK_RETRY_DELAY = 1.0
 
+# Migrations renumbered after some databases had already applied them: old name -> new name. peewee-migrate
+# records applied migrations by name and reads each one's file again, so the old name stops Galileo starting.
+_RENAMED_MIGRATIONS = {"044_add_autofocus_binning": "045_add_autofocus_binning"}
+
 
 def _resolve_path(path: Path | str | None) -> Path:
     if path is None:
@@ -42,6 +46,16 @@ def _resolve_path(path: Path | str | None) -> Path:
 
 def _router() -> Router:
     return Router(db, migrate_dir=str(MIGRATIONS_DIR))
+
+
+def _rename_applied_migrations(router: Router) -> None:
+    """Record renumbered migrations under their new names, so they are neither missed nor run twice."""
+    history = router.model
+    for old, new in _RENAMED_MIGRATIONS.items():
+        if history.select().where(history.name == new).exists():
+            history.delete().where(history.name == old).execute()
+        else:
+            history.update(name=new).where(history.name == old).execute()
 
 
 def init_db(path: Path | str | None = None) -> None:
@@ -67,7 +81,9 @@ def run_migrations() -> None:
     for attempt in range(_LOCK_RETRIES):
         try:
             db.connect(reuse_if_open=True)
-            _router().run()
+            router = _router()
+            _rename_applied_migrations(router)
+            router.run()
             return
         except pw.OperationalError as exc:
             locked = "database is locked" in str(exc).lower()

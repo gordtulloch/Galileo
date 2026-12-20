@@ -7,6 +7,8 @@ The first row (Driver, Server, Port, Scan) is shared by every camera panel. Belo
 
 Typical set-up: choose the **Driver**, enter the **Server**, press **Scan**, pick the camera in **Device**, press **Connect**, and check the sensor details below; each change is saved as you make it. While a device is connected its button reads **Disconnect** (also when it was connected from the top bar or at start-up); press it to disconnect that device.
 
+**If an INDI device does not connect** and it uses a serial port, Galileo turns on the driver's **Auto Search**, has it scan the serial ports and connects again. The status bar and a progress window say what is being tried and which port answered. The search can take up to a minute and a half.
+
 ## Pixel size
 
 The size of one sensor pixel, in micrometres. Together with the telescope's focal length it gives the image scale (arcseconds per pixel), which plate solving and framing depend on. **Download Info** fills it in for most cameras; otherwise copy it from the sensor's datasheet.

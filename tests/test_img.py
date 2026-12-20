@@ -3203,3 +3203,16 @@ def test_tc_img_250_save_local_is_the_default():
     """IMG-250: an unset save mode means Save Local."""
     from galileo.imaging_settings import DEFAULTS
     assert DEFAULTS["upload_mode"] == "local"
+
+
+@pytest.mark.requirement("TC-IMG-150")
+@pytest.mark.priority("P2")
+def test_tc_img_150_auto_save_choice_is_remembered(window):
+    """IMG-150: Auto-Save to Library, once turned off, is still off when the screen is built again."""
+    window._imaging_ui["auto_save"].setChecked(False)
+    page = window._build_imaging_page()
+    assert page is not None and not window._imaging_ui["auto_save"].isChecked()
+
+    window._imaging_ui["auto_save"].setChecked(True)
+    page = window._build_imaging_page()
+    assert window._imaging_ui["auto_save"].isChecked()

@@ -976,3 +976,67 @@ async def test_tc_eqp_mnt_010_a_park_already_under_way_is_not_sent_again(server)
     await asyncio.sleep(0.5)
     assert (await mount.get_status())["at_park"] is True
     await mount.disconnect()
+
+
+# --- serial port search (EQP-090) -----------------------------------------
+
+class _SerialFocuser(FakeIndiServer):
+    """A focuser whose configured port is wrong: it refuses to connect until Auto Search is on."""
+
+    def __init__(self, found: bool) -> None:
+        self.found = found
+        self.auto = False
+        props = self._props()
+        super().__init__(extras={"Serial Focuser": props})
+
+    @staticmethod
+    def _props():
+        from tests.indi_fake_server import _devices, sw_vec
+        dev = "Serial Focuser"
+        base = _devices()[FOCUSER]
+        static = [x.replace(FOCUSER, dev) for x in base["static"]]
+        static += [text_vec(dev, "DEVICE_PORT", {"PORT": "/dev/ttyUSB0"}, perm="rw"),
+                   sw_vec(dev, "DEVICE_AUTO_SEARCH", {"INDI_ENABLED": False, "INDI_DISABLED": True}),
+                   sw_vec(dev, "DEVICE_PORT_SCAN", {"Scan Ports": False}, rule="AtMostOne")]
+        return {"static": static, "on_connect": []}
+
+    def _on_command(self, sock, elem) -> None:
+        dev, name = elem.get("device", ""), elem.get("name", "")
+        values = {c.get("name", ""): (c.text or "").strip() for c in elem}
+        if name == "DEVICE_AUTO_SEARCH":
+            self.auto = values.get("INDI_ENABLED") == "On"
+        if dev == "Serial Focuser" and name == "CONNECTION" and not (self.auto and self.found):
+            self.received.append((elem.tag, dev, name, values))
+            self._send(sock, '<setSwitchVector device="Serial Focuser" name="CONNECTION" state="Alert">'
+                             '<oneSwitch name="CONNECT">Off</oneSwitch>'
+                             '<oneSwitch name="DISCONNECT">On</oneSwitch></setSwitchVector>')
+            return
+        super()._on_command(sock, elem)
+
+
+@pytest.mark.requirement("TC-EQP-090")
+@pytest.mark.priority("P2")
+@pytest.mark.parametrize("found", [True, False])
+async def test_tc_eqp_090_failed_serial_connect_searches_the_ports(found):
+    """EQP-090: a serial device that does not connect gets Auto Search and a port scan, and says what it is doing."""
+    from galileo import connect_status
+
+    srv = _SerialFocuser(found)
+    said: list[str] = []
+    connect_status.add_listener(said.append)
+    try:
+        focuser = indi.IndiFocuserAdapter(host="127.0.0.1", port=srv.port, device_name="Serial Focuser")
+        if found:
+            await focuser.connect()
+            assert focuser.is_connected and "connected on port" in said[-1]
+            await focuser.disconnect()
+        else:
+            with pytest.raises(DeviceConnectionError, match="searching the serial ports"):
+                await focuser.connect()
+            assert "not found on any serial port" in said[-1]
+        assert commands(srv, "Serial Focuser", "DEVICE_AUTO_SEARCH")[-1]["INDI_ENABLED"] == "On"
+        assert commands(srv, "Serial Focuser", "DEVICE_PORT_SCAN") == [{"Scan Ports": "On"}]
+        assert any("Auto Search" in line for line in said)
+    finally:
+        connect_status.remove_listener(said.append)
+        srv.close()

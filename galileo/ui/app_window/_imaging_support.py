@@ -203,8 +203,7 @@ class AppWindowImagingSupportMixin:
         mode and travel limits that way). *slot* names the device's place on the Pier
         (the Focuser's second panel is ``focuser_2``); it matters only when devices are
         held in the device service (see ``galileo.desktop_devices``)."""
-        import asyncio
-        from galileo import desktop_devices
+        from galileo import connect_status, desktop_devices
         from galileo.ui import startup_progress
         target = f"{device_name or category} at {server}:{port}"
         startup_progress.begin_detail(f"Connecting to {target}")
@@ -220,7 +219,7 @@ class AppWindowImagingSupportMixin:
                 adapter = self._make_adapter(category, driver, server, port, device_name)
                 if configure is not None:
                     configure(adapter)
-                asyncio.run(adapter.connect())
+                connect_status.run(adapter.connect())
         except Exception:
             logger.exception("Could not connect %s %r at %s:%s", category, device_name, server, port)
             startup_progress.end_detail(f"Failed to connect to {target}", False)

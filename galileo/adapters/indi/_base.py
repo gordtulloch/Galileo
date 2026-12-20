@@ -14,6 +14,7 @@ from typing import Any
 from galileo.adapters import indi_client as ic
 from galileo.core.capabilities import DeviceCapabilities
 from galileo.core.devices import DeviceBackend, DeviceCategory
+from galileo import connect_status
 from galileo.exceptions import DeviceConnectionError, DeviceError, DevicePropertyError, DeviceTimeoutError
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,7 @@ class IndiAdapter(DeviceBackend):
     # How long to wait for a real device (USB camera, mount handshake, ...)
     # to finish its CONNECT.
     CONNECT_TIMEOUT_S = 45.0
+    PORT_SEARCH_TIMEOUT_S = 90.0     # Auto Search tries every port in turn
 
     def __init__(
         self,
@@ -267,21 +269,27 @@ class IndiAdapter(DeviceBackend):
             if not client.get_switch(self.device_name, "CONNECTION", "CONNECT"):
                 client.send_switch(self.device_name, "CONNECTION", {"CONNECT": True, "DISCONNECT": False})
                 self._we_connected_device = True
-                client.wait_for(
-                    lambda: client.get_state(self.device_name, "CONNECTION") in (ic.OK, ic.ALERT),
-                    self.CONNECT_TIMEOUT_S, f"{self.device_name} to connect", self.device_name,
-                )
+                try:
+                    client.wait_for(
+                        lambda: client.get_state(self.device_name, "CONNECTION") in (ic.OK, ic.ALERT),
+                        self.CONNECT_TIMEOUT_S, f"{self.device_name} to connect", self.device_name,
+                    )
+                except DeviceTimeoutError:
+                    if not self._is_serial(client):
+                        raise
                 if not client.get_switch(self.device_name, "CONNECTION", "CONNECT"):
-                    last = client.last_message(self.device_name)
-                    if not last:
-                        # Serial drivers (WandererBox, focusers, ...) often ALERT silently when the
-                        # configured port is wrong — say which port they tried.
-                        port = client.get_text(self.device_name, "DEVICE_PORT", "PORT")
-                        last = ("the driver sent no message"
-                                + (f"; its serial port is set to {port!r} — check the port "
-                                   "(INDI Control Panel → Connection) and that nothing else has it open"
-                                   if port else ""))
-                    raise DeviceConnectionError(f"INDI device {self.device_name!r} failed to connect: {last}")
+                    if self._is_serial(client):
+                        self._connect_by_port_search(client)
+                    else:
+                        last = client.last_message(self.device_name)
+                        if not last:
+                            # A serial driver with no port search often ALERTs silently on a wrong port.
+                            port = client.get_text(self.device_name, "DEVICE_PORT", "PORT")
+                            last = ("the driver sent no message"
+                                    + (f"; its serial port is set to {port!r} — check the port "
+                                       "(INDI Control Panel → Connection) and that nothing else has it open"
+                                       if port else ""))
+                        raise DeviceConnectionError(f"INDI device {self.device_name!r} failed to connect: {last}")
             lap("device CONNECT" if self._we_connected_device else "already connected")
             # Drivers define most of their properties only once connected, and
             # do so *after* reporting CONNECT — wait for that burst to finish.
@@ -298,6 +306,63 @@ class IndiAdapter(DeviceBackend):
             self.device_type, self.device_name, self.host, self.port, sum(phases.values()),
             ", ".join(f"{name} {secs:.2f}s" for name, secs in phases.items()),
         )
+
+    # -- serial port search (EQP-090) --------------------------------------
+
+    def _is_serial(self, client) -> bool:
+        """Whether the driver offers INDI's serial port search."""
+        return any(client.get_property(self.device_name, name) is not None
+                   for name in ("DEVICE_AUTO_SEARCH", "DEVICE_PORT_SCAN"))
+
+    def _connect_by_port_search(self, client) -> None:
+        """The device did not connect: turn on the driver's Auto Search, have it scan the serial ports and
+        connect again, so it can find the adapter the device is really on."""
+        device = self.device_name
+
+        def port() -> str:
+            return client.get_text(device, "DEVICE_PORT", "PORT") or "unknown"
+
+        connect_status.report(f"{device} did not connect on port {port()}. Searching the serial ports…")
+        auto = client.get_property(device, "DEVICE_AUTO_SEARCH")
+        if auto is not None:
+            connect_status.report(f"{device}: turning on Auto Search")
+            client.send_switch(device, "DEVICE_AUTO_SEARCH",
+                               {name: "ENABLED" in name.upper() for name in auto.elements})
+            client.wait_settled(quiet=0.3, timeout=2.0, restart=True)
+        scan = client.get_property(device, "DEVICE_PORT_SCAN")
+        if scan is not None and scan.elements:
+            connect_status.report(f"{device}: scanning for serial ports")
+            client.send_switch(device, "DEVICE_PORT_SCAN", {next(iter(scan.elements)): True})
+            client.wait_settled(quiet=0.6, timeout=5.0, restart=True)
+
+        connection = client.get_property(device, "CONNECTION")
+        before = connection.seq if connection else 0
+
+        def answered() -> bool:
+            prop = client.get_property(device, "CONNECTION")
+            return prop is not None and prop.seq > before and prop.state in (ic.OK, ic.ALERT)
+
+        client.send_switch(device, "CONNECTION", {"CONNECT": True, "DISCONNECT": False})
+        started = time.monotonic()
+        while True:
+            message = client.last_message(device)
+            connect_status.report(
+                f"{device}: trying serial ports, {int(time.monotonic() - started)} s (now {port()})"
+                + (f" — {message}" if message else ""))
+            try:
+                client.wait_for(answered, 1.0, f"{device} to connect", device)
+                break
+            except DeviceTimeoutError:
+                if time.monotonic() - started >= self.PORT_SEARCH_TIMEOUT_S:
+                    break
+        if client.get_switch(device, "CONNECTION", "CONNECT"):
+            connect_status.report(f"{device} connected on port {port()}.")
+            return
+        connect_status.report(f"{device} was not found on any serial port.")
+        raise DeviceConnectionError(
+            f"INDI device {device!r} failed to connect, also after searching the serial ports: "
+            f"{client.last_message(device) or 'the driver sent no message'}. Check that it is powered and "
+            "plugged in, and that nothing else has its port open.")
 
     def _on_connected(self) -> None:
         """Category hook run right after the device connects."""

@@ -727,3 +727,33 @@ def test_tc_ses_040_stop_interrupts_a_guide_start_still_waiting_to_settle():
 
     result = asyncio.run(scenario())
     assert result.state == RunState.STOPPED and SlowGuider.cancelled and result.frames_captured == 0
+
+
+@pytest.mark.requirement("TC-SES-120")
+@pytest.mark.priority("MVP")
+def test_tc_ses_120_double_click_adds_block_to_current_session(window):
+    """SES-120: a double-clicked palette block is appended to the session last clicked or added."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from galileo.observatory import create_observatory, create_pier
+    from galileo.ui.sessions import SessionsPageWidget
+
+    window._current_pier = create_pier(create_observatory("Click Obs"), "Click Pier")
+    page = SessionsPageWidget(window)
+    palette = page._palette
+    park = next(palette.item(i) for i in range(palette.count()) if palette.item(i).text() == "Park Mount")
+
+    palette.itemDoubleClicked.emit(park)                 # no session yet: nothing to add to
+    assert not page.sessions_screen.visible_sessions
+
+    page._add_session_from_menu()
+    page._add_session_from_menu()
+    first, second = page.sessions_screen.visible_sessions
+    palette.itemDoubleClicked.emit(park)
+    assert [len(first.blocks), len(second.blocks)] == [0, 1]
+
+    card = page._region_widgets()[0]
+    QTest.mouseClick(card._blocks_list.viewport(), Qt.MouseButton.LeftButton)
+    palette.itemDoubleClicked.emit(park)
+    palette.itemDoubleClicked.emit(park)
+    assert [len(first.blocks), len(second.blocks)] == [2, 1]

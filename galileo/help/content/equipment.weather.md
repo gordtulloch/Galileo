@@ -7,6 +7,8 @@ For each measure you can decide which readings count as unsafe. A weather rule s
 
 Set-up per tab (settings are saved under the selected Observatory): choose the **Driver**, **Server**, press **Scan**, pick the device, **Connect**, tick the measures that matter and set their thresholds. Each change is saved as you make it.
 
+**If an INDI device does not connect** and it uses a serial port, Galileo turns on the driver's **Auto Search**, has it scan the serial ports and connects again. The status bar and a progress window say what is being tried and which port answered. The search can take up to a minute and a half.
+
 ## Poll (s)
 
 How often, in seconds (5–600), Galileo re-reads the weather station. A shorter interval reacts faster; most stations only update every minute or so. It applies at once and is saved.

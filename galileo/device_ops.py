@@ -67,11 +67,12 @@ def connect_device(make_adapter: Callable[..., Any], category: Any, driver: str,
                    device_name: str, configure: Callable[[Any], None] | None = None) -> Any | None:
     """Build the adapter with *make_adapter* (``(category, driver, server, port, device_name)``), let *configure*
     set it up, connect it and return it; ``None`` after logging why when any step fails."""
+    from galileo import connect_status
     try:
         adapter = make_adapter(category, driver, server, port, device_name)
         if configure is not None:
             configure(adapter)
-        asyncio.run(adapter.connect())
+        connect_status.run(adapter.connect())
     except Exception:
         logger.exception("Could not connect %s %r at %s:%s", getattr(category, "value", category), device_name,
                          server, port)

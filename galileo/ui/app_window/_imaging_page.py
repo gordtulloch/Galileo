@@ -244,11 +244,13 @@ class AppWindowImagingPageMixin:
         settings_layout.addWidget(save_stack_btn)
 
         auto_save_check = QCheckBox("Auto-Save to Library")
-        auto_save_check.setChecked(True)
+        from galileo.settings_store import get_setting, set_setting
+        auto_save_check.setChecked(bool(get_setting("imaging_page", "auto_save_to_library", True)))
+        auto_save_check.toggled.connect(lambda on: set_setting("imaging_page", "auto_save_to_library", on))
         auto_save_check.setToolTip(
             "Write each captured frame to a scratch folder and register it in the Library, which files it "
             "in the repository — it then appears on Library > Images (IMG-150). Needs the repository folder "
-            "set in Options > Library.")
+            "set in Options > Library. Your choice is remembered.")
         settings_layout.addWidget(auto_save_check)
 
         view_group = QGroupBox("View")

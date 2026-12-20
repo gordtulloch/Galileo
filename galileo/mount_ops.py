@@ -253,7 +253,7 @@ def connect_mount(make_adapter: Callable[..., Any], driver: str, server: str, po
     own factory or the device service's serves alike), give it the Observatory's location and connect it.
     Returns the connected adapter, or ``None`` after logging why it could not. With the device service on (and a *pier*
     to hold it under) the service builds and holds it instead of *make_adapter*."""
-    from galileo import desktop_devices
+    from galileo import connect_status, desktop_devices
     from galileo.core.devices import DeviceCategory
     try:
         if pier is not None and desktop_devices.enabled():
@@ -264,7 +264,7 @@ def connect_mount(make_adapter: Callable[..., Any], driver: str, server: str, po
             return adapter
         adapter = make_adapter(DeviceCategory.MOUNT, driver, server, port, device_name)
         apply_site(adapter, observatory)
-        asyncio.run(adapter.connect())
+        connect_status.run(adapter.connect())
     except Exception:
         logger.exception("Could not connect to Mount %r at %s:%d", device_name, server, port)
         return None

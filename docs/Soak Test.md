@@ -73,6 +73,7 @@ All used Objects sessions, with fewer frames than the 8-hour run.
 
 ## Open observations
 
+- **Worker processes outlive a killed Galileo.** The harness force-ended the 8-hour run (the one-time About box held up its quit), and four of Galileo's image-processing workers were still running more than four hours later. A crash would probably leave them too. A normal quit was checked separately in follow-up runs 2 and 3 and exited cleanly.
 - **One unexplained process exit** (follow-up run 1). It left no traceback, crash dump or Windows error report, so it may have been ended from outside rather than crashed. The same run, repeated twice, did not do it again.
 - **Frame download timed out twice** in the follow-ups ("Timed out after 110s"), both on the second exposure after a slew, and not once in the 1,602 frames of the 8-hour run. The full test suite was running on the same computer both times. The cause is not known.
 - **Restarting Galileo during a guide calibration** leaves PHD2 calibrating. The next session's Guide Start is refused ("guide is in progress") and the session images unguided. Stopping PHD2 clears it.

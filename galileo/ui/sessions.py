@@ -650,7 +650,7 @@ def _build_palette(window: Any = None, parent=None) -> QListWidget:
     palette.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
     palette.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     palette.setMaximumWidth(180)
-    palette.setToolTip("Drag a block into a session below to add it.")
+    palette.setToolTip("Double-click a block to add it to the current session, or drag it into a session.")
     for cls in _PALETTE_BLOCK_TYPES:
         item = QListWidgetItem(cls.label)
         item.setData(_BLOCK_ROLE, cls)
@@ -943,6 +943,7 @@ class _RegionWidget(QFrame):
         super().__init__(parent)
         self._region = region
         self._on_reload = on_reload
+        self._current = False      # outlined: the session a double-clicked palette block goes into
         self.setObjectName("SessionRegion")
         self.setFrameShape(QFrame.Shape.Box)
         layout = QVBoxLayout(self)
@@ -1051,14 +1052,44 @@ class _RegionWidget(QFrame):
 
     def _apply_boundary_style(self) -> None:
         scheduled = self._region.is_scheduled
+        plain = "1px solid #555"
+        if self._current:
+            theme = getattr(self._window, "_theme", None)
+            plain = f"2px solid {theme.accent_color if theme is not None else '#12877b'}"
         self.setStyleSheet(
-            "QFrame#SessionRegion { border: 2px solid #cc3333; }" if scheduled
-            else "QFrame#SessionRegion { border: 1px solid #555; }"
-        )
+            f"QFrame#SessionRegion {{ border: {'2px solid #cc3333' if scheduled else plain}; }}")
         self._schedule_btn.setText("Deschedule" if scheduled else "Schedule")
         self._camera_combo.setEnabled(not scheduled)
         self._template_btn.setEnabled(not scheduled)
         self._load_btn.setEnabled(not scheduled and self._region.can_load_from_template())
+
+    def set_current(self, current: bool) -> None:
+        if current != self._current:
+            self._current = current
+            self._apply_boundary_style()
+
+    def watch_clicks(self, on_click) -> None:
+        """Call *on_click* with this card's session when the mouse is pressed anywhere on the card."""
+        self._on_click = on_click
+        for widget in (self, self._blocks_list.viewport(), *self.findChildren(QPushButton), self._camera_combo):
+            widget.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:
+        from PySide6.QtCore import QEvent
+        if event.type() == QEvent.Type.MouseButtonPress:
+            self._on_click(self._region)
+        return False
+
+    def add_block(self, block_cls: type) -> None:
+        """Append a new block of *block_cls* to this session (a double-click in the palette, SES-120)."""
+        try:
+            if self._controller.run_for(self._region) is not None:
+                raise RegionLockedError(f"Session {self._region.name!r} is running and can't be edited.")
+            self._region.insert_block(block_cls())
+        except (BlockOrderError, RegionLockedError) as exc:
+            QMessageBox.warning(self.window(), "Can't add block", str(exc))
+            return
+        self._on_block_change(None)
 
     def refresh_run_state(self) -> None:
         """Reflect this session's run (if any) in its controls, progress line, and the
@@ -1191,6 +1222,7 @@ class SessionsPageWidget(QWidget):
         super().__init__()
         self.setObjectName("SessionsPage")
         self._window = window
+        self._current_region: SessionRegion | None = None
         self.sessions_screen = SessionsScreen()
         self._local_schedulers: dict[str, Any] = {}  # fallback when window lacks _scheduler_for_pier
         self._controller = get_session_controller(window)
@@ -1237,6 +1269,7 @@ class SessionsPageWidget(QWidget):
         body.addLayout(add_col, 1)
 
         self._palette = _build_palette(self._window, self)
+        self._palette.itemDoubleClicked.connect(self._add_block_to_current)
         body.addWidget(self._palette)
 
     def _scheduler_for(self, pier_name: str | None):
@@ -1288,6 +1321,7 @@ class SessionsPageWidget(QWidget):
             name = f"{base} ({number})"
         region.save(name)
         self.sessions_screen.add_session(region, pier_name)
+        self._current_region = region
         self._rebuild_regions()
         return name, pier_name
 
@@ -1296,12 +1330,14 @@ class SessionsPageWidget(QWidget):
         region = self.sessions_screen.create_session_for_target(name, ra_deg, dec_deg)
         region.camera_slot = self._default_camera_slot()
         region._scheduler = self._scheduler_for(region._pier_name)
+        self._current_region = region
         self._rebuild_regions()
 
     def _add_session_from_menu(self) -> None:
         region = self.sessions_screen.add_session_from_context_menu()
         region.camera_slot = self._default_camera_slot()
         region._scheduler = self._scheduler_for(region._pier_name)
+        self._current_region = region
         self._rebuild_regions()
 
     def _add_session_from_template(self) -> None:
@@ -1320,7 +1356,30 @@ class SessionsPageWidget(QWidget):
             return
         region.camera_slot = self._default_camera_slot()
         region._scheduler = self._scheduler_for(region._pier_name)
+        self._current_region = region
         self._rebuild_regions()
+
+    def _region_widgets(self) -> list[_RegionWidget]:
+        widgets = (layout_widget(self._regions_layout, i) for i in range(self._regions_layout.count()))
+        return [w for w in widgets if isinstance(w, _RegionWidget)]
+
+    def _set_current_region(self, region: SessionRegion | None) -> None:
+        """Make *region* the current session: the one last clicked or added, else the last on the screen.
+        It is outlined only when there is more than one to tell apart."""
+        visible = self.sessions_screen.visible_sessions
+        if not any(r is region for r in visible):
+            region = visible[-1] if visible else None
+        self._current_region = region
+        for widget in self._region_widgets():
+            widget.set_current(len(visible) > 1 and widget._region is region)
+
+    def _add_block_to_current(self, item: QListWidgetItem) -> None:
+        for widget in self._region_widgets():
+            if widget._region is self._current_region:
+                widget.add_block(item.data(_BLOCK_ROLE))
+                self._regions_area.ensureWidgetVisible(widget)
+                return
+        self._status.setText("Press Add Session first, then double-click a block to add it.")
 
     def reload(self) -> None:
         """Show the active Pier's own sessions (SES-100) — reaping any that finished
@@ -1355,6 +1414,8 @@ class SessionsPageWidget(QWidget):
         for region in self.sessions_screen.visible_sessions:
             widget = _RegionWidget(region, self._palette, self._rebuild_regions, self._window)
             self._regions_layout.insertWidget(self._regions_layout.count() - 1, widget)
+            widget.watch_clicks(self._set_current_region)
+        self._set_current_region(self._current_region)
         pier_name = self._active_pier_name()
         if status:
             self._status.setText(status)

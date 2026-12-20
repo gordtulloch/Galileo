@@ -7,6 +7,8 @@ The first row (Driver, Server, Port, Scan) is shared by every focuser panel. Bel
 
 Typical set-up: choose the **Driver**, enter the **Server**, press **Scan**, pick your focuser in **Device**, press **Connect**. Each change is saved as you make it, under the Pier selected in the top bar; there is no Save button.
 
+**If an INDI device does not connect** and it uses a serial port, Galileo turns on the driver's **Auto Search**, has it scan the serial ports and connects again. The status bar and a progress window say what is being tried and which port answered. The search can take up to a minute and a half.
+
 ## Mode
 
 How Galileo moves this focuser. **Absolute** (the default) is for focusers whose driver reports and accepts positions — nearly all of them. **Pulse** is for simple focusers that can only be told to run their motor for a number of milliseconds (INDI's `FOCUS_TIMER`) and cannot say where they are; Galileo then keeps the position itself, counting each completed pulse as one step per millisecond on a 0–50000 scale. Pulse needs an **INDI** driver and is not offered for Alpaca. The mode is saved as you pick it.

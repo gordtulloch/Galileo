@@ -2427,3 +2427,23 @@ def test_tc_lib_180_master_flat_is_calibrated_with_the_flat_dark_before_stacking
     result = _apply_flat_master(np.full(flat.shape, 1000.0), masters["flat"].master_path, steps, flat_dark)
     assert not any(step.startswith("FLATDARK") for step in steps)      # not subtracted twice
     assert result.shape == flat.shape
+
+
+@pytest.mark.requirement("TC-LIB-160")
+@pytest.mark.priority("MVP")
+def test_tc_lib_160_renumbered_migration_still_starts(tmp_path):
+    """LIB-160: a database that applied a migration before it was renumbered still opens, under the new name."""
+    from galileo.library.database import db, get_migration_status, init_db
+
+    path = tmp_path / "renamed.db"
+    init_db(path)
+    db.execute_sql("UPDATE migratehistory SET name = '044_add_autofocus_binning' "
+                   "WHERE name = '045_add_autofocus_binning'")
+    try:
+        init_db(path)
+        status = get_migration_status()
+        assert "045_add_autofocus_binning" in status["done"]
+        assert "044_add_autofocus_binning" not in status["done"]
+        assert not status["undone"]
+    finally:
+        db.close()

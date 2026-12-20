@@ -3,7 +3,7 @@
 
 A session is a plan for a stretch of imaging, built from **blocks** laid out in order: slew to a target, change filter, autofocus, take 40 frames, park. You build sessions here, then **Run** them now or **Schedule** them for later. Sessions belong to a Pier and each Pier has its own list.
 
-**To build one:** press **Add Session** (or use *Add to Session* on a target in the Star Atlas or Targets), then drag blocks from the palette on the right into the session. Drag a block within the session to reorder it. To change a block's settings, right-click it. To remove it, drag it out or use its right-click menu.
+**To build one:** press **Add Session** (or use *Add to Session* on a target in the Star Atlas or Targets), then double-click blocks in the palette on the right, or drag them into the session. Drag a block within the session to reorder it. To change a block's settings, right-click it. To remove it, drag it out or use its right-click menu.
 
 **Loops:** the *FOR Filter* and *FOR Object* blocks repeat everything indented beneath them — once per filter or once per object. Only indented blocks are inside the loop: to put a block in a loop's scope, drag it to the right until it is indented under the loop tile; to take a block out of the loop, drag it to the left. A block that is not indented runs once, after the loop finishes. A loop moves with its body.
 
@@ -25,7 +25,7 @@ Lists your saved templates and adds a new session containing all of the chosen t
 
 ## Palette
 
-The blocks you can add. Drag one into a session. A block that needs a Target before it (Plate Solve) can only be dropped below one.
+The blocks you can add. Double-click one to put it at the end of the current session, or drag it to a particular place in any session. The current session is the one you last clicked or added; it is outlined when there is more than one. A block that needs a Target before it (Plate Solve) can only be dropped below one.
 
 ## Estimated total time
 
