@@ -175,7 +175,7 @@ class AppWindowOptionsPagesMixin:
         heading.setObjectName("PageTitle")
         layout.addWidget(heading)
         note = QLabel(
-            "Galileo itself has no science settings. Science tools such as Variable Stars are "
+            "Galileo itself has no science settings. Science tools such as VS Targets are "
             "provided by plugins and keep their settings on their own panels under Science. "
             "Install, update or remove them under Options > Plugins."
         )

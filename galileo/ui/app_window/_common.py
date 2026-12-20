@@ -111,7 +111,7 @@ PLANNING_ITEMS = [
     ("history", "History", "sessions"),
 ]
 # Science has no built-in items: every entry comes from an installed plugin (VSTarget adds
-# "Variable Stars"), and the whole Science section is hidden while none is installed.
+# "VS Targets"), and the whole Science section is hidden while none is installed.
 SCIENCE_ITEMS: list[tuple[str, str, str]] = []
 # The Library is AstroFiler's screens: the image catalog, the imaging sessions
 # built from it, header-value mappings, duplicate/merge clean-up, and cloud
@@ -416,8 +416,8 @@ def _when_visible(page, refresh):
     return tick
 
 
-def add_delete_button(window, save_row, cat_id: str, label: str, state_ref) -> None:
-    """Put a Delete button before Save in an Equipment page's footer *save_row*.
+def add_delete_button(window, footer_row, cat_id: str, label: str, state_ref) -> None:
+    """Put a Delete button at the right of an Equipment page's footer *footer_row*.
 
     It disconnects the page's device(s), forgets every saved configuration for
     *cat_id* on the current Pier, then reloads the page so it shows blank
@@ -427,9 +427,11 @@ def add_delete_button(window, save_row, cat_id: str, label: str, state_ref) -> N
     """
     from PySide6.QtWidgets import QMessageBox, QPushButton
 
+    from ._autosave import Autosave
+
     btn = QPushButton("Delete")
     btn.setToolTip(f"Disconnect this {label.lower()} and forget its saved settings on the selected Pier.")
-    save_row.insertWidget(1, btn)  # after the stretch, before Save
+    footer_row.insertWidget(1, btn)  # after the stretch
 
     def _delete() -> None:
         pier = window._current_pier
@@ -460,6 +462,13 @@ def add_delete_button(window, save_row, cat_id: str, label: str, state_ref) -> N
                     reload_page()
                 finally:
                     window._session_connection = remembered
+            # The cleared page is not an edit: don't let auto-save write it back.
+            page = btn.parentWidget()
+            while page is not None and not page.findChildren(Autosave):
+                page = page.parentWidget()
+            if page is not None:
+                for autosave in page.findChildren(Autosave):
+                    autosave.resync()
             sync_connect = state.get("sync_connect")
             if sync_connect is not None:
                 sync_connect()

@@ -41,6 +41,8 @@ from galileo.session_exec import (
     SessionProgress,
     SessionRunResult,
     preflight,
+    report_not_started,
+    session_definition,
 )
 
 logger = logging.getLogger(__name__)
@@ -251,6 +253,11 @@ class ActiveRun:
     result: SessionRunResult | None = None
 
 
+def _definition(region: Any, context: SessionContext) -> dict | None:
+    return session_definition(region.name, region.blocks, pier_name=context.pier_name,
+                              camera_slot=region.camera_slot, session_type=region.session_type)
+
+
 class _RunThread(QThread):
     progress = Signal(object)
     finished_with = Signal(str)
@@ -353,6 +360,7 @@ class SessionRunController(QObject):
         context = build_session_context(self._window, camera_slot=getattr(region, "camera_slot", None))
         problems = preflight(region.blocks, context)
         if problems:
+            report_not_started(context, region.name, problems, definition=_definition(region, context))
             return problems, []
         scheduler = region._scheduler
         reason = scheduler.safety_block_reason() if scheduler is not None else ""
@@ -366,7 +374,8 @@ class SessionRunController(QObject):
         key = self._key() if key is None else key
         job = region._job if (not manual or region.is_scheduled) else None
         scheduler = region._scheduler
-        executor = SessionExecutor(context, name=region.name)
+        executor = SessionExecutor(context, name=region.name, camera_slot=region.camera_slot,
+                                   session_type=region.session_type)
         run = ActiveRun(region=region, job=job, scheduler=scheduler, executor=executor, manual=manual,
                         was_scheduled=was_scheduled, prior_start=prior_start)
         # No Qt parent: ``run.thread`` owns it. A parented QThread crashed natively (access
@@ -581,6 +590,8 @@ class SessionRunController(QObject):
                 job.run_log = ["Could not start:", *problems]
                 scheduler.save()
                 logger.warning("Scheduled session %r could not start: %s", job.name, "; ".join(problems))
+                report_not_started(context, job.name, problems, notify=True,
+                                   definition=_definition(region, context))
                 self.changed.emit(key)
                 continue
             region._job = job

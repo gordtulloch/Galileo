@@ -5,11 +5,12 @@
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
 import logging
 import threading
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,10 @@ class FrameRecord:
 class SessionRecord:
     name: str
     frames: list[FrameRecord]
+    status: str = ""                                    # "error" for a run that failed (HIST-060)
+    errors: list[str] = field(default_factory=list)
+    log: list[str] = field(default_factory=list)
+    definition: dict | None = None                      # what was run, to requeue it (HIST-070)
 
     @property
     def frame_count(self) -> int:
@@ -55,15 +60,36 @@ class SessionHistory:
 
     # --- Session lifecycle -----------------------------------------------
 
-    def start_session(self, name: str) -> None:
+    def start_session(self, name: str, definition: dict | None = None) -> None:
         with self._lock:
-            self._current_session = SessionRecord(name=name, frames=[])
+            self._current_session = SessionRecord(name=name, frames=[], definition=definition)
             self._sessions[name] = self._current_session
 
     def end_session(self) -> None:
         with self._lock:
             self._flush()
             self._current_session = None
+
+    def set_outcome(self, status: str, errors: list[str], log: list[str]) -> None:
+        """Keep how the current run ended (HIST-060), written when the session ends."""
+        with self._lock:
+            session = self._current_session
+            if session is not None:
+                session.status, session.errors, session.log = status, list(errors), list(log)
+
+    def get_outcome(self, name: str) -> dict:
+        """``{"status", "errors", "log"}`` of a recorded session; blank if it did not fail."""
+        with self._lock:
+            s = self._sessions.get(name)
+            if s is None:
+                return {"status": "", "errors": [], "log": []}
+            return {"status": s.status, "errors": list(s.errors), "log": list(s.log)}
+
+    def get_definition(self, name: str) -> dict | None:
+        """What a recorded session ran (``session_exec.session_definition``); ``None`` if it was not kept."""
+        with self._lock:
+            s = self._sessions.get(name)
+            return None if s is None or s.definition is None else copy.deepcopy(s.definition)
 
     # --- Frame recording (HIST-010) -------------------------------------
 
@@ -115,7 +141,8 @@ class SessionHistory:
 
     def list_sessions(self) -> list[dict]:
         with self._lock:
-            return [{"name": name, "frame_count": s.frame_count} for name, s in self._sessions.items()]
+            return [{"name": name, "frame_count": s.frame_count, "status": s.status}
+                    for name, s in self._sessions.items()]
 
     def get_frames_for_session(self, name: str) -> list[dict]:
         with self._lock:
@@ -202,7 +229,8 @@ class SessionHistory:
 
     def _flush(self) -> None:
         data = {
-            name: {"name": s.name, "frames": [asdict(f) for f in s.frames]}
+            name: {"name": s.name, "frames": [asdict(f) for f in s.frames],
+                   "status": s.status, "errors": s.errors, "log": s.log, "definition": s.definition}
             for name, s in self._sessions.items()
         }
         self._path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -214,7 +242,9 @@ class SessionHistory:
             raw = json.loads(self._path.read_text("utf-8"))
             for name, d in raw.items():
                 frames = [FrameRecord(**f) for f in d.get("frames", [])]
-                self._sessions[name] = SessionRecord(name=name, frames=frames)
+                self._sessions[name] = SessionRecord(
+                    name=name, frames=frames, status=d.get("status", ""),
+                    errors=d.get("errors", []), log=d.get("log", []), definition=d.get("definition"))
         except Exception:
             logger.exception("Failed to load session history from %s", self._path)
 

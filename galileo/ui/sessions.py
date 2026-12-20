@@ -25,6 +25,7 @@ import json
 import logging
 import math
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -133,6 +134,27 @@ class SessionTemplate:
 # Session region (SES-100 … SES-230)
 # ---------------------------------------------------------------------------
 
+class SessionType(StrEnum):
+    """What a session is for (SES-370)."""
+
+    NORMAL = "Normal"
+    VARIABLE_STAR = "VariableStar"   # its targets are designated variable stars
+
+
+def _designate_variable_stars(blocks: list) -> None:
+    """Add each block list target to the Library's variable-star targets, which is what lists its
+    captured sessions for analysis. Names differing only in case or spacing count as one star."""
+    from galileo.library.models.variable_stars import VariableStars
+    known = {(row.target_name or "").strip().lower() for row in VariableStars.select()}
+    for block in blocks:
+        if not isinstance(block, TargetBlock) or block.is_placeholder_target:
+            continue
+        name = (block.name or "").strip()
+        if name and name.lower() not in known:
+            VariableStars.create(target_name=name)
+            known.add(name.lower())
+
+
 class SavedNameTakenError(ValueError):
     """Another saved session of the Pier already has the name being saved (SES-065)."""
 
@@ -153,6 +175,7 @@ class SessionRegion:
         # The camera (a Camera DeviceConfigRecord slot id) this session images with. A session
         # belongs to one camera: every action of its run uses it, whatever the top bar is on.
         self.camera_slot: str = "primary"
+        self.session_type: str = SessionType.NORMAL
         # Filters on the Pier's wheel, for estimating an "All" filters flat capture; set by the screen.
         self.filter_count: int = 1
 
@@ -291,6 +314,7 @@ class SessionRegion:
                     & (SavedSessionRecord.id != (self._record_id or 0))).execute()
             self.name = name
         fields = {"pier_name": self._pier_name or "", "name": self.name, "camera_slot": self.camera_slot,
+                  "session_type": str(self.session_type),
                   "blocks_json": json.dumps([_block_to_dict(b) for b in self.blocks])}
         record = SavedSessionRecord.get_or_none(SavedSessionRecord.id == self._record_id) if self._record_id else None
         if record is None:
@@ -299,6 +323,8 @@ class SessionRegion:
             for key, value in fields.items():
                 setattr(record, key, value)
             record.save()
+        if self.session_type == SessionType.VARIABLE_STAR:
+            _designate_variable_stars(self.blocks)
 
     def autosave(self) -> None:
         """Re-save after an edit, once the session has been saved or scheduled — an edit to a kept session must
@@ -429,6 +455,7 @@ def restore_regions(pier_name: str | None, scheduler: Any) -> list[SessionRegion
         region.blocks = blocks
         region._normalize_indents()
         region.camera_slot = record.camera_slot
+        region.session_type = record.session_type
         region._record_id = record.id
         region._pier_name = pier_name
         job = next((j for j in scheduler.jobs
@@ -1232,6 +1259,37 @@ class SessionsPageWidget(QWidget):
     def _active_pier_name(self) -> str | None:
         pier = getattr(self._window, "_current_pier", None)
         return getattr(pier, "name", None)
+
+    def requeue_session(self, definition: dict) -> tuple[str, str]:
+        """A new session identical to one recorded in History (HIST-070): same blocks, camera and type, on the
+        Pier it ran on, or on the selected Pier if that one has since been renamed or removed. It is saved, not
+        scheduled. Returns ``(session name, Pier name)``."""
+        from galileo.library.models.observatory import PierRecord
+        active = self._active_pier_name()
+        pier_name = definition.get("pier_name") or active
+        if active and pier_name != active and not PierRecord.select().where(PierRecord.name == pier_name).exists():
+            pier_name = active      # a session on a Pier that no longer exists could never be seen
+        if not pier_name:
+            raise ValueError("Create a Pier before requeueing a session.")
+        blocks = [_block_from_dict(d) for d in definition["blocks"]]
+        # First, so the Pier's kept sessions are restored before this one is stored (or it would show twice).
+        scheduler = self._scheduler_for(pier_name)
+        base = definition.get("name") or "Session"
+        region = SessionRegion(base, scheduler=scheduler)
+        region.blocks = blocks
+        region._normalize_indents()
+        region.camera_slot = definition.get("camera_slot") or "primary"
+        region.session_type = definition.get("session_type") or SessionType.NORMAL
+        region._pier_name = pier_name
+        taken = {r.name for r in self.sessions_screen._sessions.get(pier_name, [])}
+        name, number = base, 1
+        while name in taken or region.saved_name_taken(name):
+            number += 1
+            name = f"{base} ({number})"
+        region.save(name)
+        self.sessions_screen.add_session(region, pier_name)
+        self._rebuild_regions()
+        return name, pier_name
 
     def create_session_for_target(self, name: str, ra_deg: float, dec_deg: float) -> None:
         """Called when a target is selected elsewhere in the app (SES-160)."""

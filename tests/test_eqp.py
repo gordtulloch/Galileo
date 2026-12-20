@@ -4,6 +4,7 @@
 """EQP — Equipment Control (TC-EQP-010 … TC-EQP-SAFE-010)."""
 
 import pytest
+from tests.autosave_util import save_page
 from unittest.mock import AsyncMock, MagicMock, call
 
 
@@ -1097,8 +1098,7 @@ def test_tc_eqp_010_saving_camera_config_auto_connects_a_newly_configured_device
     device_combo = frames[0].findChildren(QtWidgets.QComboBox)[0]
     device_combo.setEditText("CCD Simulator")
 
-    save_btn = next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Save")
-    save_btn.click()
+    save_page(page)
 
     assert len(connect_calls) == 1, "Save should auto-connect a newly configured device exactly once"
     assert window._camera_backends.get("primary camera") is fake_adapter
@@ -1110,7 +1110,7 @@ def test_tc_eqp_010_saving_camera_config_auto_connects_a_newly_configured_device
     assert any("not connected" not in item.lower() and "CCD Simulator" in item for item in items)
 
     # Saving again (nothing changed) must not reconnect an already-connected device.
-    save_btn.click()
+    save_page(page)
     assert len(connect_calls) == 1
 
 
@@ -1224,7 +1224,7 @@ def test_tc_eqp_mnt_060_flip_and_limit_settings_are_saved_per_pier(window):
     guard = get_slew_guard(pier_key(window._current_pier))
     assert guard.limits.flip_enabled and guard.limits.alt_limits_enabled and guard.limits.flip_ha_deg == 7.5
 
-    next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Save").click()
+    save_page(page)
     saved = mount_limits_from_config(get_device_config(window._current_pier, "mount"))
     assert saved.flip_enabled and saved.alt_limits_enabled and saved.ha_limits_enabled
     assert saved.flip_ha_deg == 7.5 and saved.max_alt == 90.0
@@ -2024,7 +2024,7 @@ def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
     target = next(s for s in page.findChildren(QDoubleSpinBox) if s.property("helpKey") == "cooling temperature")
     assert target.value() == -10.0
     target.setValue(-15.5)
-    next(b for b in page.findChildren(QPushButton) if b.text() == "Save").click()
+    save_page(page)
     assert get_device_config(pier, "camera").cool_on_connect
     assert get_device_config(pier, "camera").cool_target_c == -15.5
 

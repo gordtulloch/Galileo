@@ -135,6 +135,9 @@ class AppWindowAuxPageMixin:
         state: dict[str, Any] = {"server": None}
         from galileo.current_object import pier_key
         servers_by_pier: dict[Any, Any] = {}  # INDI server panels, one per Pier (EQP-AUX-020)
+        # Rows holding input not yet sent with Set. Polling is paused while there are any, so a
+        # refresh cannot put the old value back over what the user is entering.
+        editing: set[Any] = set()
 
         def _set_accent(button, active: bool) -> None:
             button.setObjectName("AccentButton" if active else "")
@@ -300,8 +303,16 @@ class AppWindowAuxPageMixin:
                 set_btn.hide()  # nothing to send for a read-only property (never setVisible(True): a parentless widget would flash as a window)
             row.addWidget(set_btn)
 
+            def _hold(*_args) -> None:
+                editing.add(row_widget)
+
+            for _slider, spin, _name, _lo, _hi in controls:
+                spin.valueChanged.connect(_hold)           # arrows, wheel and slider
+                spin.lineEdit().textEdited.connect(_hold)  # typing, before it parses as a value
+
             def _on_set() -> None:
                 values = {name: spin.value() for _slider, spin, name, _lo, _hi in controls}
+                editing.discard(row_widget)
                 write(prop.name, values)
 
             set_btn.clicked.connect(_on_set)
@@ -345,11 +356,19 @@ class AppWindowAuxPageMixin:
             line_for = _element_rows(row, len(prop.elements) > 1, (dot, name_label))
             _fm = name_label.fontMetrics()
             _label_w = max((_fm.horizontalAdvance(e.label) for e in prop.elements), default=0) + 12
-            for el in prop.elements:
+            # A filter-name element's label is fixed when the driver defines it (the CCD Simulator keeps
+            # "Red" after the slot is renamed), so show the name the driver holds now instead.
+            slot_labels: dict[str, tuple[Any, int]] = {}
+            if prop.name == "FILTER_NAME":
+                _label_w = max(_label_w, 130)  # room for a renamed slot
+            for slot, el in enumerate(prop.elements, 1):
                 line = line_for()
                 line.setSpacing(10)  # padding between a field's label and its box
                 if len(prop.elements) > 1:
                     _el_label = QLabel(el.label)
+                    if prop.name == "FILTER_NAME":
+                        _el_label.setText(f"{slot}: {el.value or ''}")
+                        slot_labels[el.name] = (_el_label, slot)
                     _el_label.setFixedWidth(_label_w)  # aligns the boxes into one column
                     line.addWidget(_el_label)
                 if prop.perm == "ro":
@@ -359,6 +378,7 @@ class AppWindowAuxPageMixin:
                     edit.setWordWrap(True)
                 else:
                     edit = QLineEdit(str(el.value) if el.value is not None else "")
+                    edit.textEdited.connect(lambda _text: editing.add(row_widget))
                 line.addWidget(edit, 1)
                 edits.append((edit, el.name))
 
@@ -369,13 +389,17 @@ class AppWindowAuxPageMixin:
             row.addWidget(set_btn)
 
             def _on_set() -> None:
-                write(prop.name, {name: edit.text() for edit, name in edits})
+                values = {name: edit.text() for edit, name in edits}
+                editing.discard(row_widget)
+                write(prop.name, values)
 
             set_btn.clicked.connect(_on_set)
 
             def _refresh(p) -> None:
                 dot.setStyleSheet(f"color: {_STATE_COLOR.get(p.state, '#888888')}; font-size: {fonts.px(14)}px;")
                 live = {el.name: el.value for el in p.elements}
+                for name, (label, slot) in slot_labels.items():
+                    label.setText(f"{slot}: {live.get(name) or ''}")
                 for edit, name in edits:
                     if edit.hasFocus():
                         continue
@@ -472,6 +496,7 @@ class AppWindowAuxPageMixin:
         state["indi"] = {"outer": None, "devices": {}}
 
         def _clear_container() -> None:
+            editing.clear()  # the rows go, and any unsent input with them
             while panel_container.count():
                 widget = take_widget(panel_container)
                 if widget is not None:
@@ -540,7 +565,7 @@ class AppWindowAuxPageMixin:
             panel_container.addWidget(outer)
 
         def _refresh_server_panel() -> None:
-            if state.get("server") is None:
+            if state.get("server") is None or editing:
                 return
             snapshot = server_ops.read_devices()
             if snapshot is None:

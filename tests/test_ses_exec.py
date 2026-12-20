@@ -258,14 +258,14 @@ def test_tc_ses_080_repeated_failures_give_up_the_block_not_the_session():
     ctx, _frames = make_context(imaging={"fail_on": {1, 2, 3}})
     blocks = [sessions.ImageBlock(exposure=5.0, count=10), sessions.ParkMountBlock()]
     result = run(SessionExecutor(ctx), blocks)
-    assert result.state == RunState.COMPLETED
+    assert result.state == RunState.ERROR           # it carried on, but did not do its work (SES-380)
     assert ctx.mount.parked is True
     assert any("giving up" in e for e in result.errors)
 
 
 @pytest.mark.requirement("TC-SES-080")
 @pytest.mark.priority("MVP")
-def test_tc_ses_080_failed_slew_to_target_ends_the_session():
+def test_tc_ses_080_failed_slew_to_target_skips_the_imaging():
     """SES-080: a block the session depends on (slew to target) is fatal — imaging the wrong
     sky would be worse than stopping — so later blocks do not run."""
     ctx, frames = make_context(mount=FakeMount(fail_slew=True))
@@ -276,17 +276,19 @@ def test_tc_ses_080_failed_slew_to_target_ends_the_session():
     assert "slew limit" in result.errors[-1]
 
 
-@pytest.mark.requirement("TC-SES-080")
+@pytest.mark.requirement("TC-SES-380")
 @pytest.mark.priority("MVP")
-def test_tc_ses_080_fatal_error_inside_a_loop_still_ends_the_session():
-    """SES-080: a fatal failure nested inside a (non-fatal) FOR Filter loop is not swallowed."""
+def test_tc_ses_380_essential_failure_still_runs_shutdown_blocks():
+    """SES-380: after a fatal failure, even inside a loop, nothing is imaged but the shutdown blocks still run."""
     ctx, _frames = make_context(mount=FakeMount(fail_slew=True))
     loop = sessions.ForFilterBlock(filters=["L", "R"])
     target = sessions.TargetBlock(name="M31", ra_deg=10.0, dec_deg=40.0)
     target.indent = 1
-    result = run(SessionExecutor(ctx), [loop, target, sessions.ParkMountBlock()])
+    image = sessions.ImageBlock(count=3)
+    result = run(SessionExecutor(ctx), [loop, target, image, sessions.ParkMountBlock()])
     assert result.state == RunState.ERROR
-    assert ctx.mount.parked is False
+    assert _frames == []
+    assert ctx.mount.parked is True
 
 
 @pytest.mark.requirement("TC-SES-080")
@@ -631,3 +633,68 @@ def test_tc_ses_030_next_start_is_prepared_ahead_so_it_begins_on_time(window, mo
     assert not controller.is_running(region)                # and it has not started early
     controller._tick_pier(window._current_pier)
     assert connects == ["connect"]                          # not connected again for the same job
+
+
+@pytest.mark.requirement("TC-SES-380")
+@pytest.mark.priority("MVP")
+def test_tc_ses_380_failed_block_fails_the_session_and_is_reported(tmp_path):
+    """SES-380/NOTE-070/HIST-060: a filter that is not on the wheel fails the session, which is
+    announced on screen and to the notification channels, and kept in the history with its log."""
+    from galileo.bus import get_bus
+    from galileo.history import SessionHistory
+    from galileo.notices import NoticeEvent
+    from galileo.notify import NotificationEvent
+
+    notices = []
+    handler = notices.append
+    get_bus().subscribe(NoticeEvent, handler)
+    try:
+        notify = FakeNotify()
+        history = SessionHistory(tmp_path / "history.json")
+        ctx, _ = make_context(notify_service=notify, history=history)
+        blocks = [sessions.ImageBlock(exposure=1.0, count=1, filter="Z"), sessions.ParkMountBlock()]
+        result = run(SessionExecutor(ctx, name="VS"), blocks)
+    finally:
+        get_bus().unsubscribe(NoticeEvent, handler)
+
+    assert result.state == RunState.ERROR and ctx.mount.parked is True
+    assert any(n.payload["severity"] == "error" and "not on the wheel" in n.payload["message"] for n in notices)
+    assert [e for e, _ in notify.events] == [NotificationEvent.SEQUENCE_ERROR]
+    [entry] = SessionHistory(tmp_path / "history.json").list_sessions()       # survives a restart
+    assert entry["status"] == "error" and entry["frame_count"] == 0
+    outcome = history.get_outcome(entry["name"])
+    assert any("not on the wheel" in e for e in outcome["errors"]) and outcome["log"]
+
+    from PySide6 import QtWidgets
+    from galileo.ui.history import HistoryPageWidget
+    _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    page = HistoryPageWidget(history=history)
+    assert page._session_combo.currentText().startswith("Error: VS")
+    assert not page._error.isHidden() and "not on the wheel" in page._error.text()
+    assert "not on the wheel" in page._log.toPlainText()
+
+
+@pytest.mark.requirement("TC-LIB-160")
+@pytest.mark.priority("MVP")
+def test_tc_lib_160_a_finished_run_makes_library_sessions_for_new_frames(tmp_path):
+    """LIB-160: when a run ends, catalogued frames that have no session get one; a run with no frames makes none."""
+    from galileo.library.database import db, init_db
+    from galileo.library.models import fitsFile, fitsSession
+
+    init_db(tmp_path / "lib160.db")
+    try:
+        for n, band in enumerate(("Red", "Red", "Blue")):
+            fitsFile.create(fitsFileId=f"f{n}", fitsFileName=f"{n}.fits", fitsFileType="LIGHT", fitsFileObject="AG Dra",
+                            fitsFileFilter=band, fitsFileExpTime="30.0", fitsFileDate="2026-12-16")
+
+        ctx, _frames = make_context()
+        run(SessionExecutor(ctx), [sessions.NotificationBlock(message="nothing imaged")])
+        assert not list(fitsSession.select())
+
+        result = run(SessionExecutor(ctx, name="VS"), [sessions.ImageBlock(exposure=30.0, count=1)])
+        assert result.state == RunState.COMPLETED
+        assert sorted((r.fitsSessionObjectName, r.fitsSessionFilter) for r in fitsSession.select()) == [
+            ("AG Dra", "Blue"), ("AG Dra", "Red")]
+        assert all(f.fitsFileSession for f in fitsFile.select())
+    finally:
+        db.close()

@@ -232,6 +232,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `SES-340` | P2 | SDD 4.7 `galileo.session_exec` / `galileo.ui.sessions` | Test | `TC-SES-340` |
 | `SES-350` | P2 | SDD 4.7 `galileo.session_exec` / `galileo.ui.sessions` | Test | `TC-SES-350` |
 | `SES-360` | P3 | SDD 4.7 `galileo.session_exec` / `galileo.ui.sessions` | Test | `TC-SES-360` |
+| `SES-370` | MVP | SDD 4.6 `galileo.ui.sessions` | Test | `TC-SES-370` |
+| `SES-380` | MVP | SDD 4.6 `galileo.session_exec` | Test | `TC-SES-380` |
 
 ### `SKY` — Sky Atlas / Targets
 
@@ -440,6 +442,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `HIST-030` | P2 | SDD 4.17 `galileo.history` | Test | `TC-HIST-030` |
 | `HIST-040` | P3 | SDD 4.17 `galileo.history` | Test | `TC-HIST-040` |
 | `HIST-050` | MVP | SDD 4.17 `galileo.history` | Test | `TC-HIST-050` |
+| `HIST-060` | MVP | SDD 4.17 `galileo.history` / `galileo.ui.history` | Test | `TC-SES-380` |
+| `HIST-070` | P2 | SDD 4.17 `galileo.history` / `galileo.ui.history` | Test | `TC-HIST-070` |
 
 ### `META` — Image Metadata
 
@@ -488,6 +492,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PLUG-210` | P2 | SDD 4.20 `galileo.plugins` | Test | `TC-PLUG-210` |
 | `PLUG-210` | P2 | SDD 4.20 `galileo.plugins` (profile registration); SDD 4.2a | Test | `TC-PLUG-210` |
 | `PLUG-220` | P2 | SDD 4.20 `galileo.plugins` (solver backend registration); SDD 4.12 `galileo.platesolve` | Test | `TC-PLUG-220` |
+| `PLUG-230` | MVP | SDD 4.20 `galileo.plugins` | Test | `TC-PLUG-230` |
 
 ### `LINK` — Connect Link
 
@@ -685,6 +690,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `NOTE-040` | MVP | SDD 4.22a `galileo.control_surface.feed` | Test | `TC-NOTE-040` |
 | `NOTE-050` | P2 | SDD 4.22a `galileo.notices` | Test | `TC-NOTE-050` |
 | `NOTE-060` | MVP | SDD 4.22a `galileo.notices` / `galileo.app` | Test | `TC-NOTE-060` |
+| `NOTE-070` | MVP | SDD 4.22a `galileo.notices` / `galileo.session_exec` | Test | `TC-SES-380` |
 
 ### `LIB` — Image Library & Repository Management (merged from AstroFiler)
 

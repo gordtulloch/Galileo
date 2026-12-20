@@ -35,7 +35,7 @@ Closes the connection to this device. The top-bar button disconnects every devic
 
 ## Remove
 
-Removes this extra device panel. The saved settings for it are deleted the next time you press **Save**. The first (primary) panel cannot be removed.
+Removes this extra device panel. The saved settings for it are deleted straight away. The first (primary) panel cannot be removed.
 
 ## Add another device
 
@@ -43,7 +43,7 @@ Adds another panel for a second device of the same type that shares this page's 
 
 ## Save
 
-Stores this page's settings under the Observatory and Pier currently selected in the top bar, so they are restored the next time you open Galileo or switch to that Pier. Nothing is remembered until you press Save. If no Pier exists yet, create one from the top bar first.
+Stores this page's settings so they are restored the next time you open Galileo. Nothing is remembered until you press Save. (The Equipment screens have no Save button: they store each change as soon as you leave the field, under the Observatory and Pier selected in the top bar. If no Pier exists yet, create one from the top bar first.)
 
 ## Driver info
 

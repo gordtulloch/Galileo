@@ -19,14 +19,16 @@ type with no handler here but an async ``execute(context)`` of its own (a plugin
 Error policy (SES-080): a failure in a block that only affects *this* block's product (a
 bad frame, a failed autofocus, a missing guider) is logged and the session carries on. A
 failure in a block the rest of the session depends on (slew to target, plate solve, dome
-open, park, meridian flip — see ``_FATAL_BLOCKS``) ends the run, since carrying on would
+open, park, meridian flip — see ``_FATAL_BLOCKS``) skips everything but the shutdown blocks, since carrying on would
 image the wrong sky or move equipment into an unsafe state.
 """
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime
+import json
 import logging
 import threading
 from collections.abc import Awaitable, Callable
@@ -54,13 +56,6 @@ class SessionBlockError(Exception):
     def __init__(self, message: str, fatal: bool = True) -> None:
         super().__init__(message)
         self.fatal = fatal
-
-
-class SessionAbort(SessionBlockError):
-    """A failure that ends the whole run; propagates untouched through enclosing loops."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(message, fatal=True)
 
 
 class _Stopped(Exception):
@@ -307,6 +302,61 @@ def preflight(blocks: list, context: SessionContext) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# Reporting failures
+# ---------------------------------------------------------------------------
+
+def _post_error(name: str, message: str, pier_name: str) -> None:
+    """The on-screen panel for a session error (NOTE-070)."""
+    from galileo.notices import ERROR, post_notice
+    post_notice("session.error", "Session error", f"{name or 'Session'}: {message}", ERROR, pier=pier_name)
+
+
+def _history_name(history: Any, name: str) -> str:
+    base = f"{name or 'Session'} — {datetime.datetime.now().astimezone():%Y-%m-%d %H:%M}"
+    taken = {s["name"] for s in history.list_sessions()}
+    unique, number = base, 1
+    while unique in taken:
+        number += 1
+        unique = f"{base} ({number})"
+    return unique
+
+
+def session_definition(name: str, blocks: list, *, pier_name: str = "", camera_slot: str = "primary",
+                       session_type: str = "Normal") -> dict | None:
+    """What a run was asked to do, in the saved-session block encoding, so History can requeue it (HIST-070).
+    ``None`` if a block cannot be written down; never raises."""
+    try:
+        encoded = [{**dataclasses.asdict(b), "_type": type(b).__name__} for b in blocks]
+        json.dumps(encoded)
+    except (TypeError, ValueError):
+        logger.warning("Session %r cannot be kept for requeueing", name, exc_info=True)
+        return None
+    return {"name": name, "pier_name": pier_name, "camera_slot": camera_slot,
+            "session_type": str(session_type), "blocks": encoded}
+
+
+def report_not_started(context: SessionContext, name: str, problems: list[str], *, notify: bool = False,
+                       definition: dict | None = None) -> None:
+    """A session that could not even start: show it on screen and keep it in the history. With *notify* (an
+    unattended, scheduled start) the Observatory's notification channels are told too. Never raises."""
+    detail = "Could not start: " + "; ".join(problems)
+    try:
+        _post_error(name, detail, context.pier_name)
+        if context.history is not None:
+            context.history.start_session(_history_name(context.history, name), definition=definition)
+            context.history.set_outcome("error", [detail], [detail])
+            context.history.end_session()
+        service = context.notify_service
+        if notify and service is not None:
+            from galileo.notify import NotificationEvent
+            # On its own thread: an e-mail server can take seconds, and the caller is the UI thread.
+            threading.Thread(target=lambda: asyncio.run(service.emit(
+                NotificationEvent.SEQUENCE_ERROR, f"Session {name!r}: {detail}")), daemon=True).start()
+    except Exception:
+        logger.exception("Could not report that session %r did not start", name)
+
+
+# ---------------------------------------------------------------------------
 # Executor
 # ---------------------------------------------------------------------------
 
@@ -319,9 +369,14 @@ class SessionExecutor:
         context: SessionContext,
         on_progress: Callable[[SessionProgress], None] | None = None,
         name: str = "",
+        camera_slot: str = "primary",
+        session_type: str = "Normal",
     ) -> None:
         self.context = context
         self.name = name
+        self.camera_slot = camera_slot
+        self.session_type = session_type
+        self._definition: dict | None = None
         self._on_progress = on_progress
         self.state = RunState.IDLE
         self.log: list[str] = []
@@ -344,6 +399,8 @@ class SessionExecutor:
         self._roof_left_open = False
         self.stop_reason = ""
         self._history_started = False
+        self._failed_blocks: list[str] = []      # "<block> failed: <why>" for each block that did not do its work
+        self._shutdown_only = False              # an essential block failed: only the shutdown blocks still run
 
     def set_progress_callback(self, callback: Callable[[SessionProgress], None] | None) -> None:
         """Where progress snapshots go; called on whichever thread is running the session."""
@@ -457,6 +514,7 @@ class SessionExecutor:
         if error:
             self.errors.append(message)
             logger.warning("Session %r: %s", self.name, message)
+            _post_error(self.name, message, self.context.pier_name)
         else:
             logger.info("Session %r: %s", self.name, message)
 
@@ -473,6 +531,9 @@ class SessionExecutor:
     async def _run(self, blocks: list) -> SessionRunResult:
         self._loop = asyncio.get_running_loop()
         blocks = list(blocks)
+        self._definition = session_definition(
+            self.name, blocks, pier_name=self.context.pier_name, camera_slot=self.camera_slot,
+            session_type=self.session_type)     # as asked for, before anything runs
         tree = build_tree(blocks)
         self._block_total = len(blocks)
         self._frames_total = estimate_frames(tree)
@@ -514,13 +575,27 @@ class SessionExecutor:
             reason = "unsafe conditions skipped blocks" if self._unsafe_logged else "the roof was left open"
             self._set_state(RunState.ERROR)
             self._record(f"Session ended: {reason}.", error=True)
+        if self.state == RunState.COMPLETED and self._failed_blocks:
+            # The rest of the session ran, but it did not do what it was asked to: a failure, so the session is kept.
+            count = len(self._failed_blocks)
+            self._set_state(RunState.ERROR)
+            self._record(f"Session ended: {count} block{'s' if count != 1 else ''} failed. "
+                         f"First: {self._failed_blocks[0]}", error=True)
         if arbiter is not None:
             arbiter.end_activity(self.context.pier_name, "dome")
+        if self.state == RunState.ERROR and self.context.history is not None:
+            try:                                  # HIST-060: a failed run is kept, with its log, frames or not
+                self._start_history()
+                self.context.history.set_outcome("error", list(self.errors), list(self.log))
+            except Exception:
+                logger.exception("Could not record the failed session in the history")
         if self._history_started:
             try:
                 self.context.history.end_session()
             except Exception:
                 logger.exception("Could not save the session history")
+        if self.frames_captured:
+            await asyncio.to_thread(self._create_library_sessions)
         await self._notify_outcome()
         return SessionRunResult(
             state=self.state, frames_captured=self.frames_captured, log=list(self.log),
@@ -601,6 +676,12 @@ class SessionExecutor:
                 await self._notify_unsafe()
             self._emit(f"Skipped (unsafe): {label}")
             return
+        if self._shutdown_only and name not in _SHUTDOWN_BLOCKS:
+            if name in _LOOP_BLOCKS:
+                await self._run_nodes(node.children)      # a shutdown block may be nested in it
+            else:
+                self._emit(f"Skipped (session failed): {label}")
+            return
         if self._skip.is_set() and name not in _SHUTDOWN_BLOCKS:     # asked between blocks or while paused: this one
             self._skip.clear()
             self._record(f"Skipped block {node.index}/{self._block_total}: {label}")
@@ -615,7 +696,7 @@ class SessionExecutor:
                 await self._dispatch(block)
             if self._skip.is_set() and name not in _LOOP_BLOCKS:      # asked as it finished: nothing left to skip
                 self._skip.clear()
-        except (_Stopped, SessionAbort, asyncio.CancelledError):
+        except (_Stopped, asyncio.CancelledError):
             raise
         except _Skipped:
             self._skip.clear()
@@ -630,7 +711,13 @@ class SessionExecutor:
                 self._emit(f"Skipped: {label}")
                 return
             if name in _FATAL_BLOCKS and getattr(exc, "fatal", True):
-                raise SessionAbort(f"{label} failed: {exc}") from exc
+                # Carrying on would image the wrong sky or move equipment unsafely, but the equipment must
+                # still be put away: skip to the shutdown blocks rather than ending here (SES-380).
+                self._shutdown_only = True
+                self._failed_blocks.append(f"{label} failed: {exc}")
+                self._record(f"{label} failed: {exc} — skipping everything except shutdown blocks.", error=True)
+                return
+            self._failed_blocks.append(f"{label} failed: {exc}")
             self._record(f"{label} failed: {exc} — continuing.", error=True)
 
     async def _notify_urgent(self, message: str) -> None:
@@ -769,13 +856,28 @@ class SessionExecutor:
                     rms_ra, rms_dec = float(rms.get("ra") or 0.0), float(rms.get("dec") or 0.0)
                 except Exception:
                     logger.debug("Guide RMS unavailable for the session history", exc_info=True)
-            if not self._history_started:
-                history.start_session(f"{self.name or 'Session'} — {datetime.datetime.now().astimezone():%Y-%m-%d %H:%M}")
-                self._history_started = True
+            self._start_history()
             history.record_frame(datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
                                  hfr, stars, rms_ra, rms_dec)
         except Exception:
             logger.exception("Could not record the frame in the session history")
+
+    def _create_library_sessions(self) -> None:
+        """LIB-160: once a run ends, however it ended, its new frames become Library sessions, which is what the
+        Library and variable-star analysis list. A failure is logged and never changes the run's outcome."""
+        try:
+            from galileo.library.registrar import LibraryRegistrar
+            made = LibraryRegistrar().create_new_sessions()
+            logger.info("Session %r: %d Library session(s) created for new frames.", self.name, made)
+        except Exception:
+            logger.exception("Could not create Library sessions for the new frames")
+
+    def _start_history(self) -> None:
+        """Open this run's history entry, once, under a name no earlier run has."""
+        if not self._history_started:
+            self.context.history.start_session(_history_name(self.context.history, self.name),
+                                               definition=self._definition)
+            self._history_started = True
 
     # --- Block handlers -----------------------------------------------------
 

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import logging
 import time
 
+from ._autosave import install_autosave
 from ._common import _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.device_ops import disconnect_all, scan_devices
 from galileo.weather_ops import banner_text, format_value, read_device, run_blocking, violations
@@ -383,24 +384,19 @@ class AppWindowWeatherPageMixin:
 
         poll_spin.valueChanged.connect(_poll_interval_changed)
 
-        # --- footer: Delete + Save ------------------------------------------
+        # --- footer: Delete (settings save themselves) ------------------------------------------
         save_row = QHBoxLayout()
         save_row.addStretch(1)
         delete_btn = QPushButton("Delete")     # wired by the page, which owns the tabs
         delete_btn.setToolTip("Remove this safety device and its saved settings and rules from the Observatory.")
         save_row.addWidget(delete_btn)
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        save_btn.setToolTip("Save this device's settings and safety rules under the selected Observatory (shared by all its Piers).")
-        save_row.addWidget(save_btn)
         layout.addLayout(save_row)
 
         def save_weather_config() -> None:
             observatory = self._safety_observatory()
             if observatory is None:
-                QMessageBox.warning(
-                    self._window, "No Observatory selected",
-                    "Select (or create) an Observatory before saving safety device settings.",
+                self._window.statusBar().showMessage(
+                    "Select an Observatory to save safety device settings.", 4000
                 )
                 return
             from galileo.observatory import save_safety_device_config, save_weather_safety_rule
@@ -420,7 +416,7 @@ class AppWindowWeatherPageMixin:
                 f"Saved {kind_label.lower()} settings for Observatory {observatory.name!r}.", 4000
             )
 
-        save_btn.clicked.connect(save_weather_config)
+        install_autosave(page, save_weather_config)
 
         def reload_page() -> None:
             cfg = None

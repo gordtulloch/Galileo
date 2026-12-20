@@ -14,6 +14,7 @@ import os
 from types import SimpleNamespace
 
 import pytest
+from tests.autosave_util import save_page
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
@@ -142,7 +143,7 @@ def test_tc_eqp_sw_090_page_keeps_the_shared_connection_line(window):
     assert [table.horizontalHeaderItem(i).text() for i in range(4)] == ["Driver", "Server", "Port", ""]
     combos = page.findChildren(QtWidgets.QComboBox)
     assert [combos[0].itemText(i) for i in range(combos[0].count())] == ["Alpaca", "INDI"]
-    for text in ("Scan", "Connect", "Save"):
+    for text in ("Scan", "Connect"):
         _button(page, text)
     assert not _toggles(page) and not _own_groups(page)
     assert _find(page, QtWidgets.QLabel, "Connect a device to show its controls.")
@@ -304,12 +305,12 @@ def test_tc_eqp_sw_090_plugin_panels_are_still_hosted_on_the_page(window):
 @pytest.mark.requirement("TC-EQP-SW-090")
 @pytest.mark.priority("P2")
 def test_tc_eqp_sw_090_save_needs_a_pier_and_disconnect_clears_the_panel(window):
-    """EQP-SW-090: Save without a Pier explains why; the Pier-level disconnect drops the connection and the panel."""
+    """EQP-SW-090: Auto-save without a Pier explains why in the status bar; the Pier-level disconnect drops the connection and the panel."""
     adapter = FakeSwitch()
     page = _connect(window, adapter)
     assert window._current_pier is None
-    _button(page, "Save").click()
-    assert window.boxes[-1] == "No Pier selected"
+    save_page(page)
+    assert "Select an Observatory and Pier" in window._window.statusBar().currentMessage()
 
     window._device_pages["switch"]["disconnect"]()
     assert adapter.disconnected and not _toggles(page)

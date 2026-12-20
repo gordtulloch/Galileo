@@ -70,19 +70,19 @@ A plugin with settings of its own shows a gear on its tile. Click it to open the
 
 > SCREEN: Install vstarget. Science section appears.
 
-Let's tour the plugins, starting with the most substantial. VSTarget is for observers who measure variable stars for the American Association of Variable Star Observers, the AAVSO. Install it and a Science section appears in the sidebar, with Variable Stars and VS Analysis.
+Let's tour the plugins, starting with the most substantial. VSTarget is for observers who measure variable stars for the American Association of Variable Star Observers, the AAVSO. Install it and a Science section appears in the sidebar, with VS Targets and VS Analysis.
 
 > PAUSE: 19
 
-> SCREEN: Science, Variable Stars. Open Settings.
+> SCREEN: Science, VS Targets. Open Settings.
 
-Open Variable Stars. The left side is the list of possible targets, and the right side is your plan for the night. First press Settings and enter your AAVSO API key, which you get from the AAVSO, and your telescope location.
+Open VS Targets. The left side is the list of possible targets, and the right side is your plan for the night. First press Settings and enter your AAVSO API key, which you get from the AAVSO, and your telescope location.
 
 > PAUSE: 16
 
-Tick the sections that interest you: alerts and campaigns, cataclysmic variables, eclipsing binaries, short-period pulsators, long-period variables, young stellar objects, high-energy targets, exoplanets and miscellaneous. All and None set them quickly. Tick Observable only to get just the stars visible from your site in the next night. Then press Download.
+Tick the sections that interest you: alerts and campaigns, cataclysmic variables, eclipsing binaries, short-period pulsators, long-period variables, young stellar objects, high-energy targets, exoplanets and miscellaneous. All and None set them quickly. Tick Observable only to get just the stars visible from your site in the next night. Then press Submit Query.
 
-> SCREEN: Choose sections and Download.
+> SCREEN: Choose sections and Submit Query.
 
 > PAUSE: 32
 

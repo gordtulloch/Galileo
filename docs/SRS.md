@@ -309,6 +309,8 @@ The former `SEQ-ADV` domain is retired as a **separate** editor/mode — there i
 | SES-340 | The system shall allow a plugin to register a new instruction, condition, or trigger block type that appears alongside built-in ones in the palette (traces to `PLUG-020`). | P2 |
 | SES-350 | The system shall visually indicate the currently executing block during a running session. | P2 |
 | SES-360 | The system shall allow editing of a session's not-yet-executed blocks while the session is running. | P3 |
+| SES-370 | Each session shall have a `SessionType`, `Normal` by default, kept with the saved session. A session of type `VariableStar` (as created by the VSTarget plugin) shall add each of its targets to the Library's variable-star targets when saved, so their captured sessions are listed for analysis. | MVP |
+| SES-380 | A session in which any block failed shall carry on with its remaining blocks (`SES-080`), or, when the failed block is one the rest depends on (slew, plate solve, meridian flip, park, unpark, dome open), with its shutdown blocks only (park, dome close, stop guiding, warm camera, notification), and shall end in the `error` state, not `completed`, and so be kept (`SES-210`) and reported (`NOTIF-010`). | MVP |
 
 ### 4.7 `SKY` — Sky Atlas / Targets
 
@@ -539,6 +541,8 @@ Within a multi-Pier Observatory, safety devices are Observatory-scoped (shared, 
 | HIST-030 | The system shall retain session-history data across application restarts, associated with the sequence/session that produced it. | P2 |
 | HIST-040 | The system shall allow exporting session-history data to a portable format (e.g. CSV) for external analysis. | P3 |
 | HIST-050 | The system shall export and import session-history and metric records in a transfer form identified by `(origin_node_id, local_key)`, so that a Master can hold the history of every node with no key collision and an import is an idempotent upsert. | MVP |
+| HIST-060 | The system shall keep a history entry for every session run that fails or cannot start, with its errors and run log, whether or not it captured a frame, and shall show it marked as an error on a red background. | MVP |
+| HIST-070 | The system shall keep with each history entry the blocks, camera, session type and Pier of the run, and shall let the user requeue an entry as a new, saved and unscheduled session identical to it on that Pier, or on the selected Pier if that one no longer exists. | P2 |
 
 ### 4.17 `META` — Image Metadata
 
@@ -597,6 +601,7 @@ Plugins are divided into two tiers: **first-party** (authored by the Galileo pro
 | PLUG-210 | The system shall show an icon on each installed plugin's tile under Options > Plugins: Galileo's own icon for a first-party plugin, and for a third-party plugin the `icon.svg` or `icon.png` its author placed at the root of the plugin ZIP, falling back to a generic star when there is none or it cannot be read. | P2 |
 | PLUG-210 | The system shall let a plugin register, through `PluginContext`, a declarative switch profile (`EQP-SW-080`) describing how a non-standard INDI driver's properties map onto the Switch model, without the plugin holding an INDI connection or writing device-protocol code. Profiles of a disabled plugin shall not be offered (`PLUG-060`) and profiles of a removed plugin shall be deregistered (`PLUG-120`); a malformed profile shall be rejected with a logged reason and shall not affect other profiles or the application. | P2 |
 | PLUG-220 | The system shall let a plugin register, through `PluginContext`, a plate-solver backend (`galileo.platesolve.SolverBackend`) that is then offered beside the built-in solvers under Options > Solve and on the Solve screen and run by `PlateSolver` with the search hint and parameters. A backend key already used by a built-in solver or another plugin shall be refused with a logged reason; a disabled plugin's backend shall not be offered (`PLUG-060`) and shall report why when selected, a removed plugin's shall be deregistered (`PLUG-120`), and an exception in a plugin's solver shall become a failed solve rather than an error in the caller. | P2 |
+| PLUG-230 | The system shall expose to plugins, through `PluginContext`, the Pier selected in the top bar (its name, its Observatory's name, and each optical tube's name, focal length and aperture), or nothing when no Pier is selected. | MVP |
 
 ### 4.20 `UI` — Customization & Theming
 
@@ -651,6 +656,7 @@ Significant events are announced as brief floating panels instead of being read 
 | NOTE-040 | The Control Surface event feed shall carry notices, and Connect Link shall deliver each to a connected mobile app as a `notice` stream frame, which the app shows as the same kind of panel (`MAPP-OVR-090`). | MVP |
 | NOTE-050 | Identical notices posted within a moment of each other shall be shown once, and posting a notice shall never raise into, or delay, the code that posted it. | P2 |
 | NOTE-060 | Notices shall not be announced while the application is starting up: from launch until the start-up splash and its status display have finished, notices are dropped, not queued, so initial equipment connections are not replayed once the window is up. | MVP |
+| NOTE-070 | Every error a running session records, and every session that cannot start, shall raise an error notice (`NOTE-010`). | MVP |
 
 ### 4.22 `LIB` — Image Library & Repository Management (merged from AstroFiler)
 
@@ -672,7 +678,7 @@ Significant events are announced as brief floating panels instead of being read 
 | LIB-130 | The system shall expose repository scanning (`LIB-010`), calibration-frame creation/application (`LIB-050`/`LIB-060`), and cloud sync (`LIB-120`) as command-line-invocable operations, independent of the GUI, for scheduled/automated execution — matching AstroFiler's own `LoadRepo`/`Calibrate`/`CloudSync` command-line utilities (Project Scope Document, Section 6.2), which this requirement generalizes (traces to `EXT-140`). | P2 |
 | LIB-140 | The system shall verify file integrity via stored content hashes on demand, flagging any repository file whose content no longer matches its recorded hash. | P2 |
 | LIB-150 | The system shall automatically register each frame into the repository catalog as it is written to disk during a running session (`SES`), rather than requiring a separate manual or scheduled scan (`LIB-010`) to discover it. | MVP |
-| LIB-160 | The system shall automatically create a session container grouping every frame acquired during one session-block execution, distinct from `LIB-040`'s post-hoc heuristic (camera/binning/temperature/date) grouping of files already in the repository — a session-block container is authoritative because it comes directly from `SES` execution, not inferred from file metadata. | MVP |
+| LIB-160 | When a session run (`SES`) ends, whether it completed, failed or was stopped, the system shall create library sessions for every catalogued frame that does not yet belong to one, using the same grouping as `LIB-040`, leaving existing sessions unchanged. | MVP |
 | LIB-170 | The system shall browse and selectively download files from an SFTP server (traces to `EXT-120`): every FITS file under a configured remote folder, authenticating with the configured account and a key file or password (kept in the OS keychain, not `library.ini`), with a host-key policy that either logs or refuses unknown servers, from the Download dialog and the `galileo-download` command. This is the Library's only SFTP capability; plugins do not carry their own. | P2 |
 | LIB-180 | The system shall treat flat-darks (dark frames taken at a flat's exposure, whatever the `IMAGETYP` spelling: "Flat Dark", "FLATDARK", "Dark Flat") as a calibration type of their own, distinct from darks and flats: filed under `Calibrate/FLATDARK`, grouped into their own sessions, linked to the flat session they match, stacked into a master flat-dark, and — when a light's flat has one — subtracted (less the bias) from that flat before it is normalised. Dark sessions (and flat-dark sessions) link to a target only when exposure matches numerically and CCD temperature is within 5 degrees. | MVP |
 | LIB-190 | The system shall browse and selectively download raw FITS files from a Celestron Origin smart telescope over anonymous FTP (traces to `EXT-080`), addressed by IP address or an `origin`/`celestron` hostname, scanning its `RawData` folder. | P3 |

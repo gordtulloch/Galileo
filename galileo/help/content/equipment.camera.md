@@ -5,7 +5,7 @@ The Camera page connects Galileo to the camera (or cameras) that take your image
 
 The first row (Driver, Server, Port, Scan) is shared by every camera panel. Below it each camera has its own panel with its own Device and Connect button. A one-shot-colour camera, a mono guide camera, or a telescope with two cameras (such as a Seestar's wide and tele cameras) each get a panel.
 
-Typical set-up: choose the **Driver**, enter the **Server**, press **Scan**, pick the camera in **Device**, press **Connect**, check the sensor details below, then **Save**. While a device is connected its button reads **Disconnect** (also when it was connected from the top bar or at start-up); press it to disconnect that device.
+Typical set-up: choose the **Driver**, enter the **Server**, press **Scan**, pick the camera in **Device**, press **Connect**, and check the sensor details below; each change is saved as you make it. While a device is connected its button reads **Disconnect** (also when it was connected from the top bar or at start-up); press it to disconnect that device.
 
 ## Pixel size
 
@@ -41,11 +41,11 @@ The offset the Imaging screen's Offset field is set to, under the same condition
 
 ## Cool on connect
 
-When ticked, the camera's cooler is switched on as soon as the camera connects (with **Connect**, at start-up, on a Pier switch, or from a remote client), so it can be cooling while you set up everything else. It cools to the **Cooling temperature** beside the box, and the Imaging screen's **Cooler on** box is ticked. Press **Save** to keep the setting; ticking it does not start the cooler of a camera that is already connected. Unticked by default. A camera without a cooler stays connected and the log says cooling could not be started.
+When ticked, the camera's cooler is switched on as soon as the camera connects (with **Connect**, at start-up, on a Pier switch, or from a remote client), so it can be cooling while you set up everything else. It cools to the **Cooling temperature** beside the box, and the Imaging screen's **Cooler on** box is ticked. The setting is saved as you tick it; ticking it does not start the cooler of a camera that is already connected. Unticked by default. A camera without a cooler stays connected and the log says cooling could not be started.
 
 ## Cooling temperature
 
-The sensor temperature, in °C, that **Cool on connect** cools to (-10 °C until you change it). It is the same value as the **Target** on the Imaging screen: change either and the other follows. Press **Save** to keep it; saving does not retarget a cooler that is already running.
+The sensor temperature, in °C, that **Cool on connect** cools to (-10 °C until you change it). It is the same value as the **Target** on the Imaging screen: change either and the other follows. It is saved when you leave the field; saving does not retarget a cooler that is already running.
 
 ## Download Info
 

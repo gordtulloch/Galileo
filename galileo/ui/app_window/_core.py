@@ -144,6 +144,7 @@ class AppWindowCoreMixin:
         self._window.setCentralWidget(central)
         install_screen_fit(self._window)
         self._plugin_manager.site_provider = cast("AppWindowState", self)._plugin_site_location
+        self._plugin_manager.pier_provider = cast("AppWindowState", self)._plugin_current_pier
         cast("AppWindowState", self)._build_plugin_docks()
         self._plugin_manager.add_change_listener(cast("AppWindowState", self)._on_plugins_changed)
 
@@ -787,6 +788,22 @@ class AppWindowCoreMixin:
             name=getattr(obs, "name", ""), latitude=obs.latitude, longitude=obs.longitude,
             elevation_m=getattr(obs, "elevation_m", None) or 0.0,
             timezone=getattr(obs, "timezone", None) or "UTC",
+        )
+
+    def _plugin_current_pier(self: AppWindowState):
+        """The selected Pier and its optical tubes as a ``PierInfo`` for plugins (PLUG-230), or ``None``."""
+        pier = getattr(self, "_current_pier", None)
+        if pier is None:
+            return None
+        from galileo.observatory import list_optical_tubes
+        from galileo.plugins import PierInfo, PierTelescope
+
+        obs = getattr(self, "_current_observatory", None)
+        return PierInfo(
+            name=pier.name, observatory=getattr(obs, "name", "") or "",
+            telescopes=tuple(
+                PierTelescope(t.name, t.focal_length_mm, t.aperture_mm) for t in list_optical_tubes(pier) if t.name
+            ),
         )
 
     def _request_quit(self: AppWindowState) -> None:

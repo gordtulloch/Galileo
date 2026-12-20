@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
+from ._autosave import install_autosave
 from ._common import _parse_alpaca_device_number, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.camera_cooling import DEFAULT_TARGET_C, cooling_target
 from galileo.device_ops import DeviceOps, scan_devices
@@ -215,7 +216,7 @@ class AppWindowCameraPageMixin:
             cool_check = QCheckBox("Cool on connect")
             cool_check.setToolTip(
                 "When ticked, this camera's cooler is switched on as soon as it connects, cooling to the "
-                "temperature beside this box. Press Save to keep the setting."
+                "temperature beside this box. Saved as soon as you change it."
             )
             cool_target = QDoubleSpinBox()
             cool_target.setRange(-60.0, 40.0)
@@ -225,7 +226,7 @@ class AppWindowCameraPageMixin:
             cool_target.setProperty("helpKey", "cooling temperature")
             cool_target.setToolTip(
                 "The sensor temperature Cool on connect cools to. It is the same value as the Imaging page's "
-                "Target. Press Save to keep it."
+                "Target. Saved when you leave the field."
             )
             cool_row = QHBoxLayout()
             cool_row.addWidget(cool_check)
@@ -290,7 +291,7 @@ class AppWindowCameraPageMixin:
             _renumber_panels()
             _populate_device_combo(panel["device"], last_scanned_devices)
             if panel["remove_btn"] is not None:
-                panel["remove_btn"].clicked.connect(lambda: _remove_panel(panel))
+                panel["remove_btn"].clicked.connect(lambda: (_remove_panel(panel), autosave.trigger()))
             panel["connect_btn"].clicked.connect(lambda: _toggle_clicked(panel))
             _sync_panel_button(panel)
             panel["download"].clicked.connect(lambda: _download_info(panel))
@@ -451,24 +452,19 @@ class AppWindowCameraPageMixin:
             panel["sensor_name"].setText(str(info.get("sensor_name") or ""))
             self._window.statusBar().showMessage(f"Downloaded sensor info for {device_name!r}.", 4000)
 
-        save_row = QHBoxLayout()
-        save_row.addStretch(1)
+        footer_row = QHBoxLayout()
+        footer_row.addStretch(1)
         from ._common import add_delete_button
-        add_delete_button(self, save_row, "camera", "camera", lambda: self._device_pages.get("camera"))
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        save_btn.setToolTip("Save every camera's settings under the selected Observatory and Pier.")
-        save_row.addWidget(save_btn)
-        layout.addLayout(save_row)
+        add_delete_button(self, footer_row, "camera", "camera", lambda: self._device_pages.get("camera"))
+        layout.addLayout(footer_row)
 
         def _slot_for_index(i: int) -> str:
             return "primary" if i == 0 else f"camera_{i + 1}"
 
         def save_camera_config() -> None:
             if self._current_pier is None:
-                QMessageBox.warning(
-                    self._window, "No Pier selected",
-                    "Select (or create) an Observatory and Pier before saving equipment settings.",
+                self._window.statusBar().showMessage(
+                    "Select an Observatory and Pier to save equipment settings.", 4000
                 )
                 return
 
@@ -517,7 +513,7 @@ class AppWindowCameraPageMixin:
             autoconnect_page()
             self._apply_camera_imaging_defaults()
 
-        save_btn.clicked.connect(save_camera_config)
+        autosave = install_autosave(page, save_camera_config)
 
         def _load_panel(panel: dict, cfg) -> None:
             combo = panel["device"]

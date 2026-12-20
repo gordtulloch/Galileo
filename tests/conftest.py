@@ -542,6 +542,12 @@ def _isolate_config_dir(tmp_path_factory, monkeypatch):
     config_dir = tmp_path_factory.mktemp("config")      # not under tmp_path: tests list that folder
     monkeypatch.setattr(platform_mod, "get_config_dir", lambda: config_dir)
     monkeypatch.setattr(library_config_mod, "get_config_dir", lambda: config_dir)
+    # The data folder too: tests that run sessions would otherwise write into the developer's real History.
+    data_dir = tmp_path_factory.mktemp("data")
+    monkeypatch.setattr(platform_mod, "get_data_dir", lambda: data_dir)
+    import galileo.history as history_mod
+
+    monkeypatch.setattr(history_mod, "_shared", None)
 
     plugins_dir = config_dir / "plugins"
     plugins_dir.mkdir()

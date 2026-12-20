@@ -232,9 +232,6 @@ class AppWindowSettingsPagesMixin:
         astro_key.setToolTip("Your Astrospheric Professional API key. Leave empty to turn the Astrospheric "
                              "line off in What's Up Tonight.")
         astro_row.addWidget(astro_key, 1)
-        astro_save = QPushButton("Save")
-        astro_save.setToolTip("Save the Astrospheric API key.")
-        astro_row.addWidget(astro_save)
         layout.addLayout(astro_row)
         astro_hint = QLabel("With a key, What's Up Tonight adds Astrospheric's hourly cloud, seeing, transparency, "
                             "temperature, dew point and wind forecast under the day/night bar (North America, Greenland, Iceland, Ireland "
@@ -245,14 +242,15 @@ class AppWindowSettingsPagesMixin:
         layout.addWidget(astro_hint)
 
         def save_key() -> None:
-            settings["astrospheric_api_key"] = astro_key.text().strip()
+            value = astro_key.text().strip()
+            if value == settings["astrospheric_api_key"]:
+                return
+            settings["astrospheric_api_key"] = value
             save_planning_settings(settings)
             self._window.statusBar().showMessage(
-                "Astrospheric API key saved." if settings["astrospheric_api_key"]
-                else "Astrospheric API key cleared.", 5000)
+                "Astrospheric API key saved." if value else "Astrospheric API key cleared.", 5000)
 
-        astro_save.clicked.connect(save_key)
-        astro_key.returnPressed.connect(save_key)
+        astro_key.editingFinished.connect(save_key)
 
         dss_heading = QLabel("DarkSkySites")
         dss_heading.setObjectName("PageSubtitle")
@@ -265,9 +263,6 @@ class AppWindowSettingsPagesMixin:
         dss_key.setToolTip("Your darkskysites.com API key (a free key is enough). Leave empty to turn the "
                            "Bortle / SQM line off in What's Up Tonight.")
         dss_row.addWidget(dss_key, 1)
-        dss_save = QPushButton("Save DarkSkySites Key")
-        dss_save.setToolTip("Save the DarkSkySites API key.")
-        dss_row.addWidget(dss_save)
         layout.addLayout(dss_row)
         dss_hint = QLabel("With a key, What's Up Tonight shows the selected Observatory's modelled Bortle class "
                           "and zenith sky brightness (SQM) from darkskysites.com. Create a free key in your "
@@ -277,14 +272,15 @@ class AppWindowSettingsPagesMixin:
         layout.addWidget(dss_hint)
 
         def save_dss_key() -> None:
-            settings["darkskysites_api_key"] = dss_key.text().strip()
+            value = dss_key.text().strip()
+            if value == settings["darkskysites_api_key"]:
+                return
+            settings["darkskysites_api_key"] = value
             save_planning_settings(settings)
             self._window.statusBar().showMessage(
-                "DarkSkySites API key saved." if settings["darkskysites_api_key"]
-                else "DarkSkySites API key cleared.", 5000)
+                "DarkSkySites API key saved." if value else "DarkSkySites API key cleared.", 5000)
 
-        dss_save.clicked.connect(save_dss_key)
-        dss_key.returnPressed.connect(save_dss_key)
+        dss_key.editingFinished.connect(save_dss_key)
 
         images_heading = QLabel("Catalog images")
         images_heading.setObjectName("PageSubtitle")

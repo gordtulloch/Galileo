@@ -99,7 +99,7 @@ def test_tc_eqp_rot_010_page_keeps_the_shared_connection_line(window):
     assert [table.horizontalHeaderItem(i).text() for i in range(4)] == ["Driver", "Server", "Port", ""]
     combos = page.findChildren(QtWidgets.QComboBox)
     assert [combos[0].itemText(i) for i in range(combos[0].count())] == ["Alpaca", "INDI"]
-    for text in ("Scan", "Connect", "Save"):
+    for text in ("Scan", "Connect"):
         _button(page, text)
     for text in ("Goto", "Set Current Position as Zero"):
         _button(page, text)

@@ -623,13 +623,20 @@ class AppWindowPlanningPageMixin:
 
     def _build_criteria_panel(self: AppWindowState, heading: str):
         """A fixed-width form panel holding search/input criteria, used
-        instead of a secondary icon column (Planning, Star Atlas)."""
-        from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel
+        instead of a secondary icon column (Planning, Star Atlas). It scrolls, so
+        a long form never makes the whole window too tall for the screen."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QFrame, QScrollArea, QWidget, QVBoxLayout, QLabel
 
-        panel = QWidget()
+        panel = QScrollArea()
         panel.setObjectName("CriteriaPanel")
         panel.setFixedWidth(260)
-        outer = QVBoxLayout(panel)
+        panel.setFrameShape(QFrame.Shape.NoFrame)
+        panel.setWidgetResizable(True)
+        panel.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body = QWidget()
+        panel.setWidget(body)
+        outer = QVBoxLayout(body)
         outer.setContentsMargins(14, 16, 14, 16)
         outer.setSpacing(10)
 

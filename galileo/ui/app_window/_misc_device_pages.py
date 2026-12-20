@@ -99,6 +99,7 @@ class AppWindowMiscDevicePagesMixin:
         self._device_pages["sessions"] = {
             "reload": page.reload,
             "create_session_for_target": page.create_session_for_target,
+            "requeue_session": page.requeue_session,
         }
         return page
 

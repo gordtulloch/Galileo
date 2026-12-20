@@ -5,7 +5,7 @@
 | **Project** | Galileo — VSTarget Plugin |
 | **Document** | SRS (Software Requirements Specification), v0.1, draft |
 | **Status** | Draft — for review |
-| **Date** | 2026-09-23 |
+| **Date** | 2026-09-23 (revised 2026-12-16: `VST-AN-110`) |
 | **Upstream document** | [PSD (Project Scope Document)](PSD.md) |
 | **Downstream documents** | SDD ([SDD.md](SDD.md)), RTM ([RTM.md](RTM.md)) |
 | **Parent project** | [Galileo Core SRS](../../SRS.md) |
@@ -98,7 +98,8 @@ Delivered as a first-party, pre-loaded, independently disableable plugin (core `
 | VST-070 | The system shall persist observation plans across application restarts. | MVP |
 | VST-080 | The system shall look up a target's coordinates/magnitude via a Simbad query (traces to core `EXT-110`) when not already present in the synced AAVSO catalog data. | MVP |
 | VST-090 | The system shall allow a variable-star target, with its observation-plan parameters, to be submitted directly to core's `SCHED` job queue (core `SCHED-010`) from within this plugin's own interface, without switching to the Scheduler UI first (traces to core `PLUG-080`). | MVP |
-| VST-100 | The system shall create a core `SES` session from the observation plan, with targets ordered by right ascension, each contributing a Target block and one Image block per configured filter, plus optional plate-solve/autofocus/dither/guiding blocks. Creating a session is the planning panel's main use case. | MVP |
+| VST-100 | The system shall create a core `SES` session from the observation plan, with targets ordered by right ascension, each contributing a Target block and one Image block per configured filter, plus optional plate-solve/autofocus/guiding blocks, chosen per target by tick boxes in the plan table and saved with the plan. Creating a session is the planning panel's main use case. | MVP |
+| VST-110 | The system shall take the telescope from the Pier selected in Galileo (core `PLUG-230`) and the observing location from its Observatory (core `PLUG-160`), keeping no telescope or location setting of its own; minimum target altitude and dusk/dawn Sun altitude remain plugin settings. | MVP |
 
 ### 4.2 `VST-AN` — Variable Star Analysis & Photometry
 
@@ -106,15 +107,17 @@ Delivered as a first-party, pre-loaded, independently disableable plugin (core `
 
 | ID | Requirement | Priority |
 |---|---|---|
-| VST-AN-020 | The system shall plate-solve retrieved or captured variable-star images via core's existing solver integration (traces to core `PLT-010`) to add WCS coordinates. | MVP |
+| VST-AN-020 | The system shall plate-solve retrieved or captured variable-star images via core's existing solver integration (traces to core `PLT-010`) to add WCS coordinates, with the solver chosen as in `VST-AN-120`. A session of several frames shall be solved on its stack (`VST-AN-030`), made first if there is no up-to-date one, and a session of one frame on that frame; photometry and exposure calibration shall measure the same image, a stack being dated at the mean of its frames' times. | MVP |
 | VST-AN-030 | The system shall produce a registered, mean-stacked image from a set of same-target, same-filter frames for photometric signal-to-noise improvement. This is a bounded photometric-analysis operation, distinct from general-purpose deep-sky image stacking, which remains out of scope. | MVP |
 | VST-AN-040 | The system shall perform aperture photometry on a target star against AAVSO VSP comparison stars, using ensemble linear-regression differential photometry. | MVP |
 | VST-AN-050 | The system shall generate an AAVSO WebObs Extended-format measurement report from photometry results. | MVP |
-| VST-AN-060 | The system shall compute per-telescope, per-filter transformation coefficients from standard-field observations (e.g. M67, NGC 7790, M11, NGC 1252, NGC 3532, Melotte 111, Landolt fields), with interactive review and rejection of outlier measurements. | P2 |
+| VST-AN-060 | The system shall compute transformation coefficients (Tbv, Tv_bv, Tvr and the other Henden two-colour transforms) from library sessions of a standard field (M67, NGC 7790, M11, NGC 1252, NGC 3532, Melotte 111 or a Landolt field), one session per filter, on a Transforms screen of its own, with interactive rejection of outlier stars, and shall save them for the selected Pier. | P2 |
 | VST-AN-070 | The system shall apply stored transformation coefficients to multi-filter observations prior to report generation. | P2 |
 | VST-AN-080 | The system shall provide an exposure-time calculator calibrated to the configured telescope/filter throughput. | P2 |
 | VST-AN-090 | The system shall generate an AAVSO-style finder chart image for a variable-star field, given a target name or coordinates, showing comparison stars and their magnitudes. | P2 |
 | VST-AN-100 | The system shall take its analysis input images from Galileo's image library rather than a filesystem folder, listing every catalogued session (core `LIB-040`) of every target the user has designated a variable star, and shall run photometry over the frames of the selected session(s), preferring a session's calibrated frames where it has them. | MVP |
+| VST-AN-110 | The analysis screen shall present one row per session (no per-image marking), showing object, plate-solve (WCS) state and whether it has been stacked (each a green or red light, the stack openable from its light), frame type, filter, frame count, exposure, binning, UT of the first frame, telescope, instrument, calibrated frame count and CCD temperature, plus whether it has been analyzed (a light, remembered between runs: red not analyzed, yellow analyzed without transforms, green analyzed and transformed). Analyzed sessions, yellow or green, can be hidden, and a hidden session is never acted on; a box heading the selection column ticks or unticks every listed session. It shall offer these operations on whole ticked sessions: Stack (`VST-AN-030`, one output per session), Delete (soft delete in the library, after confirmation; files stay on disk), Header (view the FITS headers of one session), Plate Solve (`VST-AN-020`, each session's stack or only frame), Analyze (`VST-AN-040`), Transform (`VST-AN-070`, offered only when the selected Pier has saved transforms; sessions of a covered filter pair from one telescope, each filter averaged per night) and Calibrate Exposure (`VST-AN-080`, one session). Long operations shall run off the UI thread and be stoppable. | MVP |
+| VST-AN-120 | The plugin shall offer, on a page under Options reached from the gear on its Plugins tile (core `PLUG-170`), the choice of plate solver: ASTAP (the default) or any solver an enabled plugin has registered (core `PLUG-220`), saved in Galileo's database. For a plugin solver the plugin shall pass the position and field height from the frame's header as hints and write the returned solution into the file as a TAN WCS. A solution without a CD matrix, or a solver that is missing or not ready, shall be reported as a failure for the frame; another solver shall not be substituted. | MVP |
 
 ---
 
@@ -123,9 +126,9 @@ Delivered as a first-party, pre-loaded, independently disableable plugin (core `
 | Domain | Requirement Count | MVP | P2 | P3 |
 |---|---|---|---|---|
 | VST-EXT | 1 | 1 | 0 | 0 |
-| VST | 10 | 9 | 1 | 0 |
-| VST-AN | 9 | 5 | 4 | 0 |
-| **Total** | **20** | | | |
+| VST | 11 | 10 | 1 | 0 |
+| VST-AN | 10 | 6 | 4 | 0 |
+| **Total** | **22** | | | |
 
 ---
 

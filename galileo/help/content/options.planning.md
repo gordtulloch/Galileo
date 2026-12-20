@@ -9,19 +9,11 @@ When ticked, any slew whose target lies below the horizon obstructions you defin
 
 ## API key
 
-Your Astrospheric Professional API key. When set, What's Up Tonight adds Astrospheric's cloud cover, seeing and transparency forecast for tonight to its advisory line (North America, Greenland, Iceland, Ireland and the UK only). Leave it empty to switch this off. Press **Save** to keep it. The key is stored in Galileo's database and shown masked; each forecast uses Astrospheric API credits.
-
-## Save
-
-Saves the API key beside it (Enter in the field does the same). Saving an empty field removes the key and turns the Astrospheric forecast off. The next time What's Up Tonight is shown it picks up the change.
+Your Astrospheric Professional API key. When set, What's Up Tonight adds Astrospheric's cloud cover, seeing and transparency forecast for tonight to its advisory line (North America, Greenland, Iceland, Ireland and the UK only). Leave it empty to switch this off. It is saved when you press Enter or leave the field; saving an empty field removes it. The key is stored in Galileo's database and shown masked; each forecast uses Astrospheric API credits.
 
 ## DarkSkySites API key
 
-Your darkskysites.com API key (a free key is enough). When set, What's Up Tonight shows the selected Observatory's modelled Bortle class and estimated zenith sky brightness (SQM). Leave it empty to switch this off. The key is stored in Galileo's database and shown masked; one lookup is made per Observatory per day.
-
-## Save DarkSkySites Key
-
-Saves the DarkSkySites key beside it (Enter in the field does the same). Saving an empty field removes the key and hides the Bortle / SQM line. The next time What's Up Tonight is shown it picks up the change.
+Your darkskysites.com API key (a free key is enough). When set, What's Up Tonight shows the selected Observatory's modelled Bortle class and estimated zenith sky brightness (SQM). Leave it empty to switch this off. It is saved when you press Enter or leave the field, and What's Up Tonight picks up the change the next time it is shown. The key is stored in Galileo's database and shown masked; one lookup is made per Observatory per day.
 
 ## Download Catalog Images
 

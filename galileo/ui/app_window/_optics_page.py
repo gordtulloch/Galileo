@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
+from ._autosave import install_autosave
 from ._common import _device_association_label, _new_form_layout, QWidget
 
 logger = logging.getLogger(__name__)
@@ -220,7 +221,7 @@ class AppWindowOpticsPageMixin:
             panels_layout.insertWidget(panels_layout.count() - 1, panel["frame"])
             _renumber_panels()
             if panel["remove_btn"] is not None:
-                panel["remove_btn"].clicked.connect(lambda: _remove_panel(panel))
+                panel["remove_btn"].clicked.connect(lambda: (_remove_panel(panel), autosave.trigger()))
             panel["associate_btn"].clicked.connect(lambda: _associate(panel))
             return panel
 
@@ -233,19 +234,11 @@ class AppWindowOpticsPageMixin:
 
         add_tube_btn.clicked.connect(_add_panel)
 
-        save_row = QHBoxLayout()
-        save_row.addStretch(1)
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        save_btn.setToolTip("Save every optical tube under the selected Observatory and Pier.")
-        save_row.addWidget(save_btn)
-        layout.addLayout(save_row)
 
         def save_optics() -> None:
             if self._current_pier is None:
-                QMessageBox.warning(
-                    self._window, "No Pier selected",
-                    "Select (or create) an Observatory and Pier before saving equipment settings.",
+                self._window.statusBar().showMessage(
+                    "Select an Observatory and Pier to save equipment settings.", 4000
                 )
                 return
             from galileo.observatory import save_optical_tubes
@@ -271,7 +264,7 @@ class AppWindowOpticsPageMixin:
                 f"Saved optics for Pier {self._current_pier.name!r}.", 4000
             )
 
-        save_btn.clicked.connect(save_optics)
+        autosave = install_autosave(page, save_optics)
 
         def reload_page() -> None:
             tubes = []

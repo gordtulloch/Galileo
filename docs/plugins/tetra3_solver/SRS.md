@@ -20,7 +20,7 @@
 
 | ID | Requirement | Priority |
 |---|---|---|
-| T3S-010 | The plugin shall register a solver backend (`PLUG-220`) that, when selected, centroids the frame and solves it in-process with tetra3 against the chosen database, using the field-of-view hint (the frame's height, converted to width) and ignoring the position hint, and shall report the image centre, roll and scale (field of view over image width). The database shall be loaded once per file and reused. | P2 |
+| T3S-010 | The plugin shall register a solver backend (`PLUG-220`) that, when selected, centroids the frame and solves it in-process with tetra3 against the chosen database, using the field-of-view hint (the frame's height, converted to width) and ignoring the position hint, and shall report the image centre, roll and scale (field of view over image width), and the CD matrix fitted to the matched catalogue stars, which also tells a mirrored image apart. The database shall be loaded once per file and reused. | P2 |
 | T3S-020 | The backend shall use the key `tetra3` saved by earlier versions of Galileo, work with no internet connection, report itself unavailable with an install instruction when the tetra3 package is missing, and report failure with a reason (no match, too few stars, timeout, no image) rather than raising. | P2 |
 | T3S-030 | The database to solve with shall be, in order: one the user set by hand; the built database whose range of fields of view holds the frame's (or lies nearest it), skipping files no longer on disk; otherwise tetra3's own. | P2 |
 | T3S-040 | All plugin configuration shall be stored in the shared database through plugin settings (`PLUG-150`); stored values that are malformed shall be ignored rather than raise. | P2 |
