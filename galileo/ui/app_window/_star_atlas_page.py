@@ -103,33 +103,15 @@ class AppWindowStarAtlasPageMixin:
         dso_mag_spin.setValue(view.dso_mag_limit)
         form.addRow("Deep-sky magnitude limit", dso_mag_spin)
 
-        toggles = (("Sky survey", "show_background"), ("Coordinate grid", "show_grid"), ("Constellation boundaries", "show_boundaries"),
-                   ("Constellation outlines", "show_lines"),
-                   ("Abbreviate constellation names", "abbreviate_constellations"),
-                   ("Deep-sky objects", "show_dsos"),
-                   ("Sun, Moon && planets", "show_bodies"), ("Labels", "show_labels"),
-                   ("Ground", "show_ground"), ("Daylight sky", "daylight_sky"),
-                   ("Horizon", "show_horizon"),
-                   ("Telescope markers", "show_pier_markers"), ("Field of view", "show_fov"),
-                   ("Comets", "show_comets"), ("Asteroids", "show_asteroids"), ("Satellites", "show_satellites"))
-        for text, attr in toggles:
-            box = QCheckBox(text)
-            box.setChecked(getattr(view, attr))
-            box.toggled.connect(lambda checked, a=attr: (view.set_option(a, checked), save_display_prefs(view)))
-            form.addRow(box)
-
-        view.setProperty("helpKey", "sky map")
-        status = QLabel("Loading catalogs…")
-        status.setObjectName("StatusHint")
-        status.setWordWrap(True)
-        form.addRow(status)
-
         # Deep-sky catalogs: the "+" adds one to the map, each listed catalog has a "×" to remove it.
         catalogs_header = QHBoxLayout()
         catalogs_header.addWidget(QLabel("Catalogs"))
         catalogs_header.addStretch(1)
-        add_catalog_btn = QToolButton()
-        add_catalog_btn.setText("+")
+        # A themed QPushButton like the other pages' "+" buttons: a bare QToolButton is unstyled by the
+        # theme and its "+" disappeared against the dark panel.
+        add_catalog_btn = QPushButton("+")
+        add_catalog_btn.setObjectName("AccentButton")
+        add_catalog_btn.setFixedWidth(28)
         add_catalog_btn.setToolTip("Add a deep-sky catalog to the map")
         add_catalog_btn.setProperty("helpKey", "add catalog")
         catalogs_header.addWidget(add_catalog_btn)
@@ -165,6 +147,27 @@ class AppWindowStarAtlasPageMixin:
             view.set_dso_catalogs(chosen)
             save_display_prefs(view)
             refresh_catalog_rows()
+
+        toggles = (("Sky survey", "show_background"), ("Coordinate grid", "show_grid"), ("Constellation boundaries", "show_boundaries"),
+                   ("Constellation outlines", "show_lines"),
+                   ("Abbreviate constellation names", "abbreviate_constellations"),
+                   ("Deep-sky objects", "show_dsos"),
+                   ("Sun, Moon && planets", "show_bodies"), ("Labels", "show_labels"),
+                   ("Ground", "show_ground"), ("Daylight sky", "daylight_sky"),
+                   ("Horizon", "show_horizon"),
+                   ("Telescope markers", "show_pier_markers"), ("Field of view", "show_fov"),
+                   ("Comets", "show_comets"), ("Asteroids", "show_asteroids"), ("Satellites", "show_satellites"))
+        for text, attr in toggles:
+            box = QCheckBox(text)
+            box.setChecked(getattr(view, attr))
+            box.toggled.connect(lambda checked, a=attr: (view.set_option(a, checked), save_display_prefs(view)))
+            form.addRow(box)
+
+        view.setProperty("helpKey", "sky map")
+        status = QLabel("Loading catalogs…")
+        status.setObjectName("StatusHint")
+        status.setWordWrap(True)
+        form.addRow(status)
 
         def show_catalog_menu() -> None:
             menu = QMenu(add_catalog_btn)
