@@ -106,19 +106,21 @@ class AppWindowStarAtlasPageMixin:
         # Deep-sky catalogs: the "+" adds one to the map, each listed catalog has a "×" to remove it.
         catalogs_header = QHBoxLayout()
         catalogs_header.addWidget(QLabel("Catalogs"))
-        catalogs_header.addStretch(1)
         # A themed QPushButton like the other pages' "+" buttons: a bare QToolButton is unstyled by the
         # theme and its "+" disappeared against the dark panel.
         add_catalog_btn = QPushButton("+")
         add_catalog_btn.setObjectName("AccentButton")
         add_catalog_btn.setFixedWidth(28)
+        # The theme gives every QPushButton 12px side padding, which leaves no room for the "+" in 28px.
+        add_catalog_btn.setStyleSheet("padding: 4px 0;")
         add_catalog_btn.setToolTip("Add a deep-sky catalog to the map")
         add_catalog_btn.setProperty("helpKey", "add catalog")
         catalogs_header.addWidget(add_catalog_btn)
-        form.addRow(catalogs_header)
+        # The "+" sits beside the label, not at the row's far end: the panel's content is wider than the
+        # panel, so anything pushed to the right edge was clipped out of view.
+        catalogs_header.addStretch(1)
         catalog_rows = QVBoxLayout()
         catalog_rows.setSpacing(2)
-        form.addRow(catalog_rows)
 
         def refresh_catalog_rows() -> None:
             while catalog_rows.count():
@@ -133,13 +135,13 @@ class AppWindowStarAtlasPageMixin:
                 row_layout = QHBoxLayout(row)
                 row_layout.setContentsMargins(0, 0, 0, 0)
                 row_layout.addWidget(QLabel(f"{cat} ({counts[cat]:,})" if counts else cat))
-                row_layout.addStretch(1)
                 remove = QToolButton()
                 remove.setText("×")
                 remove.setToolTip(f"Remove {cat} from the map")
                 remove.setProperty("helpKey", "remove catalog")
                 remove.clicked.connect(lambda _=False, c=cat: set_catalogs(view.dso_catalogs - {c}))
                 row_layout.addWidget(remove)
+                row_layout.addStretch(1)
                 catalog_rows.addWidget(row)
             add_catalog_btn.setEnabled(any(c not in view.dso_catalogs for c in DSO_CATALOGS))
 
@@ -168,6 +170,8 @@ class AppWindowStarAtlasPageMixin:
         status.setObjectName("StatusHint")
         status.setWordWrap(True)
         form.addRow(status)
+        form.addRow(catalogs_header)      # below the Stars/Objects count, last in the panel
+        form.addRow(catalog_rows)
 
         def show_catalog_menu() -> None:
             menu = QMenu(add_catalog_btn)
