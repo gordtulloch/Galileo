@@ -1,1 +1,3 @@
 galileo-indi namespaces="galileo-indi-index" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFultDCs1x6Xu/aAaGiWlXW3E/9rKT+cqit0siX/G0DQ
+# Build machine key for unattended builds (no passphrase), created 2026-12-24
+galileo-indi namespaces="galileo-indi-index" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILv14k3uwjxATnf2Qo6qUjzeMCYnia0+x2i3vyeElFyA

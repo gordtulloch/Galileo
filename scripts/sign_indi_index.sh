@@ -12,7 +12,9 @@
 #     bash scripts/sign_indi_index.sh sign --key ~/.ssh/galileo-indi-signing \
 #          --index index.json --add path/to/galileo-indi-....tar.gz
 #
-# "keygen" writes the public half to indi_package/allowed_signers: commit it.
+# "keygen" writes the public half to indi_package/allowed_signers: commit it, and copy it to the
+# plugin's indi_server/allowed_signers (the plugin only trusts keys in its own copy). Several keys may
+# be listed; any one of them can sign. "keygen --no-passphrase" makes a key for unattended builds.
 # "sign" without --add re-signs the index. Each package is listed under its slot
 # (mac-stable, linux_x64-latest, ...): adding one replaces the entry already there.
 # Nothing is uploaded (build_indi_package.sh does that).
@@ -28,7 +30,7 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<EOF
-Usage: $0 keygen KEYFILE [--signers FILE]
+Usage: $0 keygen KEYFILE [--no-passphrase] [--label TEXT] [--signers FILE]
        $0 sign --key KEYFILE --index index.json [--add PACKAGE.tar.gz]... [--signers FILE]
 EOF
 }
@@ -51,8 +53,15 @@ keygen() {
     dir="$(cd "$(dirname "$key")" && pwd)" || die "the folder for $key does not exist"
     repo="$(cd "$SCRIPT_DIR/.." && pwd)"
     case "$dir/" in "$repo"/*) die "keep the private key outside the repository" ;; esac
-    echo "Choose a passphrase: anyone with the key file and passphrase can sign packages."
-    ssh-keygen -q -t ed25519 -f "$key" -C "$NAMESPACE"
+    if [ "$NO_PASSPHRASE" -eq 1 ]; then
+        echo "Making a key WITHOUT a passphrase, for unattended (cron) builds on one machine:"
+        echo "anyone who can read the key file can sign packages, so keep it mode 600 on that machine only."
+        ssh-keygen -q -t ed25519 -N "" -f "$key" -C "$NAMESPACE"
+    else
+        echo "Choose a passphrase: anyone with the key file and passphrase can sign packages."
+        ssh-keygen -q -t ed25519 -f "$key" -C "$NAMESPACE"
+    fi
+    [ -z "$LABEL" ] || printf '# %s\n' "$LABEL" >>"$SIGNERS"
     printf '%s namespaces="%s" %s\n' "$IDENTITY" "$NAMESPACE" "$(cut -d' ' -f1,2 "$key.pub")" >>"$SIGNERS"
     echo "Private key: $key  (back it up somewhere safe, off the web server)"
     echo "Public key added to $SIGNERS  (commit this file)"
@@ -123,6 +132,7 @@ PY
 
 main() {
     local command="${1:-}" key="" index="" keyfile="" add=()
+    NO_PASSPHRASE=0; LABEL=""
     [ -n "$command" ] || { usage >&2; exit 1; }
     shift
     if [ "$command" = "keygen" ]; then keyfile="${1:-}"; [ $# -eq 0 ] || shift; fi
@@ -132,6 +142,8 @@ main() {
             --index) index="${2:-}"; shift 2 ;;
             --add) add+=("${2:-}"); shift 2 ;;
             --signers) SIGNERS="${2:-}"; shift 2 ;;
+            --no-passphrase) NO_PASSPHRASE=1; shift ;;
+            --label) LABEL="${2:-}"; shift 2 ;;
             *) usage >&2; die "unknown argument: $1" ;;
         esac
     done
