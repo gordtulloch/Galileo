@@ -44,6 +44,21 @@
 #   --host [USER@]HOST        web server (default www.galileo-imaging.com, or GALILEO_INDI_HOST)
 #   --remote-dir DIR          the indi folder on the server (default /var/www/galileo/indi)
 #   --yes                     publish without asking first
+#   --unattended              for cron: implies --yes, never prompts, fails at once if it would have to
+#                             (see "Unattended builds" below)
+#
+# Unattended builds (cron). --unattended answers yes to everything, gives the job a usable PATH
+# (Homebrew's), closes stdin, makes ssh/scp refuse to prompt, and checks BEFORE the long build that
+# publishing can work: the signing key exists and has no passphrase, the server answers over ssh
+# with a key (no password), and (Linux) sudo needs no password. Only one build runs at a time per
+# machine (a second one exits at once). Example, nightly at 02:30 into a log:
+#
+#   30 2 * * *  /bin/bash $HOME/Galileo/scripts/build_indi_package.sh --unattended --channel latest \
+#                 --allow-failures --key $HOME/.ssh/galileo-indi-signing >> $HOME/galileo-indi-build/cron.log 2>&1
+#
+# The key must be usable without anyone present, so use a key made for this machine (add its public
+# half to indi_package/allowed_signers with sign_indi_index.sh keygen) rather than your main one, and
+# keep it readable by this user only. Exit status is non-zero on any failure.
 #
 # Environment: BUILD_DIR, OUTPUT_DIR, JOBS, INDI_TARGET (mac, linux_x64 or linux_rpi: override
 # the detection, e.g. for a 64-bit ARM machine that is not a Raspberry Pi).
@@ -71,6 +86,8 @@ KEY="${GALILEO_INDI_SIGNING_KEY:-}"
 HOST="${GALILEO_INDI_HOST:-$DEFAULT_HOST}"
 REMOTE_DIR="$DEFAULT_REMOTE_DIR"
 ASSUME_YES=0
+UNATTENDED=0
+CLEANUP=()
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -90,6 +107,7 @@ parse_args() {
             --host) HOST="${2:-}"; shift 2 ;;
             --remote-dir) REMOTE_DIR="${2:-}"; shift 2 ;;
             --yes) ASSUME_YES=1; shift ;;
+            --unattended) UNATTENDED=1; ASSUME_YES=1; shift ;;
             -h|--help) usage; exit 0 ;;
             *) usage >&2; die "unknown argument: $1" ;;
         esac
@@ -103,6 +121,52 @@ parse_args() {
     [[ "$HOST" =~ ^([A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+$ ]] || die "--host must be HOST or USER@HOST"
     # Used inside commands run on the server, so only plain path characters.
     [[ "$REMOTE_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]] && [[ "$REMOTE_DIR" != *..* ]] || die "--remote-dir must be a plain absolute path"
+}
+
+cleanup() {
+    local item
+    for item in ${CLEANUP[@]+"${CLEANUP[@]}"}; do rm -rf "$item"; done
+}
+
+# One build at a time on this machine: they share the build folder and Homebrew/apt.
+take_lock() {
+    local lock="${BUILD_DIR:-$HOME/galileo-indi-build}/.build-lock" pid
+    mkdir -p "$(dirname "$lock")"
+    if ! mkdir "$lock" 2>/dev/null; then
+        pid="$(cat "$lock/pid" 2>/dev/null || true)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            die "another build is running (process $pid); not starting a second one"
+        fi
+        echo "Removing the lock of a build that is no longer running."
+        rm -rf "$lock"
+        mkdir "$lock" || die "could not take the build lock $lock"
+    fi
+    echo "$$" >"$lock/pid"
+    CLEANUP+=("$lock")
+}
+
+# Settings for a run nobody is watching.
+setup_unattended() {
+    export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$PATH"
+    export NONINTERACTIVE=1 DEBIAN_FRONTEND=noninteractive HOMEBREW_NO_ENV_HINTS=1 GALILEO_UNATTENDED=1
+    exec </dev/null
+    SSH="$SSH -o BatchMode=yes -o ConnectTimeout=30"
+    SCP="$SCP -o BatchMode=yes -o ConnectTimeout=30"
+}
+
+# Everything publishing needs, checked before the build so a long build is not wasted.
+preflight() {
+    [ -n "$KEY" ] || die "publishing needs your index signing key: --key FILE (or GALILEO_INDI_SIGNING_KEY); see sign_indi_index.sh"
+    [ -f "$KEY" ] || die "no key file: $KEY"
+    command -v ssh-keygen >/dev/null || die "ssh-keygen is needed to sign the index"
+    if [ "$UNATTENDED" -eq 1 ]; then
+        ssh-keygen -y -P "" -f "$KEY" >/dev/null 2>&1 ||
+            die "the signing key $KEY has a passphrase, which an unattended run cannot give. Use a key without one (see the notes on unattended builds)"
+    fi
+    if ! $SSH "$HOST" true >/dev/null 2>&1; then
+        [ "$UNATTENDED" -eq 0 ] || die "cannot log in to $HOST with ssh without a password; fix that first (a key in ~/.ssh, and the host in known_hosts)"
+        die "cannot log in to $HOST with ssh"
+    fi
 }
 
 build_script_for() {
@@ -122,10 +186,6 @@ publish() {
     [ -f "$package" ] && [ -f "$entry" ] ||
         die "no built package for $slot ($package). Build it first (leave out --upload-only)"
     [ "$name" = "galileo-indi-$slot.tar.gz" ] || die "$name is not named for the slot $slot"
-    [ -n "$KEY" ] || die "publishing needs your index signing key: --key FILE (or GALILEO_INDI_SIGNING_KEY); see sign_indi_index.sh"
-    [ -f "$KEY" ] || die "no key file: $KEY"
-    command -v ssh-keygen >/dev/null || die "ssh-keygen is needed to sign the index"
-
     local version size
     version="$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' "$entry" | head -n 1)"
     size="$(wc -c <"$package" | tr -d ' ')"
@@ -147,7 +207,7 @@ EOF
 
     local work
     work="$(mktemp -d)"
-    trap "rm -rf '$work'" EXIT
+    CLEANUP+=("$work")
 
     log "Fetching the website's index"
     if $SSH "$HOST" "test -f '$REMOTE_DIR/index.json'"; then
@@ -189,11 +249,15 @@ EOF
 main() {
     parse_args "$@"
     local target slot script out
+    trap cleanup EXIT
+    [ "$UNATTENDED" -eq 0 ] || setup_unattended
+    take_lock
     target="$(indi_target)" || exit 1
     slot="$(indi_slot "$target" "$CHANNEL")" || exit 1
     script="$(build_script_for "$target")"
     out="${OUTPUT_DIR:-${BUILD_DIR:-$HOME/galileo-indi-build}/dist}"
-    log "This machine builds $target; channel $CHANNEL goes to the website slot $slot"
+    log "This machine builds $target; channel $CHANNEL goes to the website slot $slot ($(date '+%Y-%m-%d %H:%M'))"
+    [ "$UPLOAD" -eq 0 ] || preflight
     if [ "$BUILD" -eq 1 ]; then
         export OUTPUT_DIR="$out"
         INDI_TARGET="$target" bash "$script" --channel "$CHANNEL" ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"}

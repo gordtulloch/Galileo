@@ -227,6 +227,9 @@ check_host() {
 }
 
 start_sudo_keepalive() {
+    if [ -n "${GALILEO_UNATTENDED:-}" ]; then
+        sudo -n true 2>/dev/null || die "an unattended build needs sudo without a password for this user (sudoers NOPASSWD)"
+    fi
     sudo -v || die "sudo is required"
     ( while kill -0 "$$" 2>/dev/null; do sudo -n true 2>/dev/null || true; sleep 50; done ) &
     SUDO_KEEPALIVE_PID=$!
