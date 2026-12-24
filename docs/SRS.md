@@ -667,6 +667,7 @@ Significant events are announced as brief floating panels instead of being read 
 | NOTE-050 | Identical notices posted within a moment of each other shall be shown once, and posting a notice shall never raise into, or delay, the code that posted it. | P2 |
 | NOTE-060 | Notices shall not be announced while the application is starting up: from launch until the start-up splash and its status display have finished, notices are dropped, not queued, so initial equipment connections are not replayed once the window is up. | MVP |
 | NOTE-070 | Every error a running session records, and every session that cannot start, shall raise an error notice (`NOTE-010`). | MVP |
+| NOTE-080 | The desktop shall show only the notices of the Pier selected in the top bar, plus those that belong to no Pier (application-wide messages), so that Piers working at the same time cannot be mistaken for one another. The event feed to remote clients (`NOTE-040`) still carries every notice, with its Pier. | MVP |
 
 ### 4.22 `LIB` — Image Library & Repository Management (merged from AstroFiler)
 

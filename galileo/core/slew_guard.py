@@ -32,6 +32,7 @@ class SlewGuard:
     coordinate slew into the altitude/azimuth the horizon is described in."""
 
     def __init__(self) -> None:
+        self.pier = ""           # tags this guard's notices (NOTE-080)
         self.enabled = False
         self.horizon: Any = None
         self.latitude: float | None = None
@@ -45,7 +46,7 @@ class SlewGuard:
         or :class:`MountLimitError` if it breaks the mount's limits. A target below the horizon posts
         an on-screen notice whether or not it is refused."""
         if altitude_deg < 0.0:
-            notify_below_horizon(altitude_deg, azimuth_deg)
+            notify_below_horizon(altitude_deg, azimuth_deg, self.pier)
         self._check_limits(altitude_deg, azimuth_deg)
         if not self.enabled or self.horizon is None:
             return
@@ -54,7 +55,7 @@ class SlewGuard:
             if altitude_deg >= 0.0:      # below 0° has been announced already
                 post_notice("slew.obstructed", "Slew target is obstructed",
                             f"Alt {altitude_deg:.1f}°  Az {azimuth_deg % 360.0:.1f}° is behind your horizon. "
-                            "The slew was not sent.", WARNING)
+                            "The slew was not sent.", WARNING, pier=self.pier)
             raise SlewObstructedError()
 
     def check_radec(self, ra_deg: float, dec_deg: float, when: _dt.datetime | None = None) -> None:
@@ -71,7 +72,7 @@ class SlewGuard:
         alt, az = sa.equatorial_to_horizontal(ra_deg, dec_deg, lst, self.latitude)
         if need_limits:
             if alt < 0.0:                # the limits may refuse before check_altaz gets to say so
-                notify_below_horizon(float(alt), float(az))
+                notify_below_horizon(float(alt), float(az), self.pier)
             self._raise_if_limited(float(alt), ((lst - ra_deg) / 15.0 + 12.0) % 24.0 - 12.0)
         self.check_altaz(float(alt), float(az))
 
@@ -93,13 +94,13 @@ class SlewGuard:
             raise MountLimitError(message)
 
 
-def notify_below_horizon(altitude_deg: float, azimuth_deg: float | None = None) -> None:
+def notify_below_horizon(altitude_deg: float, azimuth_deg: float | None = None, pier: str = "") -> None:
     """Post the on-screen notice for a requested slew whose target is below the horizon."""
     where = f"Alt {altitude_deg:.1f}°"
     if azimuth_deg is not None:
         where += f"  Az {azimuth_deg % 360.0:.1f}°"
     logger.warning("Slew requested below the horizon: %s", where)
-    post_notice("slew.below_horizon", "Slew target is below the horizon", where, WARNING)
+    post_notice("slew.below_horizon", "Slew target is below the horizon", where, WARNING, pier=pier)
 
 
 _guards: dict[Any, SlewGuard] = {}
@@ -115,6 +116,7 @@ def get_slew_guard(key: Any = None) -> SlewGuard:
     if key not in _guards:
         guard = SlewGuard()
         guard.enabled = _enabled_default
+        guard.pier = "" if key is None else str(key)
         _guards[key] = guard
     return _guards[key]
 

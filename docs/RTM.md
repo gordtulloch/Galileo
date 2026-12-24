@@ -701,6 +701,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `NOTE-050` | P2 | SDD 4.22a `galileo.notices` | Test | `TC-NOTE-050` |
 | `NOTE-060` | MVP | SDD 4.22a `galileo.notices` / `galileo.app` | Test | `TC-NOTE-060` |
 | `NOTE-070` | MVP | SDD 4.22a `galileo.notices` / `galileo.session_exec` | Test | `TC-SES-380` |
+| `NOTE-080` | MVP | SDD 4.22a `galileo.notices` / `galileo.ui.notice_toast` | Test | `TC-NOTE-080` |
 
 ### `LIB` — Image Library & Repository Management (merged from AstroFiler)
 

@@ -112,7 +112,8 @@ class AppWindowCoreMixin:
         from galileo.ui.notice_toast import install_notice_toasts
         from galileo.ui.theme import Theme
         self._notice_toasts = install_notice_toasts(
-            self._window, lambda: self._theme.palette(), lambda: self._theme.current_theme == Theme.RED)
+            self._window, lambda: self._theme.palette(), lambda: self._theme.current_theme == Theme.RED,
+            cast("AppWindowState", self)._notice_pier_names)
 
         # Set up before the Equipment page is built below, since building it
         # can immediately show a camera auto-connect result there.

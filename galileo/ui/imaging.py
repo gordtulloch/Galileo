@@ -476,7 +476,8 @@ class ImagingService:
             clear_series_progress()
         if count > 1 and not self.stop_requested and self.series_done == count:
             label = f"{duration:g} s {frame_type}" + (f", {filter_name}" if filter_name else "")
-            post_notice("exposure.series_complete", "Exposures complete", f"{count} of {count} done: {label}", SUCCESS)
+            post_notice("exposure.series_complete", "Exposures complete", f"{count} of {count} done: {label}", SUCCESS,
+                        pier=self._notice_pier())
         return list(self.library_ids)
 
     async def _refocus_if_due(self, frame) -> None:
@@ -501,15 +502,23 @@ class ImagingService:
             if reason is None:
                 return
             logger.info("Refocusing: %s.", reason)
-            post_notice("imaging.refocus", "Refocusing", reason)
+            post_notice("imaging.refocus", "Refocusing", reason, pier=self._notice_pier())
             ok = await runner(reason)
             monitor.reset(self._read_refocus_temperature(monitor))
             if not ok:
                 post_notice("imaging.refocus_failed", "Refocus failed",
-                            "Autofocus did not find a focus position; capture continues at the old one.", WARNING)
+                            "Autofocus did not find a focus position; capture continues at the old one.", WARNING,
+                            pier=self._notice_pier())
         except Exception:
             logger.exception("Automatic refocus check failed")
             monitor.reset(None)
+
+    def _notice_pier(self) -> str:
+        """The Pier this service's notices belong to (NOTE-080): the session's, else the camera's."""
+        if self.pier_key is not None:
+            return str(self.pier_key)
+        value = getattr(self._camera, "notice_pier", "")
+        return value if isinstance(value, str) else ""
 
     def _read_refocus_temperature(self, monitor) -> float | None:
         if not monitor.settings.temp_enabled or self.temperature_reader is None:
@@ -682,7 +691,8 @@ class ImagingService:
         await self._finish_mosaic(solve_tasks, cancel=self.stop_requested)
         if count > 1 and not self.stop_requested and self.series_done == count:
             from galileo.notices import SUCCESS, post_notice
-            post_notice("exposure.series_complete", "Exposures complete", f"{count} of {count} done", SUCCESS)
+            post_notice("exposure.series_complete", "Exposures complete", f"{count} of {count} done", SUCCESS,
+                            pier=self._notice_pier())
         return list(self.library_ids)
 
     async def _solve_mosaic_pane(self, pane_index: int, frame, centre: tuple[float, float], solver, lock) -> None:
@@ -1116,7 +1126,7 @@ class ImagingService:
         from galileo.notices import post_notice
         what = f"{duration:g} s" + (f", {filter_name}" if filter_name else "")
         post_notice("imaging.flat_adu", "Flat taken", f"Average ADU {mean:.0f} ({what})", "info",
-                    pier=str(self.pier_key or ""))
+                    pier=self._notice_pier())
 
     async def capture_single(self, duration: float, filter_name: str = "", frame_type: str = "Light"):
         """Manual single-exposure capture independent of any sequence (IMG-070)."""

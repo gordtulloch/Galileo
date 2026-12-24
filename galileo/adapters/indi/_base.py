@@ -16,6 +16,7 @@ from galileo.core.capabilities import DeviceCapabilities
 from galileo.core.devices import DeviceBackend, DeviceCategory
 from galileo import connect_status
 from galileo.exceptions import DeviceConnectionError, DeviceError, DevicePropertyError, DeviceTimeoutError
+from galileo.notices import selected_pier
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +125,7 @@ class IndiAdapter(DeviceBackend):
         self.port = port
         self.device_name = device_name or ""
         self.name = self.device_name
+        self.notice_pier = selected_pier()      # whose notices these are (NOTE-080)
         self._connected = False
         self._properties: dict[str, Any] = {}
         self._client: ic.IndiClient | None = None
@@ -163,7 +165,7 @@ class IndiAdapter(DeviceBackend):
             self.device_type, action, self.host, self.port, self.device_name, detail,
         )
         from galileo.notices import notice_for_command
-        notice_for_command(str(self.device_type), action, self.device_name, **params)
+        notice_for_command(str(self.device_type), action, self.device_name, pier=self.notice_pier, **params)
 
     async def push_context(
         self,

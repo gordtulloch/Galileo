@@ -448,6 +448,7 @@ class GuiderPage(QWidget):
             return
         if service is None or (service.host, service.port) != (host, port):
             service = self._services[key] = GuidingService(host, port)
+            service.model.pier = "" if key is None else str(key)
         self._connecting.add(key)
         service.model.log(f"Connecting to PHD2 at {host}:{port}…")
         threading.Thread(target=self._connect_worker, args=(key, service), name="phd2-connect", daemon=True).start()

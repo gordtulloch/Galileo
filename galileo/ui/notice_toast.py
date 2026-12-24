@@ -8,6 +8,8 @@ Each :class:`galileo.notices.NoticeEvent` appears as a small panel that closes i
 :data:`MAX_VISIBLE` are shown at once (the oldest is dismissed first). They float over whatever screen is
 showing, so no screen needs a log view of its own.
 
+Only the selected Pier's notices are shown, plus those that belong to no Pier (NOTE-080).
+
 The bus calls handlers on whatever thread published the event, so the handler only emits a Qt signal; the panel
 is built on the GUI thread.
 """
@@ -96,8 +98,10 @@ class NoticeToasts(QObject):
     _incoming = Signal(object)
 
     def __init__(self, window: QWidget, colours: Callable[[], dict[str, str]],
-                 night_vision: Callable[[], bool] = lambda: False, timeout_ms: int = TIMEOUT_MS) -> None:
+                 night_vision: Callable[[], bool] = lambda: False, timeout_ms: int = TIMEOUT_MS,
+                 current_pier: Callable[[], set[str]] = set) -> None:
         super().__init__(window)
+        self._current_pier = current_pier
         self._window = window
         self._colours = colours
         self._night = night_vision
@@ -120,20 +124,24 @@ class NoticeToasts(QObject):
     # -- input -----------------------------------------------------------------------------------
     def _on_event(self, event: NoticeEvent) -> None:        # any thread
         p = event.payload
-        self._incoming.emit((str(p.get("title") or ""), str(p.get("message") or ""), str(p.get("severity") or "info")))
+        self._incoming.emit((str(p.get("title") or ""), str(p.get("message") or ""), str(p.get("severity") or "info"),
+                             str(p.get("pier") or "")))
 
     def notify(self, title: str, message: str = "", severity: str = "info") -> None:
         """Show a panel directly (GUI thread)."""
-        self._show((title, message, severity))
+        self._show((title, message, severity, ""))
 
     # -- panels ----------------------------------------------------------------------------------
     @property
     def panels(self) -> list[NoticePanel]:
         return list(self._panels)
 
-    def _show(self, item: tuple[str, str, str]) -> None:
-        title, message, severity = item
+    def _show(self, item: tuple[str, str, str, str]) -> None:
+        title, message, severity, pier = item
         if not title and not message:
+            return
+        selected = self._current_pier()      # every name the selected Pier goes by; empty when none is selected
+        if pier and selected and pier not in selected:
             return
         colours = dict(self._colours())
         accent = colours["text_bright"] if self._night() else _ACCENTS.get(severity, _ACCENTS["info"])
@@ -172,8 +180,9 @@ class NoticeToasts(QObject):
 
 
 def install_notice_toasts(window: QWidget, colours: Callable[[], dict[str, str]],
-                          night_vision: Callable[[], bool] = lambda: False) -> NoticeToasts:
-    return NoticeToasts(window, colours, night_vision)
+                          night_vision: Callable[[], bool] = lambda: False,
+                          current_pier: Callable[[], set[str]] = set) -> NoticeToasts:
+    return NoticeToasts(window, colours, night_vision, current_pier=current_pier)
 
 
 __all__ = ["MAX_VISIBLE", "TIMEOUT_MS", "NoticePanel", "NoticeToasts", "install_notice_toasts"]

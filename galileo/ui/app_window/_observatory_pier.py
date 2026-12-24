@@ -632,6 +632,9 @@ class AppWindowObservatoryPierMixin:
         import time
 
         from ._assistant_dialog import hide_assistants_on_pier_change, refresh_assistant_buttons
+        from galileo.current_object import pier_key
+        from galileo.notices import set_selected_pier
+        set_selected_pier(pier_key(self._current_pier))      # NOTE-080: before this Pier's devices connect
         hide_assistants_on_pier_change(self)
         refresh_assistant_buttons(self)
 
@@ -694,6 +697,13 @@ class AppWindowObservatoryPierMixin:
             self._pier_switching = False
         self._log_pier_switch_timings(time.perf_counter() - switch_start, timings)
         self._refresh_pier_connect_controls()
+
+    def _notice_pier_names(self: AppWindowState) -> set[str]:
+        """What the selected Pier is called in a notice (its key or its name), for the pop-up filter (NOTE-080)."""
+        from galileo.current_object import pier_key
+
+        pier = self._current_pier
+        return set() if pier is None else {str(pier_key(pier)), str(pier.name)}
 
     def _log_pier_switch_timings(self: AppWindowState, total: float, timings: list[tuple[str, float]]) -> None:
         """Log how long a Pier switch took, with its steps slowest first (steps

@@ -16,6 +16,7 @@ from galileo.core.capabilities import DeviceCapabilities
 from galileo.core.devices import DeviceBackend, DeviceCategory
 from galileo.exceptions import DeviceConnectionError, DevicePropertyError
 from galileo.net import http_request, urlopen_http
+from galileo.notices import selected_pier
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +182,7 @@ class AlpacaAdapter(DeviceBackend):
         self.host = host
         self.port = port
         self.device_number = device_number
+        self.notice_pier = selected_pier()      # whose notices these are (NOTE-080)
         self._connected = False
         self._properties: dict[str, Any] = {}
         self._client_id = 1
@@ -302,7 +304,8 @@ class AlpacaAdapter(DeviceBackend):
         if not quiet:
             logger.info("Alpaca %s device interaction: %s %s at %s", self.device_type, attribute, params, url)
             from galileo.notices import notice_for_command
-            notice_for_command(str(self.device_type), attribute, getattr(self, "device_name", "") or "", **params)
+            notice_for_command(str(self.device_type), attribute, getattr(self, "device_name", "") or "",
+                               pier=self.notice_pier, **params)
         body.update({"ClientID": self._client_id, "ClientTransactionID": self._transaction_id})
         try:
             try:

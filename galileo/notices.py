@@ -24,9 +24,12 @@ Nothing here may raise into a caller: a notice is a courtesy, never a reason for
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
+from collections.abc import Iterator
+from contextvars import ContextVar
 from typing import Any
 
 from galileo.bus import (
@@ -73,8 +76,34 @@ def notices_enabled() -> bool:
     return _enabled
 
 
+# Which Pier a notice belongs to (NOTE-080), as the text of its ``pier_key`` or its name. ``""`` means none:
+# the notice is about the application as a whole and is shown whichever Pier is selected.
+_scope_pier: ContextVar[str] = ContextVar("notice_pier", default="")
+_selected_pier = ""
+
+
+@contextlib.contextmanager
+def pier_scope(pier: Any) -> Iterator[None]:
+    """Tag every notice posted inside the block (by this thread and the asyncio tasks it starts) with *pier*."""
+    token = _scope_pier.set("" if pier is None else str(pier))
+    try:
+        yield
+    finally:
+        _scope_pier.reset(token)
+
+
+def set_selected_pier(pier: Any) -> None:
+    """Record the Pier the desktop is showing. A device adapter built from now on belongs to it."""
+    global _selected_pier
+    _selected_pier = "" if pier is None else str(pier)
+
+
+def selected_pier() -> str:
+    return _selected_pier
+
+
 _local = threading.local()      # the bus a bridge handler is running for, so its notices go out on that same bus
-_recent: dict[tuple[str, str, str], float] = {}
+_recent: dict[tuple[str, str, str, str], float] = {}
 _recent_lock = threading.Lock()
 
 
@@ -85,7 +114,8 @@ def post_notice(kind: str, title: str, message: str = "", severity: str = INFO, 
         return
     try:
         now = time.monotonic()
-        key = (kind, title, message)
+        pier = pier or _scope_pier.get()
+        key = (kind, title, message, pier)
         with _recent_lock:
             last = _recent.get(key)
             if last is not None and now - last < _DUPLICATE_WINDOW_S:
@@ -120,26 +150,26 @@ def _dms(dec: float) -> str:
     return f"{sign}{d:02d}°{(dec - d) * 60.0:02.0f}′"
 
 
-_series: tuple[int, int] | None = None     # (frame number, frames in the set) while a multi-frame series runs
+# (frame number, frames in the set) while a multi-frame series runs. Context-local, so Piers imaging at the
+# same time don't count each other's frames.
+_series: ContextVar[tuple[int, int] | None] = ContextVar("notice_series", default=None)
 
 
 def set_series_progress(index: int, count: int) -> None:
     """Record which frame of a multi-frame set is about to start, so the exposure notice can say
     "Exposure 4 of 99 starting". Call :func:`clear_series_progress` when the set ends."""
-    global _series
-    _series = (int(index), int(count)) if int(count) > 1 else None
+    _series.set((int(index), int(count)) if int(count) > 1 else None)
 
 
 def clear_series_progress() -> None:
-    global _series
-    _series = None
+    _series.set(None)
 
 
 def _exposure_text(p: dict[str, Any]) -> str:
     duration = p.get("duration")
     kind = str(p.get("frame_type") or "Light")
     text = f"{float(duration):g} s {kind}" if isinstance(duration, (int, float)) else kind
-    series = _series
+    series = _series.get()
     return f"Exposure {series[0]} of {series[1]} starting: {text}" if series else text
 
 
@@ -183,7 +213,8 @@ _ALPACA = {
 }
 
 
-def notice_for_command(device_type: str, action: str, device: str = "", **params: Any) -> None:
+def notice_for_command(device_type: str, action: str, device: str = "", *, pier: str = "",
+                       **params: Any) -> None:
     """Post the notice for a device command, if it is one worth showing. *action* is the INDI adapter's action
     name, or an Alpaca attribute (mapped to the same set). Never raises."""
     try:
@@ -210,7 +241,7 @@ def notice_for_command(device_type: str, action: str, device: str = "", **params
             text = build(params) if build else ""
         label = f"{device_type} {device}".strip() if device else device_type
         message = f"{text} — {label}" if text and label else (text or label)
-        post_notice(kind, title, message, severity, device=device)
+        post_notice(kind, title, message, severity, device=device, pier=pier)
     except Exception:
         logger.debug("Could not describe command %r", action, exc_info=True)
 
@@ -225,19 +256,19 @@ def _move_text(device_type: str, p: dict[str, Any]) -> tuple[str, str]:
     return "Focuser moving", f"to {value}" if value is not None else ""
 
 
-def post_guiding_notice(message: str) -> None:
+def post_guiding_notice(message: str, pier: str = "") -> None:
     """A line of PHD2/guiding progress (guiding started, star lost, a command rejected, …) as a notice."""
     text = message.rstrip(".")
     low = text.lower()
     bad = any(w in low for w in ("lost", "failed", "rejected", "could not", "error", "warning"))
     good = any(low.startswith(w) for w in ("guiding started", "calibration complete", "settle done", "connected to phd2"))
-    post_notice("guiding.event", "Guiding", text, WARNING if bad else SUCCESS if good else INFO)
+    post_notice("guiding.event", "Guiding", text, WARNING if bad else SUCCESS if good else INFO, pier=pier)
 
 
-def note_slew_state(device: str, was_slewing: bool, is_slewing: bool) -> None:
+def note_slew_state(device: str, was_slewing: bool, is_slewing: bool, pier: str = "") -> None:
     """Called by a mount adapter each time it learns whether the mount is slewing; posts when a slew ends."""
     if was_slewing and not is_slewing:
-        post_notice("slew.ended", "Slew complete", device, SUCCESS, device=device)
+        post_notice("slew.ended", "Slew complete", device, SUCCESS, device=device, pier=pier)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -266,13 +297,18 @@ def _on_device_error(e: Event) -> None:
                 ERROR, pier=str(e.payload.get("pier") or ""))
 
 
+def _pier_of(e: Event) -> str:
+    value = e.payload.get("pier") or e.payload.get("pier_key")
+    return "" if value is None else str(value)
+
+
 def _name(path: Any) -> str:
     import os
     return os.path.basename(str(path)) if path else ""
 
 
 def _on_solve_started(e: Event) -> None:
-    post_notice("solve.started", "Plate solve started", _name(e.payload.get("fits_path")), INFO)
+    post_notice("solve.started", "Plate solve started", _name(e.payload.get("fits_path")), INFO, pier=_pier_of(e))
 
 
 def _on_solve_complete(e: Event) -> None:
@@ -282,18 +318,18 @@ def _on_solve_complete(e: Event) -> None:
             where = f"RA {_hms(float(result.ra_deg))}  Dec {_dms(float(result.dec_deg))}"
         except Exception:
             where = _name(e.payload.get("fits_path"))
-        post_notice("solve.resolved", "Plate solve resolved", where, SUCCESS)
+        post_notice("solve.resolved", "Plate solve resolved", where, SUCCESS, pier=_pier_of(e))
     else:
         why = str(getattr(result, "failure_reason", "") or "no solution")
         if why == "Cancelled":
-            post_notice("solve.cancelled", "Plate solve cancelled", "", INFO)
+            post_notice("solve.cancelled", "Plate solve cancelled", "", INFO, pier=_pier_of(e))
         else:
-            post_notice("solve.failed", "Plate solve failed", why, WARNING)
+            post_notice("solve.failed", "Plate solve failed", why, WARNING, pier=_pier_of(e))
 
 
 def _on_focus_started(e: Event) -> None:
     points = e.payload.get("num_points")
-    post_notice("focus.started", "Autofocus started", f"{points} points" if points else "", INFO)
+    post_notice("focus.started", "Autofocus started", f"{points} points" if points else "", INFO, pier=_pier_of(e))
 
 
 def _on_focus_complete(e: Event) -> None:
@@ -303,10 +339,11 @@ def _on_focus_complete(e: Event) -> None:
         pos = getattr(result, "best_position", None)
         points = getattr(result, "sample_points", None) or []
         bits = [f"best position {pos}" if pos is not None else "", f"{len(points)} samples" if points else ""]
-        post_notice("focus.result", "Autofocus complete", ", ".join(b for b in bits if b), SUCCESS)
+        post_notice("focus.result", "Autofocus complete", ", ".join(b for b in bits if b), SUCCESS,
+                    pier=_pier_of(e))
     else:
         why = getattr(result, "failure_reason", "") or "no result"
-        post_notice("focus.failed", "Autofocus failed", str(why), WARNING)
+        post_notice("focus.failed", "Autofocus failed", str(why), WARNING, pier=_pier_of(e))
 
 
 def _on_unsafe(e: Event) -> None:
@@ -315,7 +352,8 @@ def _on_unsafe(e: Event) -> None:
 
 
 def _on_session_started(e: Event) -> None:
-    post_notice("session.started", "Session started", str(e.payload.get("name") or e.source or ""), INFO)
+    post_notice("session.started", "Session started", str(e.payload.get("name") or e.source or ""), INFO,
+                pier=_pier_of(e))
 
 
 def _on_session_finished(e: Event) -> None:
@@ -323,12 +361,13 @@ def _on_session_finished(e: Event) -> None:
     name = str(e.payload.get("name") or "")
     ok = state in ("", "completed")
     post_notice("session.finished", "Session finished" if ok else f"Session {state}", name,
-                SUCCESS if ok else WARNING)
+                SUCCESS if ok else WARNING, pier=_pier_of(e))
 
 
 def _on_sequence(kind: str, title: str, severity: str):
     def handler(e: Event) -> None:
-        post_notice(kind, title, str(e.payload.get("message") or e.payload.get("error") or ""), severity)
+        post_notice(kind, title, str(e.payload.get("message") or e.payload.get("error") or ""), severity,
+                    pier=_pier_of(e))
     return handler
 
 
@@ -386,9 +425,12 @@ __all__ = [
     "note_slew_state",
     "notice_for_command",
     "notices_enabled",
+    "pier_scope",
     "post_guiding_notice",
     "post_notice",
+    "selected_pier",
     "set_notices_enabled",
+    "set_selected_pier",
     "set_series_progress",
     "uninstall_bridge",
 ]

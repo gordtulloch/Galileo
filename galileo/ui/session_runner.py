@@ -33,6 +33,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
 from galileo.engine.runner import run_session
+from galileo.notices import pier_scope
 from galileo.roof import SafetySnapshot
 from galileo.session_context import assemble_context
 from galileo.session_exec import (
@@ -262,17 +263,19 @@ class _RunThread(QThread):
     progress = Signal(object)
     finished_with = Signal(str)
 
-    def __init__(self, run: ActiveRun, parent=None) -> None:
+    def __init__(self, run: ActiveRun, parent=None, pier: Any = None) -> None:
         super().__init__(parent)
         self._run = run
+        self._pier = pier
 
     def run(self) -> None:
         run = self._run
         # The same code path the engine's SessionRunner runs (HEAD-050): a manual Run executes at once and stays
         # off the Schedule; a scheduled run goes through the scheduler so it behaves the same however it started.
         try:
-            state, run.result = asyncio.run(run_session(
-                run.executor, run.region.blocks, scheduler=run.scheduler, job=run.job, manual=run.manual))
+            with pier_scope(self._pier):      # NOTE-080: everything this run announces belongs to its Pier
+                state, run.result = asyncio.run(run_session(
+                    run.executor, run.region.blocks, scheduler=run.scheduler, job=run.job, manual=run.manual))
         except Exception:
             logger.exception("Session run thread failed")
             state = "error"
@@ -380,7 +383,7 @@ class SessionRunController(QObject):
                         was_scheduled=was_scheduled, prior_start=prior_start)
         # No Qt parent: ``run.thread`` owns it. A parented QThread crashed natively (access
         # violation inside its constructor) on a live Pier; see CHANGELOG.
-        thread = _RunThread(run)
+        thread = _RunThread(run, pier=key)
         run.thread = thread
 
         def on_progress(progress: SessionProgress) -> None:      # worker thread -> queued to the UI

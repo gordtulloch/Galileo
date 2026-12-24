@@ -231,6 +231,7 @@ class DeviceService:
         label = f"{category.value} {cfg.device_name or ''} at {cfg.server}:{cfg.port}"
         try:
             adapter = self._factory(category, cfg.driver, cfg.server, int(cfg.port), cfg.device_name or "")
+            adapter.notice_pier = pier
             await adapter.connect()
         except Exception as exc:                                    # one device never stops the rest
             logger.exception("Could not connect %s", label)
@@ -261,6 +262,7 @@ class DeviceService:
         label = f"{cat.value} {device_name or ''} at {server}:{port}"
         try:
             adapter = self._factory(cat, driver, server, int(port), device_name or "")
+            adapter.notice_pier = pier
             if configure is not None:
                 configure(adapter)
             await adapter.connect()

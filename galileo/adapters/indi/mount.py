@@ -328,6 +328,7 @@ class IndiMountAdapter(IndiAdapter):
             self.is_tracking = status["tracking"]
         if status["slewing"] is not None:
             from galileo.notices import note_slew_state
-            note_slew_state(self.device_name, bool(self.is_slewing), bool(status["slewing"]))
+            note_slew_state(self.device_name, bool(self.is_slewing), bool(status["slewing"]),
+                            pier=self.notice_pier)
             self.is_slewing = status["slewing"]
         return status

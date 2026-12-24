@@ -55,7 +55,7 @@ The version number the driver reports. Useful when reporting a problem or checki
 
 ## Event notices
 
-Small panels that appear over the top-right corner of the window whenever something significant happens: an exposure starts, a slew begins or ends, a plate solve resolves or fails, an autofocus finishes, equipment connects or disconnects, guiding changes state, a session starts or ends, conditions turn unsafe, or a slew is requested to a target below the horizon or inside your horizon obstructions. Each closes itself after 10 seconds, or click the **×** in its corner. They replace the log panes the screens used to have; nothing is announced while Galileo is still starting up. For full detail use **View Log**.
+Small panels that appear over the top-right corner of the window whenever something significant happens: an exposure starts, a slew begins or ends, a plate solve resolves or fails, an autofocus finishes, equipment connects or disconnects, guiding changes state, a session starts or ends, conditions turn unsafe, or a slew is requested to a target below the horizon or inside your horizon obstructions. Each closes itself after 10 seconds, or click the **×** in its corner. Only the Pier selected in the top bar is announced (messages that concern no particular Pier always show), so check the Dashboard or **View Log** for what the others are doing. They replace the log panes the screens used to have; nothing is announced while Galileo is still starting up. For full detail use **View Log**.
 
 ## Fit
 

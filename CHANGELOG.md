@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pop-up notices are for the selected Pier only** (`NOTE-080`). With several Piers imaging at once their notices were mixed together; now you see those of the Pier chosen in the top bar, plus application-wide ones. This includes errors: another Pier's errors no longer pop up (they are still in View Log and the session history). The mobile apps still receive every notice. The "Exposure 4 of 99" count is also now kept separately for each Pier.
+
 ### Added
 
 - **VSTarget settings are all on its page under Options > Plugins** (`VST-130`); the Settings button on VS Targets is gone, as is the working directory setting (images come from the Library). Rebuild and reinstall the plugin.
@@ -50,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - **Photometry shows a magnitude estimate for your target** (the Imaging screen's Object), under its name. Needs the VSTarget plugin rebuilt and reinstalled.
+- **VS Analysis no longer fails when SIMBAD is down**, says why when a session cannot be measured, and logs each step (VSTarget plugin; rebuild and reinstall).
 - **The Star Atlas's side panel is no longer cut off**: it is now as wide as its controls need, at any font size.
 - **Library screens had solid grey backgrounds in the dark and light themes** (Sessions, Calibration, Masters, Mappings, Dedup, Merge and part of Cloud). The screens are built before they are placed in the window and kept the solid colour; they are now restyled when placed, so the background picture shows through. Library column headings are see-through too. No help or wiki change: no control differs (`UI-010`).
 - **Calibration failed with "No such file or directory" for frames with long paths on Windows.** The processing service wrote through an extra temporary folder, which took the path past 260 characters. It now uses a short temporary name beside the output. Frames that failed are picked up by running calibration again.

@@ -137,6 +137,7 @@ class GuideModel:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._version = 0
+        self.pier = ""          # tags this guider's notices (NOTE-080)
         self.connected = False
         self.phd_version = ""
         self.app_state = "Stopped"
@@ -211,7 +212,7 @@ class GuideModel:
         with self._lock:
             self._log.append(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}")
             self._touch()
-        post_guiding_notice(message)
+        post_guiding_notice(message, self.pier)
 
     def update(self, **fields) -> None:
         """Set plain attributes (``connected``, ``exposure_ms``, …) under the lock."""
@@ -402,7 +403,7 @@ class GuideModel:
 
     def _note(self, message: str) -> None:
         self._log.append(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}")
-        post_guiding_notice(message)
+        post_guiding_notice(message, self.pier)
 
 
 def _options() -> dict:

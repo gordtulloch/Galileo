@@ -10,6 +10,7 @@ from galileo.bus import (
     DeviceDisconnectedEvent,
     EventBus,
     FocusCompleteEvent,
+    FocusStartedEvent,
     SolveCompleteEvent,
     SolveStartedEvent,
 )
@@ -211,3 +212,57 @@ def test_tc_note_010_screens_have_no_log_pane(qapp):
 
     assert not hasattr(AppWindow, "_build_log_pane") and not hasattr(AppWindow, "set_log_pane_text")
     assert not hasattr(_widgets, "_LogPane")
+
+
+@pytest.mark.requirement("TC-NOTE-080")
+@pytest.mark.priority("MVP")
+def test_tc_note_080_only_the_selected_piers_notices_are_shown(qapp):
+    """NOTE-080: the desktop shows the selected Pier's notices and those of no Pier, not another Pier's."""
+    from PySide6.QtWidgets import QMainWindow
+
+    from galileo.ui.notice_toast import NoticeToasts
+    from galileo.ui.theme import ThemeManager
+
+    window = QMainWindow()
+    window.show()
+    selected = {"1", "North"}
+    toasts = NoticeToasts(window, ThemeManager().palette, current_pier=lambda: selected)
+    try:
+        notices.post_notice("a", "Mine by key", pier="1")
+        notices.post_notice("a", "Mine by name", pier="North")
+        notices.post_notice("a", "Theirs", pier="2")
+        notices.post_notice("a", "Everyone's")
+        with notices.pier_scope(2):
+            notices.post_notice("a", "Theirs from a session")
+            notices.notice_for_command("Camera", "park", "cam", pier="1")
+        qapp.processEvents()
+        assert [p.title_label.text() for p in toasts.panels] == ["Mine by key", "Mine by name", "Everyone's", "Parking"]
+    finally:
+        toasts.close()
+        window.close()
+
+
+@pytest.mark.requirement("TC-NOTE-080")
+@pytest.mark.priority("MVP")
+def test_tc_note_080_device_and_event_notices_carry_their_pier():
+    """NOTE-080: an adapter's notices carry the Pier it was built for; bus events pass their Pier key on; the same
+    message from two Piers is not dropped as a duplicate."""
+    from galileo.adapters.alpaca.mount import AlpacaMountAdapter
+    from galileo.adapters.indi.mount import IndiMountAdapter
+
+    notices.set_selected_pier(7)
+    try:
+        assert IndiMountAdapter().notice_pier == "7" and AlpacaMountAdapter().notice_pier == "7"
+    finally:
+        notices.set_selected_pier(None)
+
+    bus = EventBus()
+    got = []
+    bus.subscribe(notices.NoticeEvent, lambda e: got.append(e.payload["pier"]))
+    notices.install_bridge(bus)
+    try:
+        bus.publish(FocusStartedEvent(source="autofocus", num_points=9, pier_key=3))
+        bus.publish(FocusStartedEvent(source="autofocus", num_points=9, pier_key=4))
+    finally:
+        notices.uninstall_bridge(bus)
+    assert got == ["3", "4"]
