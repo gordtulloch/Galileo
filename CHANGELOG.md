@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Mount axis stops no longer fill the log** (`EQP-MNT-010`). The "stop this axis" command (`move_axis` at 0°/s) is still sent, over INDI and Alpaca, but is no longer logged, whether or not the mount is parked. Starting a jog is logged as before.
 - **Pop-up notices are for the selected Pier only** (`NOTE-080`). With several Piers imaging at once their notices were mixed together; now you see those of the Pier chosen in the top bar, plus application-wide ones. This includes errors: another Pier's errors no longer pop up (they are still in View Log and the session history). The mobile apps still receive every notice. The "Exposure 4 of 99" count is also now kept separately for each Pier.
 
 ### Added

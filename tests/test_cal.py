@@ -402,19 +402,16 @@ async def test_tc_cal_090_flats_run_is_logged_for_diagnosis(mock_indi_camera, tm
 @pytest.mark.requirement("TC-EQP-MNT-010")
 @pytest.mark.priority("P2")
 async def test_tc_eqp_mnt_010_stop_sent_to_parked_alpaca_mount_is_not_logged(caplog, monkeypatch):
-    """EQP-MNT-010: a rate-0 stop to a parked mount is still sent, but no longer logged as a device interaction."""
+    """EQP-MNT-010: a rate-0 stop is still sent, but not logged as a device interaction."""
     import logging
     from galileo.adapters.alpaca import AlpacaMountAdapter
 
     mount = AlpacaMountAdapter(host="h", port=1)
 
-    async def fake_get(attribute, **kw):
-        return True
-
     async def noop():
         return None
 
-    mount._get, mount._ensure_resolved = fake_get, noop
+    mount._ensure_resolved = noop
     sent = []
 
     class _Reply:
