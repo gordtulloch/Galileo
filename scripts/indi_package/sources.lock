@@ -1,4 +1,4 @@
-# Source commits that scripts/build_indi_package.sh is allowed to build.
+# Source commits that scripts/build_indi_package_linux.sh and scripts/build_indi_package_macos.sh are allowed to build.
 #
 # name  version  commit (full 40 characters)
 #

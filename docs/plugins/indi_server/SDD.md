@@ -114,19 +114,19 @@ Namespace `plugin.IndiServerPlugin` in Galileo's database (`PluginContext.settin
   "signed": "2026-11-28T00:00:00Z",
   "bundles": [
     {"channel": "stable", "version": "2.2.5", "build": "202611281807", "platform": "linux",
-     "os": "debian-13", "arch": "amd64", "glibc": "2.41",
-     "file": "galileo-indi-2.2.5-202611281807-debian13-amd64.tar.gz",
-     "size": 0, "sha256": "…", "path": "2.2.5/galileo-indi-…-amd64.tar.gz"}
+     "slot": "linux_x64-stable", "os": "debian-13", "arch": "amd64", "glibc": "2.41",
+     "file": "galileo-indi-linux_x64-stable.tar.gz",
+     "size": 0, "sha256": "…", "path": "linux_x64-stable/galileo-indi-linux_x64-stable.tar.gz"}
   ]
 }
 ```
 
-`path` is relative to the index. The newest `build` for a channel/os/arch wins. The build script writes each entry (`*.index-entry.json`); the signing script adds it to the index and writes `index.json.sig` beside it. The signature covers the exact bytes of the file.
+A macOS bundle has `"platform": "darwin"`, `"os": "macos-<major version>"` (for example `macos-15`), `"arch"` `arm64` or `amd64`, and `"min_macos"` in place of `glibc`. `path` is relative to the index. There is **one entry per slot**: `mac-stable`, `mac-latest`, `linux_x64-stable`, `linux_x64-latest`, `linux_rpi-stable`, `linux_rpi-latest` (the `latest` slot holds the `nightly` channel). The plugin looks up the slot for its computer and channel, then compares the entry's `os` and `arch` (and `min_macos`) with the computer's, and says why if they differ (`ISRV-BIN-090`); the signing script drops entries that have no slot, which an earlier plugin wrote. The build script writes each entry (`*.index-entry.json`); the signing script adds it to the index and writes `index.json.sig` beside it. The signature covers the exact bytes of the file.
 
 ### 3.3 Package layout
 
 ```
-galileo-indi-<version>-<build>-<os><release>-<arch>/
+galileo-indi-<slot>/
 ├── install.sh, uninstall.sh   (user copy by default; `--system --user NAME` is the root step)
 ├── package.env          CHANNEL, VERSION, BUILD, OS_ID, OS_VERSION, ARCH
 ├── apt-depends.txt      runtime system packages
@@ -135,13 +135,15 @@ galileo-indi-<version>-<build>-<os><release>-<arch>/
 └── system.tar           udev rules and firmware, relative to /; rules carry `@GALILEO_INDI_PREFIX@`, filled in by the root step
 ```
 
-The archives have no directory entries, so unpacking cannot change the ownership or mode of existing directories. Version strings: `2.2.5` (Stable), `2.2.6-nightly.g1a2b3c4d` (Nightly).
+**macOS** (`ISRV-BLD-120`) differs in what it leaves out and what it adds: `payload.tar` is the only archive (no `system.tar`, no `apt-depends.txt`, so no root step), `package.env` has `OS_ID=macos` and `OS_VERSION=<major>`, and `lib/` holds copies of every Homebrew library the programs need, with their licences under `share/doc/galileo-indi/licenses/<formula>-<version>/`.
+
+The archives have no directory entries, so unpacking cannot change the ownership or mode of existing directories. The package file is `galileo-indi-<slot>.tar.gz` and the folder inside has the same name; the version and build time are in `package.env`, the build record and the index entry, not the name. Version strings: `2.2.5` (Stable), `2.2.6-nightly.g1a2b3c4d` (Nightly).
 
 The user copy's state is in `~/.indiserver/.galileo-indi/` (manifest, build record, uninstaller). The root step's is in `/var/lib/galileo-indi/` (manifest, `system.env` naming the build and user, uninstaller, `backup/` of saved originals); the plugin compares `system.env` with the installed build to know whether to show the command.
 
 ## 4. Build script and installer
 
-**`scripts/build_indi_package.sh`**, in order:
+**`scripts/build_indi_package_linux.sh`**, in order:
 
 1. Parse options; check the release is Debian 12 or 13 or Ubuntu 26.04, non-root, `sudo` present, no distribution INDI, that `sources.lock` is present, and that `/opt/galileo-indi` is absent or a previous build tree (`ISRV-BLD-010`).
 2. Install build dependencies (required ones fatal, unavailable optional ones warned).
@@ -153,17 +155,37 @@ The user copy's state is in `~/.indiserver/.galileo-indi/` (manifest, build reco
 8. `ldd` every staged ELF file and map libraries to packages with `dpkg -S` (`ISRV-BLD-060`).
 9. Write build record, tarball, checksum and index entry (`ISRV-BLD-080`). Nothing is uploaded (`ISRV-BLD-090`).
 
-**Releases:** the same script serves Debian 12, Debian 13 and Ubuntu 26.04; the release it runs on is recorded in the package name, `package.env`, the build record and the index entry, and the installer accepts only that release. Raspberry Pi OS (64-bit) identifies itself as Debian.
+**Releases:** the same script serves Debian 12, Debian 13 and Ubuntu 26.04; the release it runs on is recorded in `package.env`, the build record and the index entry (not the file name), and the installer accepts only that release. Because a slot holds one build, the owner chooses which release builds `linux_x64-*` and `linux_rpi-*`: users of the others are told the package was built for another release and use none. Raspberry Pi OS (64-bit) identifies itself as Debian.
 
 **Skipped on x86-64:** `indi-asi-power`, `indi-rpi-gpio`, `libpigpiod` (Raspberry Pi GPIO), `indi-libcamera` (Raspberry Pi cameras), `indi-bno-imu`, `indi-icm-imu` (libraries not packaged).
 
-**`scripts/indi_package/install.sh` / `uninstall.sh`** implement `ISRV-BIN-060`/`-070`, and add the `sbin` directories to `PATH` for the root step (`ISRV-BIN-140`). `--dir DIR` and `--root DIR` install the user copy and the root step into sandbox directories without root, `apt-get` or udev, for testing.
+**`scripts/build_indi_package_macos.sh`** (`ISRV-BLD-120`) follows the same plan with these differences:
 
-**`scripts/sign_indi_index.sh`** (`ISRV-BLD-100`): `keygen` makes the key and appends its public half to `allowed_signers`; `sign` verifies the existing index, adds entries whose packages still match them, raises the serial, signs a temporary copy, checks it against `allowed_signers` and only then replaces the files.
+1. Checks: Darwin, macOS 13 or newer, arm64 or x86-64 (recorded as `arm64`/`amd64`), non-root, Xcode command line tools, Homebrew, no Homebrew INDI formula or INDI files in Homebrew's prefix, templates and `sources.lock` present.
+2. Dependencies come from `brew install` (required ones fatal, unavailable optional ones warned). Qt and FFmpeg are not installed: bundling them would add hundreds of megabytes and GPL codecs, so drivers that need them are recorded as failed.
+3. Everything installs into `<build folder>/<channel>/prefix`, so no `sudo`, `/opt` or `ldconfig`. Compiler flags add `-headerpad_max_install_names` so library names can be rewritten later, and `MACOSX_DEPLOYMENT_TARGET` is the build Mac's major version (Homebrew's libraries need it).
+4. There is no `fxload`, udev rules or firmware step. Skipped: the same Raspberry Pi and unpackaged-library components as Linux. A driver that does not build on macOS fails and is recorded, so a first run normally needs `--allow-failures`.
+5. `scripts/indi_package/relocate_macos.py relocate` copies every library that is not part of macOS (found by `otool -l`, following `@rpath` through each file's own search paths) into `lib/`, renames it `@rpath/<name>`, rewrites every reference, replaces every search path with one relative to the file (`@loader_path`) and signs each file ad hoc (Apple silicon refuses an unsigned or modified one). `relocate_macos.py check` fails if any file still loads a library by an absolute path outside macOS, or by a name that does not resolve inside the package, or has an absolute search path (`ISRV-BLD-050`'s test, for Mach-O). The bundled libraries' licences are collected from Homebrew's Cellar.
+6. Smoke tests run on the build prefix and, after relocation, on the staged copy.
+7. The build record lists `min_macos` and `bundled_libraries` (library, Homebrew formula, version) in place of the glibc version and runtime packages. The archive is made with bsdtar; the installer and uninstaller are `install_macos.sh`/`uninstall_macos.sh`, packaged as `install.sh`/`uninstall.sh`. The installer installs the user's copy only, clears the download quarantine mark, and refuses an older macOS or another processor type unless `--force` is given. It accepts `--system` and does nothing, so a caller written for the Linux package still works.
+
+Both scripts read the same `sources.lock`, and both take their slot from `scripts/indi_package/target.sh` (`mac`, `linux_x64`, or `linux_rpi` for any ARM Linux; `INDI_TARGET` overrides the detection). The plugin installs the macOS package like the Linux one, minus the root step: it sees `OS_ID=macos` in the package and shows no command.
+
+**`scripts/indi_package/install.sh` / `uninstall.sh`** (the Linux ones; macOS has its own, above) implement `ISRV-BIN-060`/`-070`, and add the `sbin` directories to `PATH` for the root step (`ISRV-BIN-140`). `--dir DIR` and `--root DIR` install the user copy and the root step into sandbox directories without root, `apt-get` or udev, for testing.
+
+**`scripts/sign_indi_index.sh`** (`ISRV-BLD-100`): `keygen` makes the key and appends its public half to `allowed_signers`; `sign` verifies the existing index, adds entries whose packages still match them (replacing the entry of the same slot, and refusing a package not named for its slot), raises the serial, signs a temporary copy, checks it against `allowed_signers` and only then replaces the files.
 
 **`scripts/verify_indi_package.sh`** (`ISRV-BIN-120`): checks the index signature, then the package's size and SHA-256 against its entry. A node needs it, `allowed_signers`, the package, `index.json` and `index.json.sig`.
 
-**Publishing** (`ISRV-BLD-090`) is not yet scripted: the owner signs, copies the tarball to `/var/www/galileo/indi/<version>/`, then copies `index.json` and `index.json.sig` to `/var/www/galileo/indi/`. The two cannot be replaced in one step, so a client that finds a bad signature fetches both once more before reporting it.
+**`scripts/build_indi_package.sh`** (`ISRV-BLD-130`) is the one command. It decides the target (`indi_target`), runs `build_indi_package_macos.sh` or `build_indi_package_linux.sh` with the channel, then publishes (`--no-upload` builds only; `--upload-only` publishes the earlier build). Publishing (`ISRV-BLD-090`), in order, stopping on the first failure:
+
+1. Show the slot, version, server and the file about to be replaced, and ask (`--yes` skips).
+2. Fetch `index.json` and `index.json.sig` from the server (none yet: start a new index).
+3. `sign_indi_index.sh sign --add`: refuses an index whose signature is not valid, replaces the slot's entry, signs with the owner's key.
+4. `mkdir -p <slot>`; upload the package as `<name>.part`; compare `sha256sum` on the server with the local file; `mv -f` it into place. A mismatch deletes the `.part` and stops, with nothing else changed.
+5. Upload `index.json.new` and `index.json.sig.new`; keep the current pair as `*.prev`; rename the new pair into place.
+
+Uploads use `ssh` and `scp` to `--host` (default `www.galileo-imaging.com`; the user name comes from `~/.ssh/config` or `USER@HOST`) under `--remote-dir` (default `/var/www/galileo/indi`). The package and index cannot be replaced in one step: a client that fetches between 4 and 5 gets a package that does not match its index, discards it, and a client that finds a bad signature fetches both once more before reporting it. Nothing wrong is installed in either case.
 
 ## 5. Security
 

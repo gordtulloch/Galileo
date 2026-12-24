@@ -13,7 +13,9 @@
 #          --index index.json --add path/to/galileo-indi-....tar.gz
 #
 # "keygen" writes the public half to indi_package/allowed_signers: commit it.
-# "sign" without --add re-signs the index. Nothing is uploaded.
+# "sign" without --add re-signs the index. Each package is listed under its slot
+# (mac-stable, linux_x64-latest, ...): adding one replaces the entry already there.
+# Nothing is uploaded (build_indi_package.sh does that).
 
 set -euo pipefail
 
@@ -95,11 +97,16 @@ for name in packages:
             digest.update(block)
     if (entry["file"], entry["size"], entry["sha256"]) != (package.name, package.stat().st_size, digest.hexdigest()):
         sys.exit(f"ERROR: {package.name} does not match {entry_file.name}; it changed after it was built")
-    for known in index["bundles"]:
-        if known["file"] == entry["file"] and known["sha256"] != entry["sha256"]:
-            sys.exit(f"ERROR: the index already lists {entry['file']} with other contents")
-    index["bundles"] = [b for b in index["bundles"] if b["file"] != entry["file"]] + [entry]
-    print(f"{entry['channel']} {entry['version']} {entry['arch']}: {entry['sha256']}  {entry['file']}")
+    if not entry.get("slot"):
+        sys.exit(f"ERROR: {entry_file.name} names no slot; rebuild the package with the current build script")
+    if package.name != f"galileo-indi-{entry['slot']}.tar.gz" or entry["path"] != f"{entry['slot']}/{package.name}":
+        sys.exit(f"ERROR: {package.name} is not named for its slot {entry['slot']}")
+    # One package per slot: a new build replaces the one there. (Entries from before slots are dropped:
+    # the plugin ignores them.)
+    replaced = [b for b in index["bundles"] if b.get("slot") == entry["slot"]]
+    index["bundles"] = [b for b in index["bundles"] if b.get("slot") and b["slot"] != entry["slot"]] + [entry]
+    old_version = f" (replacing {replaced[0]['version']} {replaced[0]['build']})" if replaced else ""
+    print(f"{entry['slot']}: {entry['version']} build {entry['build']}{old_version}: {entry['sha256']}")
 
 # Always increases, so an older signed index can be recognised and refused.
 index["serial"] = max(int(time.time()), index.get("serial", 0) + 1)
