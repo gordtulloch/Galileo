@@ -20,6 +20,7 @@ what, if anything, to do with the result.
 from __future__ import annotations
 
 import logging
+import inspect
 import math
 from dataclasses import dataclass
 
@@ -75,14 +76,19 @@ def without_covered(objects: list[Annotation], covering: list[Annotation]) -> li
     return [o for o in objects if all(math.hypot(o.x - c.x, o.y - c.y) > reach for c in covering)]
 
 
-async def photometry_annotations(solve: SolveResult | None, width: int, height: int) -> tuple[list, str]:
-    """``(variable and comparison stars in the frame, note)`` from the registered source."""
+async def photometry_annotations(solve: SolveResult | None, width: int, height: int,
+                                  **context) -> tuple[list, str]:
+    """``(variable and comparison stars in the frame, note)`` from the registered source. *context* (``frame``,
+    ``metadata``, ``max_adu``) lets a source measure the target; one that does not take it is not given it."""
     if _photometry_source is None:
         return [], "Photometry labels need the VSTarget plugin (Options > Plugins)."
     if not (solve and solve.success and solve.ra_deg is not None and solve.scale_arcsec_px):
         return [], _no_objects_note(solve)
     try:
-        return await _photometry_source(solve, width, height)
+        takes = inspect.signature(_photometry_source).parameters
+        if not ("frame" in takes or any(p.kind is p.VAR_KEYWORD for p in takes.values())):
+            context = {}
+        return await _photometry_source(solve, width, height, **context)
     except Exception as e:
         logger.warning("The photometry labels could not be made", exc_info=True)
         return [], f"Could not label variable stars: {e}"
@@ -256,7 +262,8 @@ def render_annotations(preview, objects: list[Annotation]):
         draw.line((start_x, start_y, end_x, end_y), fill=obj.color, width=2)
         text_y = max(0.0, end_y - size * (16 / 14) / 2.0)
         max_char_w = size * (7 / 14)
-        text_x = min(max(0.0, end_x + 2.0), max(0.0, width - len(obj.name) * max_char_w))
+        longest = max(len(line) for line in obj.name.split("\n"))         # a label may have a second line
+        text_x = min(max(0.0, end_x + 2.0), max(0.0, width - longest * max_char_w))
         draw.text((text_x, text_y), obj.name, font=font, fill=obj.color)
     return np.array(img.convert("RGB"))
 

@@ -49,6 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Photometry shows a magnitude estimate for your target** (the Imaging screen's Object), under its name. Needs the VSTarget plugin rebuilt and reinstalled.
+- **The Star Atlas's side panel is no longer cut off**: it is now as wide as its controls need, at any font size.
 - **Library screens had solid grey backgrounds in the dark and light themes** (Sessions, Calibration, Masters, Mappings, Dedup, Merge and part of Cloud). The screens are built before they are placed in the window and kept the solid colour; they are now restyled when placed, so the background picture shows through. Library column headings are see-through too. No help or wiki change: no control differs (`UI-010`).
 - **Calibration failed with "No such file or directory" for frames with long paths on Windows.** The processing service wrote through an extra temporary folder, which took the path past 260 characters. It now uses a short temporary name beside the output. Frames that failed are picked up by running calibration again.
 - **Live stacks of a colour camera were stacking the raw Bayer mosaic**, mixing colours. Frames (mosaic panes too) are now debayered first, and the saved stack is a FITS colour cube.

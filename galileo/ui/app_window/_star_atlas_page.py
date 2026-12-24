@@ -30,7 +30,7 @@ class AppWindowStarAtlasPageMixin:
         filling the rest. The site follows the selected Pier's Observatory."""
         import calendar
         import datetime as dt
-        from PySide6.QtCore import QDateTime, Qt, QTimer
+        from PySide6.QtCore import QDateTime, Qt, QTimer, QEvent, QObject
         from PySide6.QtWidgets import (
             QCheckBox, QDateTimeEdit, QDoubleSpinBox, QFormLayout, QHBoxLayout,
             QLabel, QLineEdit, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget,
@@ -221,6 +221,22 @@ class AppWindowStarAtlasPageMixin:
                         "Drag to pan, scroll to zoom. Right-click an object for Info, Goto and Sync, "
                         "or Goto any point in the sky.")
         content_layout.addWidget(view, 1)
+
+        # As wide as its contents need, which grows with the font size: cut off otherwise (no sideways scrolling).
+        body = criteria.widget()
+
+        def fit_width() -> None:
+            needed = body.minimumSizeHint().width() + criteria.verticalScrollBar().sizeHint().width()
+            if needed > criteria.minimumWidth():
+                criteria.setFixedWidth(needed)
+
+        class _FitWidth(QObject):
+            def eventFilter(self, _watched, event) -> bool:
+                if event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Show):
+                    fit_width()
+                return False
+
+        body.installEventFilter(_FitWidth(body))
 
         layout.addWidget(criteria)
         layout.addWidget(content, 1)

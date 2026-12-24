@@ -273,7 +273,9 @@ class ImagingService:
             if not objects:
                 notes.append(annotate._no_objects_note(self.last_solve))
         if self.photometry_enabled:
-            stars, note = await annotate.photometry_annotations(self.last_solve, width, height)
+            stars, note = await annotate.photometry_annotations(
+                self.last_solve, width, height, frame=frame, metadata=await self._measuring_metadata(),
+                max_adu=self.camera_max_adu)
             objects = annotate.without_covered(objects, stars) + stars
             if note:
                 notes.append(note)
@@ -1068,14 +1070,19 @@ class ImagingService:
             bus = get_bus()
             if not bus.has_subscribers(FrameTakenEvent):
                 return
-            await self._detect_bayer_pattern()
-            metadata = self.frame_metadata()
-            pattern = self.bayer_pattern or (self.fallback_bayer_pattern if self.debayer_override else None)
-            if pattern and self.binning <= 1 and self.binning_y <= 1:
-                metadata["bayer_pattern"] = pattern
+            metadata = await self._measuring_metadata()
             bus.publish(FrameTakenEvent("imaging", frame=data, metadata=metadata, max_adu=self.camera_max_adu))
         except Exception:
             logger.exception("Could not announce the frame taken")
+
+    async def _measuring_metadata(self) -> dict:
+        """What a plugin needs to measure a frame: :meth:`frame_metadata`, with the colour pattern of a raw frame."""
+        await self._detect_bayer_pattern()
+        metadata = self.frame_metadata()
+        pattern = self.bayer_pattern or (self.fallback_bayer_pattern if self.debayer_override else None)
+        if pattern and self.binning <= 1 and self.binning_y <= 1:
+            metadata["bayer_pattern"] = pattern
+        return metadata
 
     async def _read_gain_offset(self) -> dict:
         """The camera's own gain and offset after an exposure; ``None`` for either it can't report."""
