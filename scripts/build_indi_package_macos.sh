@@ -349,6 +349,10 @@ skip_reason() {
         indi-gpio) echo "needs libgpiod, which is Linux only" ;;
         libpktriggercord|indi-pentax) echo "needs the Linux SCSI headers" ;;
         indi-nut) echo "needs libnutclient, which Homebrew does not provide" ;;
+        libinovasdk|indi-inovaplx) echo "the vendor ships no macOS library" ;;
+        libastroasis|indi-astroasis|libsbig|indi-sbig)
+            # Prebuilt vendor libraries that exist for Intel only: an arm64 driver cannot link them.
+            if [ "$(uname -m)" = arm64 ]; then echo "the vendor's macOS library is Intel only"; fi ;;
     esac
 }
 
@@ -377,6 +381,12 @@ write_macos_fix_module() {
     # does not set by itself: without it they take the Intel one and linking an arm64 driver fails.
     # QHY's driver looks for camera firmware in $INDIPREFIX/Contents/Resources/... on macOS (the
     # plugin sets INDIPREFIX), instead of the /usr/local default the library would install into.
+    # Apogee, Fishcamp, SBIG and DSI hard-code /usr/local/lib/indi/DriverSupport for their config and
+    # firmware, which an unprivileged install cannot write; point them into the prefix as QHY's is.
+    grep -rl --include=CMakeLists.txt '/usr/local/lib/indi/DriverSupport' "$SRC_DIR/indi-3rdparty" 2>/dev/null |
+        while IFS= read -r f; do
+            sed -i '' 's#/usr/local/lib/indi/DriverSupport#${CMAKE_INSTALL_PREFIX}/Contents/Resources/DriverSupport#g' "$f"
+        done
     MAC_3RD_ARGS=(-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES="$out" -DFIX_MACOS_LIBS=ON
                   -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_STANDARD_REQUIRED=ON
                   -DCMAKE_OSX_ARCHITECTURES="$(uname -m)"
