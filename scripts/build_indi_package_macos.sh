@@ -60,6 +60,7 @@ ALLOW_FAILURES=0
 SKIP_DEPS=0
 
 BUILT=()
+MAC_3RD_ARGS=()     # extra cmake arguments for the indi-3rdparty components (see write_macos_fix_module)
 FAILED=()
 SKIPPED=()
 SOURCES=()
@@ -308,6 +309,7 @@ cmake_component() {
             -DCMAKE_FIND_FRAMEWORK=LAST \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$OS_VERSION.0" \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            ${MAC_3RD_ARGS[@]+"${MAC_3RD_ARGS[@]}"} \
             ${@+"$@"} >>"$logfile" 2>&1; then
         rm -f "$bdir/CMakeCache.txt"
         warn "$name: configure failed, see $logfile"
@@ -343,6 +345,10 @@ skip_reason() {
         indi-libcamera) echo "Raspberry Pi camera stack only" ;;
         indi-bno-imu) echo "needs the BNO08x library, which is not packaged" ;;
         indi-icm-imu) echo "needs the ICM20948 library, which is not packaged" ;;
+        indi-astarbox) echo "needs the Linux I2C headers" ;;
+        indi-gpio) echo "needs libgpiod, which is Linux only" ;;
+        libpktriggercord|indi-pentax) echo "needs the Linux SCSI headers" ;;
+        indi-nut) echo "needs libnutclient, which Homebrew does not provide" ;;
     esac
 }
 
@@ -356,9 +362,31 @@ build_core() {
     BUILT+=(indi)
 }
 
+# The vendor SDK libraries call FIX_MACOS_LIBRARIES, which indi-3rdparty defines only in its own
+# top-level CMakeLists.txt, and we build every component on its own. Take those macros from the
+# fetched source (so they follow upstream) into a file that cmake includes at the first project(),
+# and let them correct the vendor libraries' install names and links, as upstream's FIX_MACOS_LIBS
+# option does (they are re-signed when the package is made relocatable). INDI's own headers need
+# C++17 (std::any) and some drivers do not ask for it.
+write_macos_fix_module() {
+    local src="$SRC_DIR/indi-3rdparty/CMakeLists.txt" out="$BUILD_ROOT/macos-fix-libraries.cmake"
+    sed -n '/# FIX_LIBRARY_LINK Macro/,/endmacro(FIX_MACOS_LIBRARIES)/p' "$src" >"$out"
+    grep -q 'endmacro(FIX_MACOS_LIBRARIES)' "$out" && grep -q 'FIX_LIBRARY_ID' "$out" ||
+        die "the macOS library macros are not where expected in $src; indi-3rdparty has changed, so this script needs updating"
+    # The vendor libraries pick their arm64 or x86_64 binary from CMAKE_OSX_ARCHITECTURES, which cmake
+    # does not set by itself: without it they take the Intel one and linking an arm64 driver fails.
+    # QHY's driver looks for camera firmware in $INDIPREFIX/Contents/Resources/... on macOS (the
+    # plugin sets INDIPREFIX), instead of the /usr/local default the library would install into.
+    MAC_3RD_ARGS=(-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES="$out" -DFIX_MACOS_LIBS=ON
+                  -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_STANDARD_REQUIRED=ON
+                  -DCMAKE_OSX_ARCHITECTURES="$(uname -m)"
+                  -DQHY_FIRMWARE_INSTALL_DIR="$PREFIX/Contents/Resources/DriverSupport/qhy/firmware")
+}
+
 build_third_party() {
     fetch_source indi-3rdparty "$INDI_3RD_REPO" "$INDI_3RD_REF" "$INDI_3RD_COMMIT"
     local tp="$SRC_DIR/indi-3rdparty" dir name reason brand toupbase_off=()
+    write_macos_fix_module
 
     # AHP's libraries live in their own repositories (indi-3rdparty clones them the same way).
     local ahp url commit
@@ -443,14 +471,22 @@ for item in json.loads(report.read_text()):
         continue
     seen.add(formula)
     folder = pathlib.Path(*parts[:i + 3])
-    found = [f for pattern in ("LICENSE*", "COPYING*", "COPYRIGHT*", "license*", "*License.txt")
-             for f in folder.glob(pattern) if f.is_file()]
+    names = ("LICENSE*", "LICENCE*", "COPYING*", "COPYRIGHT*", "license*", "*License.txt", "*-or-later.txt",
+             "*-only.txt", "AUTHORS*")
+    found = []
+    for where in (folder, folder / "share" / "doc" / formula, folder / "LICENSES", folder / "licenses"):
+        found += [f for pattern in names for f in where.glob(pattern) if f.is_file()]
     target = dest / ("%s-%s" % (formula, version))
-    for f in found:
+    # Homebrew's SBOM records the licence the formula declares: always keep it, as the licence of
+    # last resort for a library that ships no licence text.
+    sbom = folder / "sbom.spdx.json"
+    for f in found + ([sbom] if sbom.is_file() else []):
         target.mkdir(parents=True, exist_ok=True)
         shutil.copy2(f, target / f.name)
     if not found:
-        print("WARNING: Homebrew's %s %s has no licence file; add one by hand" % (formula, version), file=sys.stderr)
+        print("WARNING: Homebrew's %s %s ships no licence text%s" % (
+            formula, version, "; its declared licence is in sbom.spdx.json" if sbom.is_file() else "; add one by hand"),
+            file=sys.stderr)
 PY
 }
 
@@ -493,8 +529,13 @@ server_path, fifo, sock = sys.argv[1], sys.argv[2], sys.argv[3]
 with socket.socket() as probe:
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
-server = subprocess.Popen([server_path, "-v", "-p", str(port), "-u", sock,
-                           "-f", fifo, "indi_simulator_telescope"])
+# "-u" (a private local-socket path) exists only in builds with INDI's shared-memory support;
+# a server without it prints its usage text and exits, so pass it only if the usage lists it.
+usage = subprocess.run([server_path, "-h"], capture_output=True, text=True)
+command = [server_path, "-v", "-p", str(port)]
+if " -u " in usage.stdout + usage.stderr:
+    command += ["-u", sock]
+server = subprocess.Popen(command + ["-f", fifo, "indi_simulator_telescope"])
 
 
 def wait_for(device):

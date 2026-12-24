@@ -577,8 +577,13 @@ server_path, fifo = sys.argv[1], sys.argv[2]
 with socket.socket() as probe:
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
-server = subprocess.Popen([server_path, "-v", "-p", str(port), "-u", f"galileo-indi-smoke-{port}",
-                           "-f", fifo, "indi_simulator_telescope"])
+# "-u" (a private local-socket path) exists only in builds with INDI's shared-memory support;
+# a server without it prints its usage text and exits, so pass it only if the usage lists it.
+usage = subprocess.run([server_path, "-h"], capture_output=True, text=True)
+command = [server_path, "-v", "-p", str(port)]
+if " -u " in usage.stdout + usage.stderr:
+    command += ["-u", f"galileo-indi-smoke-{port}"]
+server = subprocess.Popen(command + ["-f", fifo, "indi_simulator_telescope"])
 
 
 def wait_for(device):

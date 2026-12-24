@@ -1,0 +1,3 @@
+To build INDI packages
+
+./scripts/build_indi_package.sh --version v2.2.5 --allow-failures --key ~/.ssh/galileo-indi-signing
