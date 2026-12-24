@@ -119,6 +119,22 @@ class Autosave(QObject):
             self._saving = False
 
 
+class Debounce(QTimer):
+    """Runs *action* once the changes reported to :meth:`poke` have paused.
+
+    For settings whose effect is expensive (redrawing every screen, restarting a listener), where
+    acting on each step of a spin box would be wrong."""
+
+    def __init__(self, parent: QWidget, action: Callable[[], None], delay_ms: int = 800) -> None:
+        super().__init__(parent)
+        self.setSingleShot(True)
+        self.setInterval(delay_ms)
+        self.timeout.connect(action)
+
+    def poke(self, *_args) -> None:
+        self.start()
+
+
 def install_autosave(page: QWidget, save: Callable[[], None]) -> Autosave:
     """Auto-save *page* by calling *save* whenever a field edit is finished."""
     autosave = Autosave(page, save)

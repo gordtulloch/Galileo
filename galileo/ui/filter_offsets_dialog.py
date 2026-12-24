@@ -10,7 +10,7 @@ One row per filter the connected filter wheel reports: a Primary checkbox
 Result column. Start moves the wheel to the first checked filter, runs four
 autofocus sweeps there, averages their best-focus positions, then does the
 same for every other checked filter in turn; each non-Primary filter's
-Result is the Primary filter's average minus its own — the focuser move
+Result is the filter's average minus the Primary filter's — the focuser move
 ``apply_filter_offset`` (``galileo.autofocus.AutofocusService``) applies on a
 later filter change to maintain focus without a full autofocus run.
 """
@@ -158,6 +158,14 @@ class FilterOffsetsDialog(QDialog):
                 self._set_cell_text(row, _COL_M1 + i, value)
             self._set_cell_text(row, _COL_RESULT, offset.offset_steps if offset is not None else None, signed=True)
 
+        from galileo.observatory import get_stale_filter_offsets
+        stale = get_stale_filter_offsets(self._focus_page._window._current_pier)
+        if stale:
+            listed = ", ".join(f"{name} (was {value:+d})" for name, value in sorted(stale.items()))
+            self.status_label.setText(
+                f"Measure these filters again: {listed}. Their saved offsets had the wrong sign and could not be "
+                "recalculated, so they are not applied.")
+
     def _set_cell_text(self, row: int, column: int, value: int | None, signed: bool = False) -> None:
         text = "—" if value is None else (f"{value:+d}" if signed else str(value))
         item = QTableWidgetItem(text)
@@ -188,13 +196,22 @@ class FilterOffsetsDialog(QDialog):
             return
         filter_name = need(self.table.item(row, _COL_FILTER)).text()
         from galileo.autofocus import FilterOffset
-        from galileo.observatory import get_filter_offsets, save_filter_offset
+        from galileo.observatory import get_filter_offsets, restate_filter_offsets, save_filter_offset
         existing = next((o for o in get_filter_offsets(pier) if o.filter_name == filter_name), None)
         save_filter_offset(pier, FilterOffset(
             filter_name=filter_name, is_primary=checked,
             measurements=existing.measurements if existing is not None else (None, None, None, None),
             offset_steps=existing.offset_steps if existing is not None else None,
         ))
+        self._show_results(restate_filter_offsets(pier))
+
+    def _show_results(self, offsets) -> None:
+        """Every filter's Result column: a new measurement or Primary filter restates them all."""
+        by_name = {o.filter_name: o.offset_steps for o in offsets}
+        for row in range(self.table.rowCount()):
+            name = need(self.table.item(row, _COL_FILTER)).text()
+            if name in by_name:
+                self._set_cell_text(row, _COL_RESULT, by_name[name], signed=True)
 
     # --- Running -----------------------------------------------------------
 
@@ -244,21 +261,12 @@ class FilterOffsetsDialog(QDialog):
         import asyncio
 
         from galileo.autofocus import AutofocusService, FilterOffset
-        from galileo.observatory import get_autofocus_params, get_primary_filter, save_filter_offset
+        from galileo.observatory import get_autofocus_params, restate_filter_offsets, save_filter_offset
 
         params = get_autofocus_params(pier)
         names = [str(n) for n in (getattr(wheel, "filter_names", None) or [])]
         selection = [(row, need(self.table.item(row, _COL_FILTER)).text(), self._primary_box(row).isChecked())
                      for row in rows]
-
-        # The Primary filter's average, used as every other filter's baseline: measured this
-        # run if it's one of the checked rows, else whatever was saved from an earlier run.
-        primary_avg = None
-        primary_in_selection = next((name for _, name, is_primary in selection if is_primary), None)
-        if primary_in_selection is None:
-            existing_primary = get_primary_filter(pier)
-            if existing_primary is not None:
-                primary_avg = existing_primary.average_position
 
         try:
             for row, filter_name, is_primary in selection:
@@ -277,6 +285,7 @@ class FilterOffsetsDialog(QDialog):
                     service = AutofocusService(
                         camera=camera, focuser=focuser, exposure_s=params.exposure_s,
                         backlash_compensation=params.backlash_compensation, pier_key=self._focus_page._pier_key(),
+                        settle_s=params.settle_s, rig=self._focus_page._rig_names(camera),
                         gain=self._focus_page.gain_spin.value(), offset=self._focus_page.offset_spin.value(),
                         binning=self._focus_page.binning_spin.value(),
                     )
@@ -288,20 +297,12 @@ class FilterOffsetsDialog(QDialog):
                     self._measured.emit(row, _COL_M1 + len(measurements) - 1, value)
                 measurements += [None] * (_NUM_RUNS - len(measurements))
 
-                average = FilterOffset(filter_name, measurements=tuple(measurements)).average_position
-                if is_primary:
-                    primary_avg = average
-                    offset_steps = 0 if average is not None else None
-                elif average is not None and primary_avg is not None:
-                    offset_steps = primary_avg - average
-                else:
-                    offset_steps = None
-
                 save_filter_offset(pier, FilterOffset(
-                    filter_name=filter_name, is_primary=is_primary,
-                    measurements=tuple(measurements), offset_steps=offset_steps,
+                    filter_name=filter_name, is_primary=is_primary, measurements=tuple(measurements),
                 ))
-                self._measured.emit(row, _COL_RESULT, offset_steps)
+                for offset in restate_filter_offsets(pier):
+                    if offset.filter_name in names:
+                        self._measured.emit(names.index(offset.filter_name), _COL_RESULT, offset.offset_steps)
         except Exception as exc:
             logger.exception("Filter Offsets run failed")
             self._failed.emit(str(exc))

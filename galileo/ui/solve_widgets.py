@@ -133,6 +133,10 @@ class PolarTargetPlot(_PlotBase):
         self.offset: tuple[float, float] | None = None      # arcmin, x right, y down
         self.ring = 1.0                                     # arcmin; the circle's radius
 
+    def set_ring(self, arcmin: float) -> None:
+        self.ring = arcmin
+        self.update()
+
     def set_offset(self, offset: tuple[float, float] | None) -> None:
         self.offset = offset
         self.update()

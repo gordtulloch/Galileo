@@ -3,7 +3,8 @@
 
 r"""galileo.commands.stack - Command line utility for batch stacking light sessions
 
-This command stacks light sessions using Galileo's internal sigma-clipped stacker.
+This command stacks light sessions through Galileo's processing service: with Siril when it is installed, else
+with Galileo's own functions.
 
 Modes:
   - Stack all light sessions
@@ -14,7 +15,7 @@ Notes:
   - This command only stacks sessions that already have stackable frames available:
       * Precalibrated sessions (iTelescope): stacks non-soft-deleted light frames
       * Other sessions: stacks calibrated, non-soft-deleted light frames
-  - Star registration for light stacking uses astroalign (required).
+  - A frame that cannot be aligned to the reference is left out, and the log says which.
 
 Examples:
   .venv\Scripts\python commands\galileo.commands.stack --all
@@ -33,6 +34,7 @@ from datetime import datetime
 
 
 from galileo.commands._common import get_log_path
+from galileo.processing import get_processing_service
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +82,10 @@ def _get_stack_candidates(session_id: str, precalibrated: bool):
     if precalibrated:
         return list(FitsFileModel.select().where(base))
 
-    return list(
-        FitsFileModel.select().where(
-            base & (FitsFileModel.fitsFileCalibrated == 1)
-        )
-    )
+    from galileo.library.core.utils import is_calibrated
+
+    flagged = FitsFileModel.select().where(base & (FitsFileModel.fitsFileCalibrated == 1))
+    return [record for record in flagged if is_calibrated(record)]
 
 
 def _select_best_reference_path(files) -> str | None:
@@ -142,8 +143,8 @@ def _mark_files_stacked(file_ids: list[str]) -> None:
 
 
 def stack_session(session_id: str, dry_run: bool, logger: logging.Logger, photometric: bool = False) -> bool:
-    from galileo.library.core.master_manager import get_master_manager
     from galileo.library.models import fitsSession as FitsSessionModel
+    from galileo.processing import DEEP, PHOTOMETRIC, ProcessingError, StackRequest, get_processing_service
 
     try:
         session = FitsSessionModel.get_by_id(session_id)
@@ -206,24 +207,14 @@ def stack_session(session_id: str, dry_run: bool, logger: logging.Logger, photom
     logger.info(f"Stacking ({mode}) session {session_id} ({object_name})")
     logger.info(f"Output: {output_path}")
 
-    master_manager = get_master_manager()
-    if photometric:
-        ok = master_manager._create_light_stack_photometric_mean(
-            file_paths=file_paths,
-            output_path=output_path,
-            reference_path=best_ref_path,
-            progress_callback=_progress_callback,
-            thumbnail_session_id=str(session.fitsSessionId),
-        )
-    else:
-        ok = master_manager._create_master_sigma_clip(
-            file_paths=file_paths,
-            output_path=output_path,
-            cal_type='light',
-            reference_path=best_ref_path,
-            progress_callback=_progress_callback,
-            thumbnail_session_id=str(session.fitsSessionId),
-        )
+    try:
+        ok = get_processing_service().stack(
+            StackRequest(files=file_paths, output_path=output_path, mode=PHOTOMETRIC if photometric else DEEP,
+                         reference_path=best_ref_path, thumbnail_id=str(session.fitsSessionId)),
+            _progress_callback)
+    except ProcessingError as e:
+        logger.error(f"Stack failed for session {session_id}: {e}")  # noqa: TRY400 -- the reason is for the user
+        return False
 
     if not ok or not os.path.exists(output_path):
         logger.error(f"Stack failed for session {session_id}")
@@ -278,7 +269,7 @@ def main() -> int:
     parser.add_argument(
         '--photometric',
         action='store_true',
-        help='Use photometry-safe stacking (registered mean, no sigma clipping). Default is deep/pretty sigma-clipped stacking.',
+        help='Use photometry-safe stacking (registered mean, no rejection). The default is a deep stack with outlier rejection.',
     )
     parser.add_argument('-v', '--verbose', action='store_true', help='Enable verbose logging')
 
@@ -291,6 +282,8 @@ def main() -> int:
     try:
         from galileo.library.database import setup_database
         setup_database()
+        if not args.dry_run:
+            get_processing_service().load(background=False)     # one engine for the whole run
 
         sessions = _select_target_sessions(args.all, args.unstacked, args.session)
         if args.session and not sessions:

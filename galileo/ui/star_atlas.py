@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QWidget
 from galileo.planning import minor_bodies as mb
 from galileo.planning import sky_survey
 from galileo.planning import star_atlas as sa
-from galileo.planning.sky_atlas import DSO_CATALOGS, catalogs_of
+from galileo.planning.sky_atlas import DSO_CATALOGS, atlas_catalogs, catalogs_of
 from galileo.ui.gc_guard import gc_paused
 from galileo.ui.star_atlas_paint import (  # noqa: F401  (re-exported: constants/helpers that used to live in this module)
     StarAtlasPaintMixin,
@@ -91,7 +91,7 @@ def load_display_prefs() -> dict[str, Any]:
     raw = load_with_legacy(PREFS_NAMESPACE, _PREFS_LEGACY_FILE)
     prefs: dict[str, Any] = {k: raw[k] for k in PERSISTED_TOGGLES if isinstance(raw.get(k), bool)}
     if isinstance(raw.get("dso_catalogs"), list):
-        prefs["dso_catalogs"] = [c for c in raw["dso_catalogs"] if c in DSO_CATALOGS]
+        prefs["dso_catalogs"] = [c for c in raw["dso_catalogs"] if c in DSO_CATALOGS or c in atlas_catalogs()]
     return prefs
 
 
@@ -99,7 +99,7 @@ def save_display_prefs(view: StarAtlasView) -> None:
     """Remember the view's toggles and deep-sky catalogs."""
     from galileo.settings_store import set_namespace
     data: dict[str, Any] = {k: bool(getattr(view, k)) for k in PERSISTED_TOGGLES}
-    data["dso_catalogs"] = [c for c in DSO_CATALOGS if c in view.dso_catalogs]
+    data["dso_catalogs"] = [c for c in (*DSO_CATALOGS, *atlas_catalogs()) if c in view.dso_catalogs]
     set_namespace(PREFS_NAMESPACE, data)
 
 
@@ -124,6 +124,9 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
     _catalogsReady = Signal(object, object, object, object)
     _minorReady = Signal(str, object)
     _savedTargetsChanged = Signal()
+    _layerReady = Signal(str, object)
+    # (catalog name, number of objects, why it failed or "") once a plugin's catalog finishes loading.
+    layerLoaded = Signal(str, int, str)
 
     LIVE_INTERVAL_MS = 10_000
     HIT_RADIUS_PX = 12
@@ -186,6 +189,11 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
         self._lines: sa.ConstellationLines = sa.ConstellationLines.empty()
         self._dso_ra = self._dso_dec = self._dso_mag = np.empty(0)
         self._dso_members: dict[str, np.ndarray] = {}
+        # Plugins' catalogs (SKYMAP-140), loaded when first chosen: name -> {objects, ra, dec, alt, az}.
+        self._layers: dict[str, dict[str, Any]] = {}
+        self._layers_loading: set[str] = set()
+        self._layers_failed: dict[str, str] = {}              # name -> why
+        self._layerReady.connect(self._on_layer_loaded)
         # Always plotted, whatever the catalog, magnitude and Show choices: every saved target, and what Find matched
         # (so the user can click the right one and designate it).
         self.saved_targets: list[Any] = []              # DeepSkyObjects from the Planning > Targets list
@@ -267,6 +275,7 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
         self._dso_mag = np.array([d.magnitude if d.magnitude < 90.0 else 0.0 for d in self._dsos])
         self._dso_members = {cat: np.array([cat in m for m in member_sets], dtype=bool) for cat in DSO_CATALOGS}
         self._dso_user = np.array([d.user_added for d in self._dsos], dtype=bool)
+        self._load_layers()
         self._recompute()
         self.update()
 
@@ -339,12 +348,73 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
 
     def dso_catalog_counts(self) -> dict[str, int]:
         """Number of loaded deep-sky objects in each catalog."""
-        return {cat: int(mask.sum()) for cat, mask in self._dso_members.items()}
+        counts = {cat: int(mask.sum()) for cat, mask in self._dso_members.items()}
+        if counts:
+            counts.update({name: len(layer["objects"]) for name, layer in self._layers.items()})
+        return counts
 
     def set_dso_catalogs(self, catalogs) -> None:
         """Choose which deep-sky catalogs are drawn."""
         self.dso_catalogs = set(catalogs)
+        # Taken off and added again: try again.
+        self._layers_failed = {n: why for n, why in self._layers_failed.items() if n in self.dso_catalogs}
+        self._layers = {name: layer for name, layer in self._layers.items() if name in self.dso_catalogs}
+        self._load_layers()
         self.update()
+
+    # -- plugins' catalogs (SKYMAP-140) ----------------------------------------
+
+    def layer_problems(self) -> dict[str, str]:
+        """Chosen plugin catalogs that could not be loaded, and why."""
+        return {n: why for n, why in self._layers_failed.items() if n in self.dso_catalogs}
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._layers_failed:                  # coming back, perhaps after putting it right (an API key)
+            self._layers_failed = {}
+            self._load_layers()
+            self.layerLoaded.emit("", 0, "")     # the list shows "loading" again
+
+    def _load_layers(self) -> None:
+        for name, loader in atlas_catalogs().items():
+            if name in self.dso_catalogs and name not in self._layers and name not in self._layers_loading \
+                    and name not in self._layers_failed:
+                self._layers_loading.add(name)
+                threading.Thread(target=self._load_layer, args=(name, loader), daemon=True,
+                                 name="star-atlas-layer").start()
+
+    def _load_layer(self, name: str, loader) -> None:
+        try:
+            result: Any = list(loader())
+        except Exception as e:
+            logger.warning("Could not load the %s catalog", name, exc_info=True)
+            result = e
+        with contextlib.suppress(RuntimeError):              # the widget is gone
+            self._layerReady.emit(name, result)
+
+    def _on_layer_loaded(self, name: str, result) -> None:
+        self._layers_loading.discard(name)
+        if isinstance(result, Exception):
+            self._layers_failed[name] = str(result)
+            self.layerLoaded.emit(name, 0, str(result))
+            return
+        ra = np.array([o["ra_deg"] for o in result], dtype=float)
+        dec = np.array([o["dec_deg"] for o in result], dtype=float)
+        alt, az = self._altaz_arrays(ra, dec)
+        self._layers[name] = {"objects": result, "ra": ra, "dec": dec, "alt": alt, "az": az}
+        self.update()
+        self.layerLoaded.emit(name, len(result), "")
+
+    def _shown_layers(self) -> list[tuple[str, dict[str, Any]]]:
+        known = atlas_catalogs()
+        return [(name, layer) for name, layer in self._layers.items() if name in self.dso_catalogs and name in known]
+
+    def _layer_object(self, name: str, i: int) -> dict[str, Any]:
+        layer = self._layers[name]
+        o = layer["objects"][i]
+        return {"kind": "dso", "name": o["name"], "designation": o.get("designation", ""), "type": o.get("type", ""),
+                "ra_deg": o["ra_deg"], "dec_deg": o["dec_deg"], "mag": o.get("mag", 99.0), "size_arcmin": 0.0,
+                "alt": float(layer["alt"][i]), "az": float(layer["az"][i])}
 
     def _dso_selected(self) -> np.ndarray:
         selected = self._dso_user.copy() if len(self._dso_user) == len(self._dsos) else np.zeros(len(self._dsos), dtype=bool)
@@ -452,6 +522,9 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
         for i, body in enumerate(self._minor):
             if q in body["name"].lower():
                 return self._minor_object(i)
+        found = self._find_in_layers(q, exact=True)     # "R Leo" is that star, not one whose name contains it
+        if found is not None:
+            return found
         best = None
         for i in range(len(self._stars)):
             names = (self._stars.names[i].lower(), self._stars.designations[i].lower())
@@ -465,6 +538,14 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
         for i, dso in enumerate(self._dsos):
             if q in dso.primary_name.lower():
                 return self._dso_object(i)
+        return self._find_in_layers(q, exact=False)
+
+    def _find_in_layers(self, query: str, exact: bool) -> dict[str, Any] | None:
+        """The first object of the shown plugin catalogs called (or containing) *query*, already lower case."""
+        for name, layer in self._shown_layers():
+            for i, o in enumerate(layer["objects"]):
+                if query == o["name"].lower() if exact else query in o["name"].lower():
+                    return self._layer_object(name, i)
         return None
 
     def _exact_dso(self, query: str) -> int | None:
@@ -505,6 +586,12 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
                 break
             if self._stars.names[i] and contains(self._stars.names[i].lower()):
                 add(self._star_object(i))
+        for name, layer in self._shown_layers():
+            for i, o in enumerate(layer["objects"]):
+                if len(out) >= limit:
+                    break
+                if contains(o["name"].lower()):
+                    add(self._layer_object(name, i))
         return out
 
     # -- sky computation -----------------------------------------------------
@@ -530,6 +617,8 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
             self._sun_alt = -30.0
         self._body_alt = np.array([b["alt"] for b in self._bodies])
         self._body_az = np.array([b["az"] for b in self._bodies])
+        for layer in self._layers.values():
+            layer["alt"], layer["az"] = self._altaz_arrays(layer["ra"], layer["dec"])
         self._recompute_minor()
 
     def _recompute_minor(self) -> None:
@@ -644,6 +733,8 @@ class StarAtlasView(StarAtlasInputMixin, StarAtlasPaintMixin, QWidget):
         sets["bodies"] = (self._visible(self._body_alt, self._body_az, np.ones(len(self._bodies), dtype=bool), vp)
                           if self.show_bodies else (np.empty(0, dtype=int), np.empty(0), np.empty(0)))
         sets["minor"] = self._visible(self._minor_alt, self._minor_az, np.ones(len(self._minor), dtype=bool), vp)
+        for name, layer in self._shown_layers():
+            sets[f"layer:{name}"] = self._visible(layer["alt"], layer["az"], np.ones(len(layer["ra"]), dtype=bool), vp)
         return sets
 
     def _star_radius(self, mag: float) -> float:

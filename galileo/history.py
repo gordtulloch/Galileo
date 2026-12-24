@@ -22,7 +22,7 @@ ORIGIN_SEP = "\x1f"
 @dataclass
 class FrameRecord:
     timestamp: str
-    hfr: float
+    hfr: float | None                # None: the frame's stars could not be measured
     star_count: int
     guide_rms_ra: float = 0.0
     guide_rms_dec: float = 0.0
@@ -41,6 +41,10 @@ class SessionRecord:
     @property
     def frame_count(self) -> int:
         return len(self.frames)
+
+
+def _mean(values: list[float]) -> float | None:
+    return sum(values) / len(values) if values else None
 
 
 class SessionHistory:
@@ -96,7 +100,7 @@ class SessionHistory:
     def record_frame(
         self,
         timestamp: str,
-        hfr: float,
+        hfr: float | None,
         star_count: int,
         guide_rms_ra: float = 0.0,
         guide_rms_dec: float = 0.0,
@@ -132,10 +136,10 @@ class SessionHistory:
         if frames is None:
             return {}
         if not frames:
-            return {"frames": [], "avg_hfr": 0.0, "avg_star_count": 0.0}
+            return {"frames": [], "avg_hfr": None, "avg_star_count": 0.0}
         return {
             "frames": [asdict(f) for f in frames],
-            "avg_hfr": sum(f.hfr for f in frames) / len(frames),
+            "avg_hfr": _mean([f.hfr for f in frames if f.hfr is not None]),
             "avg_star_count": sum(f.star_count for f in frames) / len(frames),
         }
 

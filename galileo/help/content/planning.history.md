@@ -1,7 +1,7 @@
 <!-- order: 17 -->
 # History
 
-History is where you review how a session went, frame by frame. Each time a session takes a light exposure, Galileo measures the stars in it and records the **HFR** (half-flux radius — smaller is sharper), the **star count** (a drop usually means cloud, dew or a drifting focus) and, when PHD2 is connected, the **guide RMS** in RA and Dec. Calibration frames are not recorded.
+History is where you review how a session went, frame by frame. Each time a session takes a light exposure, Galileo measures the stars in it and records the **HFR** (half-flux radius — smaller is sharper), the **star count** (a drop usually means cloud, dew or a drifting focus; a frame whose stars cannot be measured shows **--** for HFR) and, when PHD2 is connected, the **guide RMS** in RA and Dec. Calibration frames are not recorded.
 
 The chart plots HFR (blue, left axis) and star count (orange, right axis) against frame number; the table underneath lists every frame. Recording is saved when the session ends and survives restarts; a session that is still running updates here every few seconds.
 

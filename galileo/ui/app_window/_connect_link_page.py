@@ -37,6 +37,8 @@ class AppWindowConnectLinkPageMixin:
         """Options > Connect Link: turn the link on, set its port and lifetimes, approve pairing requests
         (each shown with its confirmation code) and revoke or delete paired devices."""
         from PySide6.QtCore import QTimer
+
+        from ._autosave import Debounce
         from PySide6.QtWidgets import (
             QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout, QLabel,
             QMessageBox, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -84,8 +86,6 @@ class AppWindowConnectLinkPageMixin:
         form.addRow("Listen on", bind)
         advertise = QCheckBox("Advertise on the network")
         form.addRow(advertise)
-        apply_btn = QPushButton("Apply")
-        form.addRow(apply_btn)
         fingerprint = QLabel()
         fingerprint.setTextInteractionFlags(fingerprint.textInteractionFlags().TextSelectableByMouse)
         fingerprint.setWordWrap(True)
@@ -129,6 +129,10 @@ class AppWindowConnectLinkPageMixin:
 
         # --- behaviour --------------------------------------------------------------------------------
         host_ref: dict[str, Any] = {}
+        last_form: dict[str, Any] = {}
+
+        def form_values() -> tuple:
+            return (port.value(), expiry.value(), retention.value(), advertise.isChecked(), bind.currentText().strip())
 
         def host():
             if "h" not in host_ref:
@@ -156,6 +160,7 @@ class AppWindowConnectLinkPageMixin:
                 check.blockSignals(True)
                 check.setChecked(value)
                 check.blockSignals(False)
+            last_form["values"] = form_values()
 
         def refresh() -> None:
             try:
@@ -217,7 +222,7 @@ class AppWindowConnectLinkPageMixin:
 
         def on_enable(checked: bool) -> None:
             # Save what the form shows first, so turning the link on listens where the page says,
-            # not where the last Apply left it.
+            # not where the last save left it.
             new = form_settings()
             if new is None:
                 enable.blockSignals(True)
@@ -234,7 +239,12 @@ class AppWindowConnectLinkPageMixin:
                 warn(f"Connect Link could not be {'started' if checked else 'stopped'}: {exc}")
             refresh()
 
-        def on_apply() -> None:
+        def on_change() -> None:
+            # Leaving a field unchanged neither restarts the listener nor repeats a warning.
+            values = form_values()
+            if values == last_form.get("values"):
+                return
+            last_form["values"] = values
             new = form_settings()
             if new is None:
                 return
@@ -298,7 +308,14 @@ class AppWindowConnectLinkPageMixin:
             refresh()
 
         enable.toggled.connect(on_enable)
-        apply_btn.clicked.connect(on_apply)
+        # Applying restarts the listener, so wait for the change to settle.
+        debounce = Debounce(inner, on_change)
+        for spin in (port, expiry, retention):
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(debounce.poke)
+        advertise.toggled.connect(debounce.poke)
+        bind.activated.connect(debounce.poke)
+        bind.lineEdit().editingFinished.connect(debounce.poke)
         approve_btn.clicked.connect(on_approve)
         reject_btn.clicked.connect(on_reject)
         revoke_btn.clicked.connect(on_revoke)
@@ -315,7 +332,7 @@ class AppWindowConnectLinkPageMixin:
         timer.start()
         inner._connect_link = {  # type: ignore[attr-defined]
             "refresh": refresh, "load": load_settings, "enable": enable, "port": port, "bind": bind, "expiry": expiry,
-            "retention": retention, "advertise": advertise, "apply": apply_btn, "approve": approve_btn,
+            "retention": retention, "advertise": advertise, "approve": approve_btn,
             "reject": reject_btn, "revoke": revoke_btn, "delete": delete_btn, "pending": pending,
             "peers": peers, "status": status_label, "fingerprint": fingerprint, "host": host,
         }

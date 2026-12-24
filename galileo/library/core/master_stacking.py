@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""Stacks calibration/light frames into masters: sigma-clip and simple-average stacking, the photometric mean light stack, headers and thumbnails."""
+"""Stacks calibration frames into masters, with their headers; also the session thumbnail."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import logging
 import os
 import datetime
 from collections.abc import Callable
-from galileo.core.compute import imap_cpu
 from ..models import fitsSession, fitsFile
 
 logger = logging.getLogger(__name__)
@@ -49,17 +48,6 @@ def _read_fits_image(file_path: str, primary_only: bool = False):
         return data, (header.copy() if header is not None else primary_header)
 
 
-def _is_astroalign_maxiter_error(exc: Exception) -> bool:
-    try:
-        import astroalign as aa  # type: ignore
-        max_iter_error = getattr(aa, 'MaxIterError', None)
-        if max_iter_error is not None and isinstance(exc, max_iter_error):
-            return True
-    except Exception:
-        logger.debug("isinstance check against astroalign.MaxIterError failed", exc_info=True)
-    return exc.__class__.__name__ == 'MaxIterError'
-
-
 def _wcs_reproject(data, src_header, ref_full, ref_header):
     """*data* reprojected onto the reference by the two frames' WCS (bilinear), with pixels
     outside its footprint set to NaN, or ``None`` if either frame lacks a celestial WCS or
@@ -92,65 +80,19 @@ def _wcs_reproject(data, src_header, ref_full, ref_header):
         return None
 
 
-def register_light_frame(file_path: str, ref_path: str, primary_only: bool = False):
-    """Read *file_path* and register it onto the frame at *ref_path* with astroalign, returning a
-    float32 array with NaN where the frame doesn't cover the reference.
-
-    The reference itself comes back unchanged. If astroalign can't find a match (``MaxIterError``),
-    the frame is reprojected by WCS if both frames have one, or else returned unaligned, with a
-    warning either way. Any other error is raised. Module-level so it can run in the CPU worker
-    pool (``galileo.core.compute.imap_cpu``)."""
-    import numpy as np
-    import astroalign as aa  # type: ignore
-
-    data, src_header = _read_fits_image(file_path, primary_only)
-    data = np.asarray(data).astype(np.float32, copy=False)
-    if os.path.abspath(file_path) == os.path.abspath(ref_path):
-        return data
-    ref_data, ref_header = _read_fits_image(ref_path, primary_only)
-    ref_full = np.asarray(ref_data).astype(np.float32, copy=False)
-    try:
-        aligned, footprint = aa.register(data, ref_full, fill_value=np.nan)
-    except Exception as e:
-        if not _is_astroalign_maxiter_error(e):
-            raise
-        aligned_wcs = _wcs_reproject(data, src_header, ref_full, ref_header)
-        if aligned_wcs is not None:
-            logger.warning("Star registration failed for %s: %s. Used WCS reprojection fallback.",
-                           os.path.basename(file_path), e)
-            return aligned_wcs
-        logger.warning("Star registration failed for %s: %s. Proceeding without alignment for this frame.",
-                       os.path.basename(file_path), e)
-        return data
-    aligned = aligned.astype(np.float32, copy=False)
-    if footprint is not None:
-        aligned = aligned.copy()
-        aligned[footprint] = np.nan
-    return aligned
-
-
-def _nanmedian_quiet(a, axis=None):
-    """``np.nanmedian`` without the "All-NaN slice" warning: a pixel no frame covers is expected
-    at a registered stack's edges, and simply comes back NaN."""
-    import warnings
-    import numpy as np
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        return np.nanmedian(a, axis=axis)
-
-
-def _register_or_error(file_path: str, ref_path: str, primary_only: bool = False):
-    """``(registered, None)``, or ``(None, message)`` if :func:`register_light_frame` raised, so
-    one bad frame in a batch run through :func:`imap_cpu` can be skipped without ending it. The
-    error comes back as text because not every exception survives the trip out of a worker."""
-    try:
-        return register_light_frame(file_path, ref_path, primary_only), None
-    except Exception as e:
-        return None, f"{type(e).__name__}: {e}"
+def add_master_cards(header, cal_type: str, n_frames: int, method: str, rejected_percent: float, n_uncovered: int):
+    """The header cards every new master or deep stack carries, whichever engine combined it."""
+    header['HISTORY'] = f'Master {cal_type} created from {n_frames} files'
+    header['NFILES'] = n_frames
+    header['CREATOR'] = 'Galileo Internal Stacking'
+    header['METHOD'] = method
+    header['REJECTED'] = f'{rejected_percent:.3f}%'
+    header['NODATA'] = (n_uncovered, 'Pixels with no data in any frame, written as 0')
+    header['DATE'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).isoformat()
 
 
 class MasterStackingMixin:
-    """Stacks calibration/light frames into masters: sigma-clip and simple-average stacking, the photometric mean light stack, headers and thumbnails."""
+    """Stacks calibration frames into masters, with their headers; also the session thumbnail."""
 
     if TYPE_CHECKING:
         def __getattr__(self, name: str) -> Any:
@@ -259,11 +201,10 @@ class MasterStackingMixin:
         output_path: str,
         cal_type: str,
         progress_callback: Callable | None = None,
-        reference_path: str | None = None,
-        thumbnail_session_id: str | None = None,
     ) -> bool:
         """
-        Create master frame using sigma-clipped averaging (internal implementation).
+        Create a calibration master using sigma-clipped averaging. Light frames are stacked by
+        ``galileo.processing.stacking``.
 
         Args:
             file_paths: List of input FITS file paths
@@ -277,10 +218,6 @@ class MasterStackingMixin:
         try:
             from astropy.io import fits
             import numpy as np
-            try:
-                import astroalign as aa  # type: ignore
-            except Exception:
-                aa = None
 
             if not file_paths:
                 logger.error("No input files provided")
@@ -295,21 +232,7 @@ class MasterStackingMixin:
             if first is None:
                 logger.error("No valid input frames contained 2D image data")
                 return False
-            header, data_shape, first_data_file = first
-
-            is_light_stack = str(cal_type).lower() == 'light'
-
-            # Prepare reference for star registration (light stacking only)
-            ref_path = None
-            if is_light_stack:
-                if aa is None:
-                    raise RuntimeError(
-                        "Light-frame stacking requires astroalign for star registration. "
-                        "Install it (pip install astroalign) and try again."
-                    )
-
-                # The worker pool reads the reference itself (register_light_frame).
-                ref_path = reference_path if (reference_path and os.path.exists(reference_path)) else first_data_file
+            header, data_shape, _ = first
 
             if progress_callback:
                 progress_callback(30, 100, "Computing statistics (pass 1/2)...")
@@ -328,8 +251,9 @@ class MasterStackingMixin:
 
             # Process frames in chunks small enough to fit in memory (up to 20 at a time)
             max_chunk_size = min(20, len(file_paths))
-            median, std = self._chunked_median_and_std(valid_files, data_shape, is_light_stack, ref_path,
-                                                       max_chunk_size, progress_callback)
+            # Flats are scaled to a median of 1 before both passes, so the clip bounds match the data they clip.
+            median, std = self._chunked_median_and_std(valid_files, data_shape, max_chunk_size, progress_callback,
+                                                       frame_medians if cal_type == 'flat' else None)
 
             # Sigma clipping parameters
             sigma_low = 3.0
@@ -345,8 +269,7 @@ class MasterStackingMixin:
             # Pass 2 - Accumulate with sigma clipping
             logger.info("Pass 2: Combining frames with sigma clipping...")
             accumulator, count, rejected_pixels, total_pixels = self._accumulate_clipped(
-                valid_files, data_shape, cal_type, is_light_stack, ref_path, frame_medians,
-                lower_bound, upper_bound, progress_callback)
+                valid_files, data_shape, cal_type, frame_medians, lower_bound, upper_bound, progress_callback)
 
             rejection_rate = (rejected_pixels / total_pixels) * 100 if total_pixels > 0 else 0
             logger.info(f"Sigma clipping: {rejected_pixels}/{total_pixels} pixels rejected ({rejection_rate:.3f}%)")
@@ -365,28 +288,16 @@ class MasterStackingMixin:
                 progress_callback(80, 100, "Saving master frame...")
 
             # Update header with metadata
-            header['HISTORY'] = f'Master {cal_type} created from {n_frames} files'
-            header['NFILES'] = n_frames
-            header['CREATOR'] = 'Galileo Internal Stacking'
-            header['METHOD'] = f'Sigma-clipped mean (sigma_low={sigma_low}, sigma_high={sigma_high})'
-            header['REJECTED'] = f'{rejection_rate:.3f}%'
-            header['NODATA'] = (n_uncovered, 'Pixels with no data in any frame, written as 0')
-            header['DATE'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).isoformat()
+            add_master_cards(header, cal_type, n_frames,
+                             f'Sigma-clipped mean (sigma_low={sigma_low}, sigma_high={sigma_high})',
+                             rejection_rate, n_uncovered)
 
-            # Convert to appropriate dtype (preserve as uint16 for most cases, float32 for flats)
-            if cal_type == 'flat':
-                output_data = master_data.astype(np.float32)
-            else:
-                # Clip to uint16 range and convert
-                output_data = np.clip(master_data, 0, 65535).astype(np.uint16)
+            # Masters are float32: integers would throw away what stacking gains.
+            output_data = master_data.astype(np.float32)
 
             # Save master frame
             hdu = fits.PrimaryHDU(data=output_data, header=header)
             hdu.writeto(output_path, overwrite=True)
-
-            # If this is a light stack, emit/update a session thumbnail.
-            if is_light_stack and thumbnail_session_id:
-                self._write_light_session_thumbnail(output_path, str(thumbnail_session_id), width_px=150)
 
             logger.info(f"Internal stacking: Master {cal_type} created successfully: {output_path}")
             logger.info(f"  Output shape: {output_data.shape}, dtype: {output_data.dtype}")
@@ -448,8 +359,8 @@ class MasterStackingMixin:
         return valid_files, frame_medians
 
     @staticmethod
-    def _chunked_median_and_std(valid_files: list[str], data_shape, is_light_stack: bool, ref_path,
-                                max_chunk_size: int, progress_callback):
+    def _chunked_median_and_std(valid_files: list[str], data_shape, max_chunk_size: int, progress_callback,
+                                scales: list[float] | None = None):
         """Per-pixel median and standard deviation of the stack, computed a chunk of frames at a time."""
         import numpy as np
 
@@ -457,42 +368,28 @@ class MasterStackingMixin:
         logger.info(f"Computing statistics in chunks of {max_chunk_size} frames...")
         median = None
         M2 = None  # For Welford's online variance algorithm
-        # Registered light frames are NaN wherever they don't cover the reference, so their
-        # statistics must skip NaNs per pixel: a plain median/sum turns a pixel NaN if *any*
-        # frame misses it, which gave NaN clip bounds there and rejected every frame — losing
-        # a band as wide as the drift. Calibration frames have no NaNs and keep the plain
-        # (faster, identical-result) functions.
-        stat_median = _nanmedian_quiet if is_light_stack else np.median
-        stat_sum = np.nansum if is_light_stack else np.sum
         samples = np.zeros(data_shape, dtype=np.uint32)   # frames contributing to M2, per pixel
 
         for chunk_start in range(0, n_frames, max_chunk_size):
             chunk_end = min(chunk_start + max_chunk_size, n_frames)
             chunk_files = valid_files[chunk_start:chunk_end]
 
-            # Load chunk into memory; light frames are registered in parallel in the worker pool.
-            if is_light_stack:
-                chunk_data = list(imap_cpu(register_light_frame, [(fp, ref_path) for fp in chunk_files]))
-            else:
-                chunk_data = [_read_fits_image(fp)[0].astype(np.float32, copy=False) for fp in chunk_files]
+            chunk_data = [_read_fits_image(fp)[0].astype(np.float32, copy=False) for fp in chunk_files]
+            if scales is not None:
+                chunk_data = [data / scale for data, scale in zip(chunk_data, scales[chunk_start:chunk_end],
+                                                                  strict=True)]
 
             chunk_array = np.array(chunk_data)
             samples += np.isfinite(chunk_array).sum(axis=0, dtype=np.uint32)
 
             # Update running statistics
             if median is None:
-                median = stat_median(chunk_array, axis=0)
-                M2 = stat_sum((chunk_array - median[np.newaxis, ...]) ** 2, axis=0)
+                median = np.median(chunk_array, axis=0)
+                M2 = np.sum((chunk_array - median[np.newaxis, ...]) ** 2, axis=0)
             else:
                 # Combine statistics from chunks
-                chunk_median = stat_median(chunk_array, axis=0)
-                if is_light_stack:
-                    # A pixel no frame of one chunk covered takes the other chunk's median.
-                    median = np.where(np.isnan(median), chunk_median,
-                                      np.where(np.isnan(chunk_median), median, (median + chunk_median) / 2))
-                else:
-                    median = (median + chunk_median) / 2  # Approximate for speed
-                M2 += stat_sum((chunk_array - median[np.newaxis, ...]) ** 2, axis=0)
+                median = (median + np.median(chunk_array, axis=0)) / 2  # Approximate for speed
+                M2 += np.sum((chunk_array - median[np.newaxis, ...]) ** 2, axis=0)
 
             del chunk_data, chunk_array
 
@@ -500,14 +397,12 @@ class MasterStackingMixin:
                 progress = 40 + int((chunk_end / n_frames) * 20)
                 progress_callback(progress, 100, f"Statistics: {chunk_end}/{n_frames} frames...")
 
-        # Per-pixel sample count: equal to n_frames for calibration frames (so unchanged there),
-        # smaller near a light stack's edges where only some frames reach.
         std = np.sqrt(M2 / np.maximum(samples, 1))
         return median, std
 
     @staticmethod
-    def _accumulate_clipped(valid_files: list[str], data_shape, cal_type: str, is_light_stack: bool, ref_path,
-                            frame_medians: list[float], lower_bound, upper_bound, progress_callback):
+    def _accumulate_clipped(valid_files: list[str], data_shape, cal_type: str, frame_medians: list[float],
+                            lower_bound, upper_bound, progress_callback):
         """Pass 2: sum the pixels inside the clip bounds. Returns ``(accumulator, count, rejected, total)``."""
         import numpy as np
 
@@ -518,10 +413,7 @@ class MasterStackingMixin:
         total_pixels = 0
 
         def _pass2_frames():
-            """``(data, error)`` per valid file, in order; light frames registered in the pool."""
-            if is_light_stack:
-                yield from imap_cpu(_register_or_error, ((fp, ref_path) for fp in valid_files))
-                return
+            """``(data, error)`` per valid file, in order."""
             for fp in valid_files:
                 try:
                     yield _read_fits_image(fp)[0].astype(np.float32, copy=False), None
@@ -572,182 +464,13 @@ class MasterStackingMixin:
         if median is not None:
             master_data = np.where(np.isfinite(master_data), master_data, median)
 
-        # Pixels that are still not finite had no data in any frame (for a light stack: outside
-        # every registered frame). Write them as 0 — the usual fill for a registered stack's
-        # uncovered edges — rather than letting the integer cast below turn NaN into arbitrary
-        # values.
+        # Pixels that are still not finite had no data in any frame: write them as 0.
         uncovered = ~np.isfinite(master_data)
         n_uncovered = int(np.count_nonzero(uncovered))
         if n_uncovered:
             master_data = np.where(uncovered, 0.0, master_data).astype(np.float32, copy=False)
             logger.info(f"{n_uncovered} pixel(s) had no data in any frame; written as 0")
         return master_data, n_uncovered
-
-    def _create_light_stack_photometric_mean(
-        self,
-        file_paths: list[str],
-        output_path: str,
-        progress_callback: Callable | None = None,
-        reference_path: str | None = None,
-        thumbnail_session_id: str | None = None,
-    ) -> bool:
-        """Create a photometry-safe light stack.
-
-        This uses star registration (astroalign) and a NaN-aware mean combine.
-        It intentionally performs no sigma clipping / outlier rejection and
-        writes float32 output to preserve linearity for photometry.
-        """
-        try:
-            from astropy.io import fits
-            import numpy as np
-
-            try:
-                import astroalign as aa  # type: ignore
-            except Exception:
-                aa = None
-
-            if not file_paths:
-                logger.error("No input files provided")
-                return False
-
-            if aa is None:
-                raise RuntimeError(
-                    "Photometric stacking requires astroalign for star registration. "
-                    "Install it (pip install astroalign) and try again."
-                )
-
-            logger.info(
-                "Creating photometric light stack from %d files using registered mean (no clipping)",
-                len(file_paths),
-            )
-
-            if progress_callback:
-                progress_callback(0, 100, f"Loading {len(file_paths)} light frames...")
-
-            with fits.open(file_paths[0]) as hdul:
-                header = hdul[0].header.copy()
-                data_shape = hdul[0].data.shape
-
-            # Prepare reference
-            # The worker pool reads the reference itself (register_light_frame).
-            ref_path = reference_path if (reference_path and os.path.exists(reference_path)) else file_paths[0]
-
-            # Validate and stream accumulate
-            valid_files: list[str] = []
-            for i, file_path in enumerate(file_paths):
-                try:
-                    with fits.open(file_path) as hdul:
-                        if hdul[0].data.shape != data_shape:
-                            logger.warning("Skipping file with different dimensions: %s", file_path)
-                            continue
-                    valid_files.append(file_path)
-                except Exception as e:
-                    logger.warning("Skipping corrupted file %s: %s", file_path, e)
-
-                if progress_callback and (i + 1) % 10 == 0:
-                    progress_callback(5, 100, f"Validated {i+1}/{len(file_paths)} frames...")
-
-            if len(valid_files) < 2:
-                logger.error("Not enough valid frames to stack (%d)", len(valid_files))
-                return False
-
-            accumulator = np.zeros(data_shape, dtype=np.float64)
-            count = np.zeros(data_shape, dtype=np.uint16)
-
-            # Frames are registered in parallel in the CPU worker pool, and come back in order.
-            registered = imap_cpu(register_light_frame, ((fp, ref_path, True) for fp in valid_files))
-            for i, data in enumerate(registered):
-                mask = np.isfinite(data)
-                accumulator += np.where(mask, data, 0.0).astype(np.float64, copy=False)
-                count += mask.astype(np.uint16)
-
-                if progress_callback and (i + 1) % 2 == 0:
-                    progress = 10 + int(((i + 1) / len(valid_files)) * 80)
-                    progress_callback(progress, 100, f"Stacking {i+1}/{len(valid_files)} frames...")
-
-            mean = np.full(data_shape, np.nan, dtype=np.float32)
-            valid = count > 0
-            mean[valid] = (accumulator[valid] / count[valid]).astype(np.float32)
-
-            header['HISTORY'] = f'Photometric light stack created from {len(valid_files)} files'
-            header['NFILES'] = len(valid_files)
-            header['CREATOR'] = 'Galileo Photometric Stacking'
-            header['METHOD'] = 'Registered mean (no clipping)'
-            header['REFPATH'] = os.path.basename(ref_path)
-            header['DATE'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).isoformat()
-
-            if progress_callback:
-                progress_callback(95, 100, "Saving stack...")
-
-            hdu = fits.PrimaryHDU(data=mean.astype(np.float32, copy=False), header=header)
-            hdu.writeto(output_path, overwrite=True)
-
-            if progress_callback:
-                progress_callback(100, 100, "Stack created")
-
-            logger.info("Photometric stack created successfully: %s", output_path)
-
-            if thumbnail_session_id:
-                self._write_light_session_thumbnail(output_path, str(thumbnail_session_id), width_px=150)
-            return True
-
-        except Exception:
-            logger.exception("Error creating photometric light stack")
-            return False
-
-    def _create_master_simple_average(self, file_paths: list[str], output_path: str) -> bool:
-        """
-        Fallback method to create master frame using simple averaging.
-
-        Args:
-            file_paths: List of input FITS files
-            output_path: Output path for master frame
-
-        Returns:
-            True if successful, False otherwise
-        """
-        try:
-            from astropy.io import fits
-            import numpy as np
-
-            if not file_paths:
-                return False
-
-            # Read first file to get dimensions and header
-            with fits.open(file_paths[0]) as hdul:
-                header = hdul[0].header.copy()
-                data_shape = hdul[0].data.shape
-                data_stack = np.zeros((len(file_paths), *data_shape), dtype=np.float32)
-                data_stack[0] = hdul[0].data.astype(np.float32)
-
-            # Read remaining files
-            for i, file_path in enumerate(file_paths[1:], 1):
-                try:
-                    with fits.open(file_path) as hdul:
-                        data_stack[i] = hdul[0].data.astype(np.float32)
-                except Exception as e:
-                    logger.warning(f"Skipping corrupted file {file_path}: {e}")
-                    continue
-
-            # Calculate average
-            master_data = np.mean(data_stack, axis=0)
-
-            # Update header
-            header['HISTORY'] = f'Created master frame from {len(file_paths)} files'
-            header['NFILES'] = len(file_paths)
-            header['CREATOR'] = 'Galileo Master Frame Manager'
-            header['DATE'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).isoformat()
-
-            # Save master frame
-            hdu = fits.PrimaryHDU(data=master_data.astype(np.uint16), header=header)
-            hdu.writeto(output_path, overwrite=True)
-
-            logger.info(f"Created simple average master frame: {output_path}")
-            return True
-
-        except Exception:
-            logger.exception("Error in simple average master creation")
-            return False
 
     def _update_master_header(self, master_path: str, session: fitsSession,
                             files: list[fitsFile], cal_type: str):

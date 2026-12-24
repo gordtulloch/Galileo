@@ -17,12 +17,8 @@ Deletes this Observatory's horizon, so the whole sky is considered open.
 
 ## Add Point
 
-Adds a new row to the table at azimuth 0, altitude 0, ready to edit. Double-click a cell to change a value.
+Adds a new row to the table at azimuth 0, altitude 0, ready to edit. Double-click a cell to change a value. Edits in the table are saved as soon as you finish each cell. Rows are checked first: azimuth must be 0–360 and altitude 0–90, both numbers.
 
 ## Remove Selected
 
-Removes the selected row(s) from the table. Press **Save Changes** to keep the change.
-
-## Save Changes
-
-Saves the table as it now stands. Rows are checked first: azimuth must be 0–360 and altitude 0–90, both numbers.
+Removes the selected row(s) from the table. The change is saved at once.

@@ -147,6 +147,14 @@ Closes the dome shutter. First every mount under the roof (all this Observatory'
 
 Moves the dome slit to line up with the telescope.
 
+## Stack
+
+Stacks the light frames this run has taken so far, one stack per object and filter, calibrating them first. The work is queued and done in the background, so the session carries straight on; a notice says what was made. Edit the block to choose a **Finishing recipe**.
+
+## Finishing recipe
+
+The steps applied to each stack, as set up under Options > Processing, or none. Needs Siril.
+
 ## FOR Filter
 
 Repeats the blocks indented beneath it once for each filter you choose. Right-click to pick filters from the active filter wheel, plus any others you type in.

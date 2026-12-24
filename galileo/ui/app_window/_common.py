@@ -6,9 +6,12 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import TYPE_CHECKING
 
 logger = logging.getLogger(__name__)
+
+_offset_move_lock = threading.Lock()
 
 # How often the Star Atlas re-reads a mount's position for its reticle (SKYMAP-090).
 _POINTING_POLL_MS = 3000
@@ -93,7 +96,7 @@ OPTIONS_SECTION = ("options", "Options", "options")
 # Options opens onto one settings page per primary section, in the same order,
 # after General (application-wide settings), plus a few other Options-only entries —
 # "plugins" is the in-app Plugin Manager (PLUG-030/PLUG-060).
-OPTIONS_ITEMS = [("general", "General", "options"), *PRIMARY_SECTIONS, ("notifications", "Notifications", "notifications"),
+OPTIONS_ITEMS = [("general", "General", "options"), ("processing", "Processing", "library"), *PRIMARY_SECTIONS, ("notifications", "Notifications", "notifications"),
                  ("connect_link", "Connect Link", "connect_link"),
                  ("connect_link_outreach", "Outreach", "connect_link"), ("plugins", "Plugins", "plugins")]
 
@@ -377,9 +380,12 @@ def apply_filter_focus_offset(window, from_filter: str | None, to_filter: str) -
     Wheel page's Change button, the Imaging page's Filter selector — doesn't
     lose focus without needing a full autofocus run.
 
-    A no-op if there's no focuser connected, no Pier selected, nothing was
-    measured for either filter, or *from_filter* is unknown (nothing to
-    compare against) or unchanged."""
+    The move runs on a worker thread, registered as the Pier's filter change in
+    progress so that a capture waits for the focuser to stop.
+
+    A no-op if there's no focuser connected, no Pier selected, either filter has
+    no measured offset, or *from_filter* is unknown (nothing to compare
+    against) or unchanged."""
     if not from_filter or from_filter == to_filter or window._current_pier is None:
         return
     get_focuser = (window._device_pages.get("focuser") or {}).get("get_adapter")
@@ -390,19 +396,39 @@ def apply_filter_focus_offset(window, from_filter: str | None, to_filter: str) -
     if not use_filter_offsets(window._current_pier):
         return
     offsets = get_filter_offset_steps(window._current_pier)
-    if not offsets:
+    if from_filter not in offsets or to_filter not in offsets:
         return
     from galileo.autofocus import AutofocusService
+    from galileo.current_object import pier_key
     params = get_autofocus_params(window._current_pier)
-    service = AutofocusService(focuser=focuser, backlash_compensation=params.backlash_compensation, filter_offsets=offsets)
-    service._current_position = int(getattr(focuser, "position", 0))
-    import asyncio
-    try:
-        asyncio.run(service.apply_filter_offset(from_filter, to_filter))
-    except Exception:
-        logger.exception("Could not apply filter focus offset (%s -> %s)", from_filter, to_filter)
-        return
-    logger.info("Filter focus offset applied: %s -> %s.", from_filter, to_filter)
+    service = AutofocusService(
+        focuser=focuser, backlash_compensation=params.backlash_compensation, filter_offsets=offsets,
+        step_size=params.step_size, settle_s=params.settle_s)
+
+    def move() -> None:
+        import asyncio
+        try:
+            with _offset_move_lock:         # two quick filter changes must not both start from the same position
+                service._current_position = int(getattr(focuser, "position", 0))
+                asyncio.run(service.apply_filter_offset(from_filter, to_filter))
+        except Exception:
+            logger.exception("Could not apply filter focus offset (%s -> %s)", from_filter, to_filter)
+            return
+        logger.info("Filter focus offset applied: %s -> %s.", from_filter, to_filter)
+
+    from PySide6.QtCore import Qt
+
+    from ._threads import _CallThread
+    key = pier_key(window._current_pier)
+    thread = _CallThread(move, window._window)
+
+    def done(_result) -> None:
+        if window._imaging_filter_threads.get(key) is thread:
+            window._imaging_filter_threads.pop(key)
+
+    thread.done.connect(done, Qt.ConnectionType.QueuedConnection)
+    window._imaging_filter_threads[key] = thread
+    thread.start()
 
 
 def _when_visible(page, refresh):

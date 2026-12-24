@@ -5,10 +5,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 
 from galileo.adapters.alpaca._base import AlpacaAdapter
 from galileo.core.devices import DeviceCategory
+from galileo.exceptions import DeviceError, DeviceTimeoutError, FocuserHalted
+from galileo.focuser_motion import ArrivalCheck, move_timeout
 from galileo.focuser_settings import FocuserSettings, clamp_position
 
 logger = logging.getLogger(__name__)
@@ -35,6 +39,9 @@ class AlpacaFocuserAdapter(AlpacaAdapter):
         self.absolute: bool | None = None
         self.travel_min: int | None = None
         self.travel_max: int | None = None
+        self._halts = 0             # counts halts, so a move in progress knows it was stopped
+
+    POLL_S = 0.1
 
     def configure(self, settings: FocuserSettings) -> None:
         """Apply the saved travel guard-rails (EQP-FOC-050). An ASCOM focuser is always Absolute:
@@ -74,32 +81,60 @@ class AlpacaFocuserAdapter(AlpacaAdapter):
             logger.debug("Temperature not available from %s", self.base_url)
 
     async def move_to(self, position: int) -> None:
+        """Move to *position* and return once the focuser has stopped there."""
         position = self._guard(position)
-        await self._put("move", Position=position)
-        try:
-            self.position = int(await self._get("position"))
-        except Exception:
-            logger.exception("Could not read back Position from %s after move", self.base_url)
-            self.position = position
-        try:
-            self.is_moving = bool(await self._get("ismoving"))
-        except Exception:
-            logger.debug("IsMoving not available from %s", self.base_url)
+        if self.absolute is False:
+            await self._move_relative(position - self.position)
+        else:
+            await self._move(position, position)
 
     async def move_by(self, steps: int) -> None:
         steps = self._guard(self.position + steps) - self.position
         if self.absolute is False:
-            # Relative-only focuser: Move's Position argument *is* the step
-            # delta, so send it directly rather than computing (and
-            # asserting) an absolute target it doesn't support.
-            await self._put("move", Position=steps)
-            try:
-                self.position = int(await self._get("position"))
-            except Exception:
-                logger.exception("Could not read back Position from %s after move", self.base_url)
-                self.position += steps
+            await self._move_relative(steps)
         else:
-            await self.move_to(self.position + steps)
+            await self._move(self.position + steps, self.position + steps)
+
+    async def _move_relative(self, steps: int) -> None:
+        """A relative-only focuser: Move's Position argument *is* the step count."""
+        if steps:
+            await self._move(steps, self.position + steps)
+
+    async def _read_position(self, target: int) -> int:
+        try:
+            return int(await self._get("position"))
+        except Exception as exc:
+            if self.absolute is False:      # a relative focuser need not report a position
+                return target
+            raise DeviceError(f"Could not read the position of the focuser at {self.base_url}: {exc}") from exc
+
+    async def _move(self, argument: int, target: int) -> None:
+        """Send ``Move`` and wait until ``IsMoving`` is false and the focuser reports *target* (FOC-140)."""
+        halts = self._halts
+        name = f"Alpaca focuser {self.base_url}"
+        check = ArrivalCheck(target, name)
+        timeout = move_timeout(target - self.position)
+        deadline = time.monotonic() + timeout
+        await self._put("move", Position=argument)
+        self.is_moving = True
+        while True:
+            busy = bool(await self._get("ismoving"))
+            self.position = await self._read_position(target if not busy else self.position)
+            if self._halts != halts:
+                raise FocuserHalted(f"{name} was halted at {self.position}.")
+            if check.arrived(self.position, busy):
+                break
+            if time.monotonic() > deadline:
+                await self.halt()
+                raise DeviceTimeoutError(f"{name} was still moving to {target} after {timeout:.0f} s.")
+            await asyncio.sleep(self.POLL_S)
+        self.is_moving = False
+
+    async def halt(self) -> None:
+        """Stop a move in progress."""
+        self._halts += 1
+        await self._put("halt")
+        self.is_moving = False
 
     async def set_temp_comp(self, enabled: bool) -> None:
         await self._put("tempcomp", TempComp=enabled)

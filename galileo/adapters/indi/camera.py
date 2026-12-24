@@ -290,6 +290,11 @@ class IndiCameraAdapter(IndiAdapter):
             "sensor_name": self.device_name or None,
         }
 
+    async def get_max_adu(self) -> int | None:
+        """The largest pixel value this camera reports, from ``CCD_INFO``'s bits per pixel."""
+        bits = self._num("CCD_INFO", "CCD_BITSPERPIXEL")
+        return 2 ** int(bits) - 1 if bits and 0 < bits <= 32 else None
+
     async def get_bayer_pattern(self) -> str | None:
         """The Bayer pattern of the frames this camera delivers, from INDI's standard ``CCD_CFA``
         vector (``CFA_TYPE`` plus the ``CFA_OFFSET_X/Y`` of the first pixel), or ``None`` for a

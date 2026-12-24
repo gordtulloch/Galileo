@@ -96,6 +96,30 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: pytest -m "not soak and not hardware and not integration and not perf" -v --timeout=120 --timeout-method=thread --durations=15
 
+  # The processing engine against a real Siril (Ubuntu 24.04 packages the 1.2 series, the oldest supported).
+  siril:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Siril and Qt runtime libraries
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          sudo -E apt-get -o Acquire::Retries=3 update
+          sudo -E apt-get -o Acquire::Retries=3 install -y --no-install-recommends siril libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libdbus-1-3
+          siril-cli --version
+      - name: Install Galileo with test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+      - name: Processing tests, including those that need Siril
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest tests/test_proc.py -v -rs --timeout=180 --timeout-method=thread
+
   # Early warning only: never blocks. `sep` has no wheel for 3.14+ yet, so the install may need to build it from
   # source or fail outright; that is expected until sep publishes wheels. Bump python-version to 3.15 once its
   # dependencies (sep, lz4) have wheels.

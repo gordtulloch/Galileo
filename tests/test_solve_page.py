@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import datetime as dt
 import os
 import re
 import threading
@@ -203,13 +204,13 @@ def test_tc_plt_060_options_solve_page_saves_and_reloads_per_pier(window):
     fov_spin = next(w for w in page.findChildren(QDoubleSpinBox) if w.toolTip().startswith("Field-of-view hint"))
     radius_spin = next(w for w in page.findChildren(QDoubleSpinBox) if w.toolTip().startswith("The solver searches"))
     downsample_spin = next(w for w in page.findChildren(QSpinBox) if w.toolTip().startswith("Downsample the frame"))
-    save_btn = next(b for b in page.findChildren(QPushButton) if b.text() == "Save")
+    assert not [b for b in page.findChildren(QPushButton) if b.text() == "Save"]
 
     exe_edit.setText("/usr/local/bin/astap")
+    exe_edit.editingFinished.emit()
     fov_spin.setValue(3.0)
     radius_spin.setValue(20.0)
     downsample_spin.setValue(2)
-    save_btn.click()
 
     executable, params = get_solver_settings(window.pier)
     assert executable == "/usr/local/bin/astap"
@@ -771,18 +772,19 @@ def _polar_solutions(count: int) -> list[SolveResult]:
     """*count* solves of a camera 35° from an axis 12′ too high and 0.3° east of the pole at the test site,
     turned 30° about it between solves (the last repeated)."""
     from galileo.planning.star_atlas import horizontal_to_equatorial
-    from galileo.polaralign import _rotate_about, altaz_vector, vector_altaz
+    from galileo.polaralign import _rotate_about, altaz_vector, apparent_sidereal_deg, from_apparent_place, vector_altaz
 
     axis = altaz_vector(_POLAR_LAT + 0.2, 0.3)
     perpendicular = np.cross(axis, [0.0, 0.0, 1.0])
     perpendicular /= np.linalg.norm(perpendicular)
     start = _rotate_about(axis, perpendicular, 35.0)
-    lst = _lst_now()
+    when = dt.datetime.now(dt.UTC)
+    lst = apparent_sidereal_deg(when, _POLAR_LON)
     results = []
     for i in range(count):
-        alt, az = vector_altaz(_rotate_about(start, axis, 30.0 * min(i, 2)))
+        alt, az = vector_altaz(_rotate_about(start, axis, 30.0 * min(i // 3, 3)))     # three frames a position
         ra, dec = horizontal_to_equatorial(alt, az, lst, _POLAR_LAT)
-        j2000 = mount_frame_to_j2000(ra, dec, None)
+        j2000 = from_apparent_place(ra, dec, when)
         results.append(SolveResult(success=True, ra_deg=j2000[0], dec_deg=j2000[1], rotation_deg=0.0, scale_arcsec_px=3.0))
     return results
 
@@ -818,7 +820,7 @@ def test_tc_plt_080_polar_alignment_run_shows_the_error_and_advice(window, page,
     """PLT-080: Start Polar Alignment turns the mount, solves, and shows the measured error with plain advice; Stop ends it."""
     window.observatory.latitude, window.observatory.longitude = _POLAR_LAT, _POLAR_LON
     window.observatory.save()
-    devices = _Devices(window, page, [_zenith_solution(), *_polar_solutions(8)])
+    devices = _Devices(window, page, [_zenith_solution(), *_polar_solutions(400)])
     # The scope starts anywhere (here low in the south-east, nowhere near the pole); the fake mount ends up where it is sent.
     slewed: list = []
     devices.mount.slew_to_coordinates = AsyncMock(side_effect=lambda ra, dec: (
@@ -836,21 +838,26 @@ def test_tc_plt_080_polar_alignment_run_shows_the_error_and_advice(window, page,
     page.polar_from_zenith.setChecked(True)        # this run goes through the zenith first (unticked is the default)
     _open(window, "solve")
 
+    assert not page.polar_verify_btn.isEnabled()
     page.polar_start_btn.click()
     assert not page.polar_start_btn.isEnabled() and page.stop_btn.isEnabled()
     assert _pump(window, lambda: page.polar_total.text() != "—"), page.polar_status.text()
 
     assert page.polar_total.text().startswith("16′")        # 12′ high and 0.3°·cos(51°) east: 16.5′ from the pole
-    assert re.match(r"↓ Up / down: move down 0\.2°", page.polar_altitude.text())
+    assert re.match(r"↓ Up / down: move down 12\.0′", page.polar_altitude.text())
     assert page.polar_azimuth.text().startswith("← Left / right: move left")
     assert "<b>3. Adjust</b>" in page.polar_stage.text() and page.polar_setup.isHidden()
     slews = [call[1:] for call in devices.calls if call[0] == "slew"]
     assert slews[0][0] == pytest.approx(_lst_now(), abs=0.5) and slews[0][1] == pytest.approx(_POLAR_LAT, abs=0.01)  # zenith first
-    assert [round((slews[0][0] - ra) % 360.0) for ra, _ in slews] == [0, 30, 60]         # measured at the zenith, then turned
+    assert [round((slews[0][0] - ra) % 360.0) for ra, _ in slews] == [0, 30, 60, 90]     # measured at the zenith, then turned
+
+    assert _pump(window, lambda: page.polar_verify_btn.isEnabled())
+    page.polar_verify_btn.click()
+    assert not page.polar_verify_btn.isEnabled()
 
     page.stop()
     assert _pump(window, lambda: page.polar_start_btn.isEnabled())
-    assert not page.stop_btn.isEnabled()
+    assert not page.stop_btn.isEnabled() and not page.polar_verify_btn.isEnabled()
 
 
 @pytest.mark.requirement("TC-PLT-060")
@@ -858,7 +865,7 @@ def test_tc_plt_080_polar_alignment_run_shows_the_error_and_advice(window, page,
 def test_tc_plt_060_backend_choice_is_saved_per_pier_and_preselects_solver_mode(window, page):
     """PLT-060: Options > Solve saves the solver backend per Pier (here a plugin's, since only ASTAP is
     built in); the Solve screen's Solver Mode starts on it and the solver is built from it."""
-    from PySide6.QtWidgets import QComboBox, QPushButton
+    from PySide6.QtWidgets import QComboBox
 
     from galileo.observatory import get_solver_backend
     from galileo.platesolve import SolverBackend, SolverBackendRegistry
@@ -875,9 +882,8 @@ def test_tc_plt_060_backend_choice_is_saved_per_pier_and_preselects_solver_mode(
         window._solve_choices_refresh()
         options = window._options_page
         backend_combo = next(w for w in options.findChildren(QComboBox) if w.toolTip().startswith("Which solver"))
-        save_btn = next(b for b in backend_combo.parentWidget().findChildren(QPushButton) if b.text() == "Save")
         backend_combo.setCurrentIndex(backend_combo.findData("fake_solver"))
-        save_btn.click()
+        backend_combo.activated.emit(backend_combo.currentIndex())
         assert get_solver_backend(window.pier) == "fake_solver"
         page._add_plugin_modes()
         page._select_saved_backend()
@@ -1066,3 +1072,16 @@ def test_tc_plt_070_subtract_dark_is_applied_before_solving(window, page, monkey
     assert _pump(window, lambda: bool(seen))
     assert seen[0] == ("Master-Dark.fits", 0.0)         # every pixel was below the dark
     _pump(window, lambda: not page._running.get(page._pier_key()))
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+def test_tc_plt_080_target_accuracy_is_saved_per_pier(window, page):
+    """PLT-080: The target accuracy set on the Polar Alignment tab is saved for the Pier and shown again."""
+    from galileo.polaralign_settings import load_target_arcsec, save_target_arcsec
+    page.polar_target_spin.setValue(90)
+    assert load_target_arcsec(page._pier_key()) == 90.0
+    assert page.polar_target.ring == pytest.approx(1.5)
+    save_target_arcsec(page._pier_key(), 5.0)                      # out of range: held to the limit
+    page.refresh_polar_target()
+    assert page.polar_target_spin.value() == 30

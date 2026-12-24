@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 
 from galileo.autofocus import AutofocusParams
 from galileo.debayer import camera_pattern
+from galileo.star_measure import describe
 from galileo.bus import FocusCompleteEvent, FocusExposureStartedEvent, FocusFrameEvent, FocusStartedEvent, get_bus
 from galileo.ui._image_view import ImagePreviewView, build_zoom_toolbar
 from galileo.ui.guider import _PLOT_FG, _PlotBase
@@ -52,7 +53,7 @@ from galileo.ui.imaging import _auto_stretch
 logger = logging.getLogger(__name__)
 
 _PREVIEW_MAX_SIDE = 1024            # frames are decimated to about this before being stretched
-_NO_STATS = "Stars: 0  HFR: -1.00  FWHM: --"
+_NO_STATS = "Stars: 0  HFR: --  FWHM: --"
 _IDLE_STATUS = "Idle — this screen updates while an autofocus run is in progress."
 _HFR_COLOR = QColor("#4da3ff")
 _FIT_COLOR = QColor("#ffa040")
@@ -76,6 +77,18 @@ def _preview(frame, bayer_pattern: str | None = None, dark=None) -> np.ndarray |
         arr = superpixel(arr, bayer_pattern)
     step = max(1, max(arr.shape[:2]) // _PREVIEW_MAX_SIDE)
     return _auto_stretch(arr[::step, ::step])
+
+
+def _stats_text(payload: dict) -> str:
+    return (f"Stars: {payload['star_count']}  HFR: {describe(payload['hfr'])}  "
+            f"FWHM: {describe(payload['fwhm'])}")
+
+
+def _hfr_text(payload: dict) -> str:
+    """The HFR for the status line, or why the frame has none."""
+    if payload["hfr"] is not None:
+        return f"HFR {payload['hfr']:.2f}"
+    return f"no HFR ({payload.get('reason') or 'not measured'})"
 
 
 class FocusImageView(ImagePreviewView):
@@ -120,7 +133,9 @@ class VCurvePlot(_PlotBase):
         self.points, self.coefficients, self.best_position = [], None, None
         self.update()
 
-    def add_point(self, position: int, hfr: float) -> None:
+    def add_point(self, position: int, hfr: float | None) -> None:
+        if hfr is None:
+            return                                  # no value, no point
         self.points.append((position, hfr))
         self.update()
 
@@ -217,6 +232,7 @@ class FocusPage(QWidget):
     _frame = Signal(object, object)
     _complete = Signal(object, object)
     _run_finished = Signal(object)
+    _moved = Signal(object, int, bool)          # (pier key, position reached, succeeded) of a manual move
     _manual_frame = Signal(object, object)
     _exposure_started = Signal(object, float)
 
@@ -261,6 +277,7 @@ class FocusPage(QWidget):
         # save the just-loaded values right back (and, for a Pier with none saved yet, don't create
         # a settings row out of the defaults just by looking at it).
         self._loading_settings = False
+        self._moving: set = set()        # Piers whose focuser is moving on a manual Move
         self._camera_name = "No camera selected"
         self._focuser_name = "No focuser associated"
         self._build()
@@ -271,6 +288,7 @@ class FocusPage(QWidget):
         self._frame.connect(self._on_frame)
         self._complete.connect(self._on_complete)
         self._run_finished.connect(self._on_run_finished)
+        self._moved.connect(self._on_moved)
         self._manual_frame.connect(self._on_manual_frame)
         self._exposure_started.connect(self._on_exposure_started)
         bus = get_bus()
@@ -562,6 +580,17 @@ class FocusPage(QWidget):
         if on:
             self._remember_rig(self._pier_key())
 
+    def _rig_names(self, camera) -> tuple:
+        """The selected Pier's telescope and camera names, for the dark master taken off before measuring."""
+        from galileo.dark_master import rig_names
+        try:
+            tube = self._window.active_optical_tube()
+        except Exception:
+            logger.debug("No optical tube selected", exc_info=True)
+            tube = None
+        name = getattr(tube, "name", None)
+        return rig_names(self._window._current_pier, camera, name if isinstance(name, str) else None)
+
     def _remember_rig(self, key) -> None:
         """Note the selected Pier's telescope and camera names, for matching a dark master (UI thread)."""
         if key != self._pier_key():
@@ -597,7 +626,7 @@ class FocusPage(QWidget):
         dark, note = self._dark_for(key, payload["frame"])
         self._frame.emit(key, {
             "position": payload["position"], "hfr": payload["hfr"], "fwhm": payload["fwhm"],
-            "star_count": payload["star_count"], "preview": _preview(payload["frame"], self._bayer.get(key), dark),
+            "reason": payload.get("reason", ""), "star_count": payload["star_count"], "preview": _preview(payload["frame"], self._bayer.get(key), dark),
             "confirm": payload.get("confirm", False), "note": note,
         })
 
@@ -657,15 +686,16 @@ class FocusPage(QWidget):
         })
         if payload["preview"] is not None:
             run["preview"] = payload["preview"]
-        run["stats"] = f"Stars: {payload['star_count']}  HFR: {payload['hfr']:.2f}  FWHM: {payload['fwhm']:.2f}"
+        run["stats"] = _stats_text(payload)
         run["position"] = payload["position"]
         if payload["confirm"]:
             # The post-move confirmation exposure at the computed best position: shown
             # so focus can be checked visually, but it isn't a sweep sample for the curve.
             run["status"] = f"Focus complete — confirming at position {payload['position']}…{_note(payload)}"
         else:
-            run["points"].append((payload["position"], payload["hfr"]))
-            run["status"] = f"Focusing — position {payload['position']}, HFR {payload['hfr']:.2f}…{_note(payload)}"
+            if payload["hfr"] is not None:
+                run["points"].append((payload["position"], payload["hfr"]))
+            run["status"] = f"Focusing — position {payload['position']}, {_hfr_text(payload)}…{_note(payload)}"
         if key != self._pier_key():
             return
         if payload["preview"] is not None:
@@ -740,15 +770,17 @@ class FocusPage(QWidget):
 
     def _sync_buttons(self) -> None:
         key = self._pier_key()
-        busy = self._busy(key)
+        moving = key in self._moving
+        busy = self._busy(key) or moving
         self.autofocus_btn.setEnabled(not busy)
         self.stop_btn.setEnabled(self._services.get(key) is not None)
         self.filter_offsets_btn.setEnabled(not busy)
         self.clear_btn.setEnabled(not busy)
         # Moving the focuser while a manual Loop runs is how you focus by eye.
-        self.manual_move_btn.setEnabled(not self._autofocus_busy(key))
+        self.manual_move_btn.setEnabled(not self._autofocus_busy(key) and not moving)
         self.emergency_set_btn.setEnabled(not self._autofocus_busy(key))
-        self.emergency_go_btn.setEnabled(not self._autofocus_busy(key) and self._emergency_position() is not None)
+        self.emergency_go_btn.setEnabled(
+            not self._autofocus_busy(key) and not moving and self._emergency_position() is not None)
         self.capture_btn.setEnabled(not busy)
         self.loop_btn.setEnabled(not busy)
         self.manual_stop_btn.setEnabled(self._manual_active.get(key, False))
@@ -813,6 +845,7 @@ class FocusPage(QWidget):
         service = self._services[key] = AutofocusService(
             camera=camera, focuser=focuser, exposure_s=self.exposure_spin.value(),
             backlash_compensation=self.backlash_spin.value(), pier_key=key,
+            step_size=self.step_spin.value(), settle_s=self._settle_s(), rig=self._rig_names(camera),
             gain=self.gain_spin.value(), offset=self.offset_spin.value(), binning=self.binning_spin.value(),
         )
         self._sync_buttons()
@@ -830,6 +863,10 @@ class FocusPage(QWidget):
             logger.exception("Autofocus run failed")
         finally:
             self._run_finished.emit(key)
+
+    def _settle_s(self) -> float:
+        from galileo.observatory import get_autofocus_params
+        return get_autofocus_params(self._window._current_pier).settle_s
 
     def stop_autofocus(self) -> None:
         # Stops whichever Pier is currently displayed's own run — a different
@@ -902,17 +939,34 @@ class FocusPage(QWidget):
                 "Connect a focuser on the Equipment page first.",
             )
             return
-        if self._autofocus_busy(key):
+        if self._autofocus_busy(key) or key in self._moving:
             return
         position = self.manual_position_spin.value()
         from galileo.autofocus import ManualFocus
         manual = ManualFocus(focuser, backlash=self.backlash_spin.value(), pier_key=key)       # FOC-110
         logger.info("Manual focus: move requested to position %d.", position)
+        self._moving.add(key)
+        self.status_label.setText(f"Moving to position {position}…")
+        self._sync_buttons()
+        threading.Thread(
+            target=self._move_worker, args=(manual, key, position), name="focus-move", daemon=True).start()
+
+    def _move_worker(self, manual, key, position: int) -> None:
         import asyncio
         try:
-            asyncio.run(manual.move_to(position))
+            reached = asyncio.run(manual.move_to(position))
         except Exception:
             logger.exception("Manual focus move failed")
+            self._moved.emit(key, position, False)
+            return
+        self._moved.emit(key, reached, True)
+
+    def _on_moved(self, key, position: int, ok: bool) -> None:
+        self._moving.discard(key)
+        self._sync_buttons()
+        if key != self._pier_key():
+            return
+        if not ok:
             self.status_label.setText("Move failed — see log.")
             return
         self.status_label.setText(f"Moved to position {position}.")
@@ -938,7 +992,7 @@ class FocusPage(QWidget):
         focuser = self._focuser()
         from galileo.autofocus import AutofocusService
         service = AutofocusService(
-            camera=camera, exposure_s=self.exposure_spin.value(), pier_key=key,
+            camera=camera, exposure_s=self.exposure_spin.value(), pier_key=key, rig=self._rig_names(camera),
             gain=self.gain_spin.value(), offset=self.offset_spin.value(), binning=self.binning_spin.value(),
         )
         if self._subtract_dark:
@@ -963,13 +1017,13 @@ class FocusPage(QWidget):
                     logger.exception("Manual focus capture failed")
                     break
                 if result is not None:
-                    frame, hfr, fwhm, star_count = result
+                    frame, stars = result
                     position = getattr(focuser, "position", None) if focuser is not None else None
                     self._dark_exposure[key] = float(getattr(service, "exposure_s", 0.0))
                     dark, note = self._dark_for(key, frame)
                     self._manual_frame.emit(key, {
-                        "position": position, "hfr": hfr, "fwhm": fwhm,
-                        "star_count": star_count, "preview": _preview(frame, pattern, dark), "note": note,
+                        "position": position, "hfr": stars.hfr, "fwhm": stars.fwhm, "reason": stars.reason,
+                        "star_count": stars.stars_detected, "preview": _preview(frame, pattern, dark), "note": note,
                     })
                 if not loop or stop_event.is_set():
                     break
@@ -997,10 +1051,10 @@ class FocusPage(QWidget):
         })
         if payload["preview"] is not None:
             run["preview"] = payload["preview"]
-        run["stats"] = f"Stars: {payload['star_count']}  HFR: {payload['hfr']:.2f}  FWHM: {payload['fwhm']:.2f}"
+        run["stats"] = _stats_text(payload)
         run["position"] = payload["position"]
         position_text = "—" if payload["position"] is None else str(payload["position"])
-        run["status"] = f"Manual focus — position {position_text}, HFR {payload['hfr']:.2f}.{_note(payload)}"
+        run["status"] = f"Manual focus — position {position_text}, {_hfr_text(payload)}.{_note(payload)}"
         if key != self._pier_key():
             return
         if payload["preview"] is not None:
@@ -1114,7 +1168,7 @@ class FocusPage(QWidget):
         save_autofocus_params(pier, AutofocusParams(
             step_size=self.step_spin.value(), num_points=self.points_spin.value(),
             exposure_s=self.exposure_spin.value(), backlash_compensation=self.backlash_spin.value(),
-            binning=self.binning_spin.value(),
+            binning=self.binning_spin.value(), settle_s=self._settle_s(),
         ))
         refresh = getattr(self._window, "_focus_settings_refresh", None)
         if refresh is not None:

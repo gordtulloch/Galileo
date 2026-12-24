@@ -31,6 +31,7 @@ from .utils import (
     normalize_image_type,
 )
 from ..types import FilePath
+from galileo.processing.service import STACK_IMAGE_TYPE
 from ..exceptions import (
     FileProcessingError, FitsHeaderError, DatabaseError,
     ValidationError
@@ -648,6 +649,10 @@ class FileProcessor:
             return self._register_master_file(full_file_path)
 
         hdr = self._read_fits_header(root, file)
+        # A stack is a product of the light frames, not one of them (LIB-250): leave it where it is.
+        if str(hdr.get("IMAGETYP", "")).strip().upper() == STACK_IMAGE_TYPE:
+            logger.info("Not cataloged, it is a stack: %s", full_file_path)
+            return False
         hdr, header_modified, exposure, fitsDate = self._validate_and_normalise_header(hdr, root, file)
         newName, wcs_added = self._frame_filename(hdr, exposure, fitsDate, root, file)
         header_modified = header_modified or wcs_added

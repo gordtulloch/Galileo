@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import logging
 
 from galileo.exceptions import MountLimitError, MountParkedError, SlewObstructedError
+from galileo.notices import WARNING, post_notice
 
 from ._common import _camera_slot_label, _camera_backend_key_for_slot, _parse_alpaca_device_number, _PARKED_MESSAGE, _OBSTRUCTED_MESSAGE
 
@@ -145,6 +146,9 @@ class AppWindowImagingSupportMixin:
             return False
         if obj["alt"] < 0:
             logger.warning("Mount %s to %s not sent: it is below the horizon (alt %.1f°)", action, obj["name"], obj["alt"])
+            if action == "goto":
+                post_notice("slew.below_horizon", "Slew target is below the horizon",
+                            f"{obj['name']} is at Alt {obj['alt']:.1f}°. The slew was not sent.", WARNING)
             self._window.statusBar().showMessage(
                 f"{verb}: {obj['name']} is below the horizon at this time and place.", 6000)
             return False

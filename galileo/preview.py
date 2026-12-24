@@ -31,8 +31,6 @@ GUEST_MAX_SIZE = 1024
 GUEST_QUALITY = 75
 BUSY_MAX_SIZE = 512
 BUSY_QUALITY = 70
-# For a Gaussian star, FWHM = 2.355 sigma and the flux-weighted mean radius (our HFR) = 1.253 sigma.
-FWHM_PER_HFR = 2.355 / 1.253
 
 
 class PreviewError(Exception):
@@ -185,10 +183,9 @@ def _histogram(d: np.ndarray) -> dict[str, list[float]]:
 
 def _star_stats(frame: np.ndarray) -> dict[str, float]:
     """Module-level so it can go to the process pool (SEP holds the GIL)."""
-    from galileo.autofocus import _measure_stars
-    gray = frame if frame.ndim == 2 else frame.mean(axis=-1)
-    hfr, count = _measure_stars(gray)
-    return {"star_count": float(count), "hfr": float(hfr), "fwhm": float(hfr) * FWHM_PER_HFR if count else 0.0}
+    from galileo.star_measure import measure_stars
+    stars = measure_stars(frame)
+    return {"star_count": float(stars.stars_detected), "hfr": stars.hfr, "fwhm": stars.fwhm}
 
 
 def assert_clean(jpeg: bytes) -> None:

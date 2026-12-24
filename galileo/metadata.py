@@ -52,6 +52,9 @@ _KEYWORD_MAP = {
     "total_exposure_s": "EXPTOTAL",
     "frames_combined": "NCOMBINE",
     "dark_master": "DARKMAST",
+    "flat_master": "FLATMAST",
+    "processing_engine": "PROCENG",
+    "processing_version": "PROCVER",
 }
 
 

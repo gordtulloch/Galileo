@@ -662,25 +662,23 @@ def test_tc_lib_130_stack_dry_run_writes_nothing_and_unknown_session_exits_2(sta
 def test_tc_lib_130_stack_session_writes_marks_and_is_idempotent(stackable, cli, monkeypatch, photometric):
     """LIB-130: a stack is written next to the frames by the right method (sigma-clip by default, registered mean with --photometric), the frames are marked stacked, and re-running does not redo it."""
     from galileo.commands import stack
-    from galileo.library.core.master_manager import get_master_manager
     from galileo.library.models import fitsFile
+    from galileo.processing.internal import InternalEngine
+    from galileo.processing.types import StackResult
 
     calls = []
 
-    def fake_stack(self, **kwargs):
-        calls.append(kwargs)
-        Path(kwargs["output_path"]).write_bytes(b"stack")
-        return True
+    def fake_stack(self, request, progress=None):
+        calls.append(request)
+        Path(request.output_path).write_bytes(b"stack")
+        return StackResult(True, len(request.files))
 
-    manager = get_master_manager()
-    monkeypatch.setattr(type(manager), "_create_master_sigma_clip", fake_stack)
-    monkeypatch.setattr(type(manager), "_create_light_stack_photometric_mean", fake_stack)
+    monkeypatch.setattr(InternalEngine, "stack", fake_stack)
 
     args = ["--session", str(stackable.fitsSessionId)] + (["--photometric"] if photometric else [])
     assert cli.run(stack, *args) == 0
-    assert len(calls) == 1 and len(calls[0]["file_paths"]) == 3
-    assert Path(calls[0]["output_path"]).name.startswith("photometric_stack_" if photometric else "stack_")
-    assert ("cal_type" in calls[0]) == (not photometric)
+    assert len(calls) == 1 and len(calls[0].files) == 3
+    assert calls[0].mode == ("photometric" if photometric else "deep")
     assert fitsFile.select().where(fitsFile.fitsFileStacked == 1).count() == 3
 
     assert cli.run(stack, *args) == 0 and len(calls) == 1, "the existing stack is kept, not rebuilt"
@@ -691,7 +689,8 @@ def test_tc_lib_130_stack_session_writes_marks_and_is_idempotent(stackable, cli,
 def test_tc_lib_130_stack_session_skips_and_failures(stackable, cli, monkeypatch):
     """LIB-130: calibration sessions and sessions with fewer than two calibrated frames are skipped successfully; a stacker that fails makes the run exit 1."""
     from galileo.commands import stack
-    from galileo.library.core.master_manager import get_master_manager
+    from galileo.processing.internal import InternalEngine
+    from galileo.processing.types import StackResult
     from galileo.library.models import fitsFile, fitsSession
 
     log = logging.getLogger("test")
@@ -699,7 +698,7 @@ def test_tc_lib_130_stack_session_skips_and_failures(stackable, cli, monkeypatch
     assert stack.stack_session("bias-1", dry_run=False, logger=log) is True
     assert stack.stack_session("nope", dry_run=False, logger=log) is False
 
-    monkeypatch.setattr(type(get_master_manager()), "_create_master_sigma_clip", lambda self, **kw: False)
+    monkeypatch.setattr(InternalEngine, "stack", lambda self, request, progress=None: StackResult(False))
     assert cli.run(stack, "--all") == 1, "the stacker reported failure"
 
     fitsFile.update(fitsFileCalibrated=0).execute()
@@ -1140,7 +1139,8 @@ def test_tc_lib_130_variable_star_photometry_builds_a_session_stack(ingested, cl
     the registration reference), reuses an existing stack, and reports 3/4/5 for calibration/too-few/stack failures."""
     from galileo.commands import create_sessions, variable_star_photometry as vsp
     import galileo.library.core.auto_calibration as auto_cal
-    import galileo.library.core.master_manager as mm_mod
+    from galileo.processing.internal import InternalEngine
+    from galileo.processing.types import ProcessingError, StackResult
     import galileo.library.core.variable_star_photometry as core
     from galileo.library.models import fitsFile, fitsSession
 
@@ -1158,15 +1158,14 @@ def test_tc_lib_130_variable_star_photometry_builds_a_session_stack(ingested, cl
 
     stacks = []
 
-    class FakeMasterManager:
-        def _create_light_stack_photometric_mean(self, **kw):
-            stacks.append(kw)
-            Path(kw["output_path"]).write_bytes(b"stack")
-            kw["progress_callback"](1, 2, "stacking")
-            return True
+    def fake_stack(self, request, progress=None):
+        stacks.append(request)
+        Path(request.output_path).write_bytes(b"stack")
+        progress(1, 2, "stacking")
+        return StackResult(True, len(request.files))
 
     monkeypatch.setattr(auto_cal, "calibrate_light_frames", fake_calibrate)
-    monkeypatch.setattr(mm_mod, "get_master_manager", lambda: FakeMasterManager())
+    monkeypatch.setattr(InternalEngine, "stack", fake_stack)
     lights = list(fitsFile.select().where(fitsFile.fitsFileSession == sid))
     for hfr, light in zip((3.0, 1.5, 2.0), lights, strict=True):
         fitsFile.update(fitsFileAvgHFRArcsec=hfr).where(fitsFile.fitsFileId == light.fitsFileId).execute()
@@ -1174,16 +1173,19 @@ def test_tc_lib_130_variable_star_photometry_builds_a_session_stack(ingested, cl
     assert cli.run(vsp, "--session", sid, "--star-name", "S") == 0
     assert seen["calibrated"] == sid and len(stacks) == 1
     best = min(lights, key=lambda f: {lights[0].fitsFileId: 3.0, lights[1].fitsFileId: 1.5, lights[2].fitsFileId: 2.0}[f.fitsFileId])
-    assert stacks[0]["reference_path"] == best.fitsFileName
-    assert len(stacks[0]["file_paths"]) == 3 and stacks[0]["thumbnail_session_id"] == sid
-    assert Path(stacks[0]["output_path"]).name.startswith("photometric_stack_M42_")
+    assert stacks[0].reference_path == best.fitsFileName and stacks[0].green_only
+    assert len(stacks[0].files) == 3 and stacks[0].thumbnail_id == sid
+    assert next(Path(lights[0].fitsFileName).parent.glob("photometric_stack_M42_*.fits"))
 
     seen.clear()
     assert cli.run(vsp, "--session", sid, "--star-name", "S") == 0
     assert not seen and len(stacks) == 1, "calibrated frames exist and the stack is reused"
 
-    Path(stacks[0]["output_path"]).unlink()
-    monkeypatch.setattr(FakeMasterManager, "_create_light_stack_photometric_mean", lambda self, **kw: False)
+    next(Path(lights[0].fitsFileName).parent.glob("photometric_stack_*.fits")).unlink()
+    def failing(self, request, progress=None):
+        raise ProcessingError("no stars")
+
+    monkeypatch.setattr(InternalEngine, "stack", failing)
     assert cli.run(vsp, "--session", sid, "--star-name", "S") == 5
 
     for light in lights[1:]:

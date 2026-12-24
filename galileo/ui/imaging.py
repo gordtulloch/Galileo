@@ -15,12 +15,13 @@ import time
 from pathlib import Path
 
 from galileo.core.compute import run_cpu, run_cpu_sync
-from galileo.dark_master import dark_for_frame, subtract
+from galileo.dark_master import dark_for_frame, flat_for_frame, subtract
 from galileo.current_object import safe_file_stem
 from galileo.debayer import BAYER_PATTERNS, DEFAULT_PATTERN, debayer, superpixel
 from galileo.frame_display import display_queue
 from galileo.histogram_stretch import Source, StretchParams, autostretch, prepare, render
-from galileo.livestack import LIVE_STACK_MIN_FRAMES, LiveStacker, MosaicStacker
+from galileo.livestack import LIVE_STACK_MIN_FRAMES, LIVE_STACK_QUEUE_LIMIT, LiveStacker, MosaicStacker
+from galileo.processing import get_processing_service
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +125,7 @@ class ImagingService:
         # The camera says whether it is a colour one (``bayer_pattern`` is its mosaic layout, or
         # None for mono), and a colour camera's preview is always debayered.
         self.bayer_pattern: str | None = None
+        self.camera_max_adu: float | None = None      # the camera's largest pixel value, when it says
         # The View > Debayer checkbox: None = automatic (follow ``bayer_pattern``); True/False = the
         # user's override. When forced on for a camera that reports no pattern, ``fallback_bayer_pattern``
         # (the pattern saved on the camera's Equipment page) is used.
@@ -136,7 +138,7 @@ class ImagingService:
         self._display_seq = 0                      # newest frame asked to be displayed
         self._displayed_seq = 0                    # newest one that has been
         self._display_lock = threading.Lock()
-        # The View > Subtract dark checkbox: when ticked and the Library holds a dark master for this
+        # The View > Calibrate checkbox: when ticked and the Library holds a dark master for this
         # camera and optics (same exposure and binning), the preview shows the frame with it subtracted.
         # Preview-only, like debayering: current_frame, statistics, histogram and saved files stay raw.
         # The master is looked up on the calling thread (see resolve_dark_master) because previews
@@ -144,9 +146,13 @@ class ImagingService:
         self.subtract_dark: bool = False
         self.dark_note: str = ""                   # whether a dark was used, or why not, for the UI to show
         self._dark_data = None                     # the dark master being subtracted, if any
+        self._stack_result = None                  # the live stack as last shown
         self._subtracted_stack = None              # the stack/mosaic frame that already has darks taken off
-        self._stack_dark = False                   # Subtract dark as it was when the running series began
+        self._stack_dark = False                   # Calibrate as it was when the running series began
         self._stack_dark_name = ""                 # the master the stack's frames had taken off
+        self._stack_flat_name = ""                 # ...and the flat they were divided by
+        self._stack_tail = None                    # the task stacking the latest frame taken up
+        self._stack_waiting = 0                    # frames taken up and not yet stacked
         # Auto-stretch strength (IMG-190), set by the slider above the histogram. Preview-only —
         # never affects current_frame, frame_stats, frame_histogram or a saved file.
         self.stretch_level: int = DEFAULT_STRETCH_LEVEL
@@ -186,7 +192,7 @@ class ImagingService:
         # Live stacking (IMG-160): each frame is registered onto the first and added to a running
         # mean, so the displayed image builds up instead of each exposure replacing the last.
         self.live_stack_enabled: bool = False
-        self.stacker = LiveStacker()
+        self.stacker: LiveStacker = get_processing_service().live_stacker()
         # A mosaic capture's stack (IMG-180): each pane's own running stack composited onto one
         # canvas at its grid position, fresh per mosaic capture — None until the first one runs.
         self.mosaic_stacker: MosaicStacker | None = None
@@ -219,6 +225,8 @@ class ImagingService:
         self.annotated_preview = None            # RGB uint8 overlay, or None if none/stale
         self._annotated_frame = None             # identity of current_frame annotated_preview was built for
         self.annotate_note: str = ""             # status text for the Imaging page's Annotate hint
+        self.photometry_enabled: bool = False    # also label variable and comparison stars (IMG-270)
+        self._solved_frame = None                # the frame last_solve is of, so a second button doesn't re-solve
 
     # --- Annotation (IMG-200 … IMG-220) ------------------------------------
 
@@ -245,7 +253,7 @@ class ImagingService:
         here — not reused from the Solve screen — so Annotate works on whatever is on screen
         without a separate solve step first. Sets ``annotated_preview``/``last_solve``/
         ``annotate_note``; ``current_frame`` and ``current_preview`` are never touched."""
-        from galileo.annotate import annotate_preview
+        from galileo import annotate
         await asyncio.to_thread(self.wait_for_display)
         frame, preview = self.current_frame, self.current_preview
         if frame is not None and preview is not None and self._shown_frame is frame \
@@ -255,9 +263,35 @@ class ImagingService:
         if frame is None or preview is None:
             self.annotate_note = "Capture or load a frame first."
             return
-        await self.solve_current_frame(solver)
-        overlay, note = annotate_preview(preview, self.last_solve)
-        self.annotated_preview, self._annotated_frame, self.annotate_note = overlay, frame, note
+        if self._solved_frame is not frame:
+            await self.solve_current_frame(solver)
+            self._solved_frame = frame if getattr(self.last_solve, "success", False) else None
+        height, width = preview.shape[0], preview.shape[1]
+        objects, notes = [], []
+        if self.annotate_enabled or not self.photometry_enabled:
+            objects += annotate.find_annotations(self.last_solve, width, height)
+            if not objects:
+                notes.append(annotate._no_objects_note(self.last_solve))
+        if self.photometry_enabled:
+            stars, note = await annotate.photometry_annotations(self.last_solve, width, height)
+            objects = annotate.without_covered(objects, stars) + stars
+            if note:
+                notes.append(note)
+        overlay = annotate.render_annotations(preview, objects) if objects else None
+        if objects:
+            notes.insert(0, f"{len(objects)} object{'' if len(objects) == 1 else 's'} labelled.")
+        self.annotated_preview, self._annotated_frame = overlay, frame
+        self.annotate_note = " ".join(dict.fromkeys(notes))
+
+    @property
+    def overlay_wanted(self) -> bool:
+        return self.annotate_enabled or self.photometry_enabled
+
+    def set_overlays(self, *, annotate: bool, photometry: bool) -> None:
+        """Choose which labels the preview shows. A change makes the overlay stale; the solution is kept."""
+        if (annotate, photometry) != (self.annotate_enabled, self.photometry_enabled):
+            self.annotate_enabled, self.photometry_enabled = annotate, photometry
+            self.annotated_preview = self._annotated_frame = None
 
     def set_annotate_enabled(self, enabled: bool) -> None:
         """Turn the Annotate overlay on or off. Turning it on does not itself solve or render —
@@ -269,7 +303,7 @@ class ImagingService:
     def display_preview(self):
         """What the Imaging page should show: the annotated overlay when Annotate is on and
         still valid for ``current_frame``, else the plain auto-stretch preview."""
-        if self.annotate_enabled and self._annotated_frame is self.current_frame and self.annotated_preview is not None:
+        if self.overlay_wanted and self._annotated_frame is self.current_frame and self.annotated_preview is not None:
             return self.annotated_preview
         return self.current_preview
 
@@ -278,7 +312,7 @@ class ImagingService:
         """The annotated overlay Save Frame/Save Stack should write instead of raw FITS, or
         ``None`` when Annotate is off or stale for ``current_frame`` (IMG-210) — never read by
         the Library paths, which always save the raw frame/stack regardless (IMG-220)."""
-        if self.annotate_enabled and self._annotated_frame is self.current_frame:
+        if self.overlay_wanted and self._annotated_frame is self.current_frame:
             return self.annotated_preview
         return None
 
@@ -401,9 +435,10 @@ class ImagingService:
         # Only a run of more than two frames stacks; below that there is nothing to build up.
         stacking = self.live_stack_enabled and count >= LIVE_STACK_MIN_FRAMES
         if stacking:
-            self._stack_dark, self._stack_dark_name = self.subtract_dark, ""
+            self._stack_dark, self._stack_dark_name, self._stack_flat_name = self.subtract_dark, "", ""
             self.stacker.reset()
             self.stack_started = None
+            self._stack_result, self._stack_tail, self._stack_waiting = None, None, 0
         from galileo.notices import SUCCESS, clear_series_progress, post_notice, set_series_progress
         try:
             for index in range(1, count + 1):
@@ -425,15 +460,17 @@ class ImagingService:
                 self._save_captured_frame(index)
                 # When stacking, it's the stack that gets shown and measured, not each sub.
                 if stacking:
-                    await self._stack_current_frame()
+                    await self._queue_stack_frame()
                 else:
                     await self._queue_new_frame()
-                self._announce_frame()
+                    self._announce_frame()
                 if on_frame_done is not None:
                     on_frame_done(index, count)
                 if frame_type == "Light":
                     await self._refocus_if_due(self.last_sub_frame)
         finally:
+            if stacking:
+                await self._finish_stacking()
             clear_series_progress()
         if count > 1 and not self.stop_requested and self.series_done == count:
             label = f"{duration:g} s {frame_type}" + (f", {filter_name}" if filter_name else "")
@@ -451,10 +488,12 @@ class ImagingService:
         try:
             hfr, stars = None, 0
             if monitor.settings.hfr_enabled:
-                from galileo.autofocus import _measure_stars
                 from galileo.core.compute import run_cpu
-                hfr, stars = await run_cpu(_measure_stars, frame)    # every frame, off the UI thread (SEP holds the GIL)
-                self.last_hfr = float(hfr) if stars else None
+                from galileo.star_measure import measure_stars
+                # every frame, off the UI thread (SEP holds the GIL)
+                measured = await run_cpu(measure_stars, frame, **self.measure_options())
+                hfr, stars = measured.hfr, measured.stars_used
+                self.last_hfr = hfr
             temperature = self._read_refocus_temperature(monitor)
             reason = monitor.check(hfr, stars, temperature)
             if reason is None:
@@ -578,9 +617,9 @@ class ImagingService:
         stacking = self.live_stack_enabled
         solving = stacking and solver is not None
         if stacking:
-            self._stack_dark, self._stack_dark_name = self.subtract_dark, ""
+            self._stack_dark, self._stack_dark_name, self._stack_flat_name = self.subtract_dark, "", ""
             from galileo.mosaic_place import MosaicSky
-            self.mosaic_stacker = MosaicStacker(mosaic.cols, mosaic.rows, mosaic.overlap_pct,
+            self.mosaic_stacker = get_processing_service().mosaic_stacker(mosaic.cols, mosaic.rows, mosaic.overlap_pct,
                                                 sky=MosaicSky.from_mosaic(mosaic))
             self.stack_started = None
         solve_tasks: list = []
@@ -705,27 +744,66 @@ class ImagingService:
         assert self.mosaic_stacker is not None  # noqa: S101 -- type narrowing
         if self.stack_started is None:
             self.stack_started = self.last_shot.get("started")
+        await self._detect_bayer_pattern()       # before the frame is prepared: a colour one is debayered
         canvas = await self.mosaic_stacker.add_async(pane_index, self._frame_for_stack(),
                                                       self.last_shot.get("duration", 0.0))
         if canvas is not None:
             self.current_frame = canvas
             if self._stack_dark_name:
                 self._subtracted_stack = canvas
-            await self._detect_bayer_pattern()
             self._queue_display(redraw=True)       # the canvas is the same array, filled further
 
-    async def _stack_current_frame(self) -> None:
-        """Add the frame just captured to the live stack and show the stack in its place."""
+    async def _queue_stack_frame(self) -> None:
+        """Take the frame just captured up for the live stack, without keeping the next exposure waiting
+        (IMG-160). When stacking has fallen :data:`LIVE_STACK_QUEUE_LIMIT` frames behind, it is passed over."""
+        import asyncio
         if self.stack_started is None:
             self.stack_started = self.last_shot.get("started")
-        await self.stacker.add_async(self._frame_for_stack(), self.last_shot.get("duration", 0.0))
-        stacked = self.stacker.result
-        if stacked is not None:
-            self.current_frame = stacked
+        sub = self.current_frame
+        await self._detect_bayer_pattern()
+        if sub is None or self._stack_waiting >= LIVE_STACK_QUEUE_LIMIT:
+            if sub is not None:
+                self.stacker.skipped += 1
+                logger.info("Live stack: still busy with earlier frames; this one was skipped.")
+        else:
+            prepare = self._stack_preparation(sub)
+            self._stack_waiting += 1
+            self._stack_tail = asyncio.create_task(
+                self._stack_frame(self._stack_tail, prepare, self.last_shot.get("duration", 0.0)))
+        if self._stack_result is not None:
+            self.current_frame = self._stack_result        # the screen keeps showing the stack, not the sub
+
+    async def _stack_frame(self, previous, prepare, duration: float) -> None:
+        """Calibrate one frame and add it to the stack, after the one before it, and show the result."""
+        import asyncio
+        try:
+            if previous is not None:
+                await previous
+            frame = await asyncio.to_thread(prepare)
+            await self.stacker.add_async(frame, duration)
+            stacked = self.stacker.result
+            if stacked is None:
+                return
+            self.current_frame = self._stack_result = stacked
             if self._stack_dark_name:
                 self._subtracted_stack = stacked
-            await self._detect_bayer_pattern()
             self._queue_display()
+            self._announce_frame()
+        except Exception:
+            logger.exception("Could not add a frame to the live stack")
+            self.stacker.rejected += 1
+        finally:
+            self._stack_waiting -= 1
+
+    async def _finish_stacking(self) -> None:
+        """Wait for the frames taken up, then let go of what aligned them."""
+        import asyncio
+        tail, self._stack_tail = self._stack_tail, None
+        if tail is not None:
+            await tail
+        await asyncio.to_thread(self.stacker.close)
+        if self._stack_result is not None:
+            self.current_frame = self._stack_result
 
     # --- The stack (IMG-160, IMG-180) --------------------------------------
 
@@ -753,6 +831,9 @@ class ImagingService:
         meta["total_exposure_s"] = self.active_stacker.total_exposure_s
         if self._stack_dark_name:
             meta["dark_master"] = self._stack_dark_name
+        if self._stack_flat_name:
+            meta["flat_master"] = self._stack_flat_name
+        meta.update(getattr(self.active_stacker, "engine_cards", {}))
         if self.stack_started is not None:
             meta["date_obs_utc"] = _fits_time(self.stack_started)      # the stack covers from the first sub
         return meta
@@ -952,6 +1033,7 @@ class ImagingService:
         self.current_frame = data
         self.last_saved_array = data
         self._announce_flat_adu(data, frame_type, duration, filter_name)
+        await self._announce_frame_taken(data)
 
         if data is not None and analyse:
             if self.subtract_dark:
@@ -975,6 +1057,25 @@ class ImagingService:
 
             await asyncio.to_thread(_write)
             self.last_saved_path = p
+
+    async def _announce_frame_taken(self, data) -> None:
+        """Publish :class:`~galileo.bus.FrameTakenEvent` (IMG-270). Never costs the capture anything if it fails."""
+        from galileo.bus import FrameTakenEvent, get_bus
+
+        if data is None:
+            return
+        try:
+            bus = get_bus()
+            if not bus.has_subscribers(FrameTakenEvent):
+                return
+            await self._detect_bayer_pattern()
+            metadata = self.frame_metadata()
+            pattern = self.bayer_pattern or (self.fallback_bayer_pattern if self.debayer_override else None)
+            if pattern and self.binning <= 1 and self.binning_y <= 1:
+                metadata["bayer_pattern"] = pattern
+            bus.publish(FrameTakenEvent("imaging", frame=data, metadata=metadata, max_adu=self.camera_max_adu))
+        except Exception:
+            logger.exception("Could not announce the frame taken")
 
     async def _read_gain_offset(self) -> dict:
         """The camera's own gain and offset after an exposure; ``None`` for either it can't report."""
@@ -1035,8 +1136,32 @@ class ImagingService:
         if rebuild:
             self._rebuild_preview()
 
+    def measure_options(self) -> dict:
+        """What the star measurement needs to know about the frames this service captures: the colour
+        mosaic (not when binned), the camera's largest value and the matching dark master."""
+        options: dict = {}
+        binned = self.binning > 1 or self.binning_y > 1
+        pattern = self.bayer_pattern
+        if pattern is None and self.debayer_override:     # the user says it is colour and it reports nothing
+            from galileo.debayer import DEFAULT_PATTERN
+            pattern = self.fallback_bayer_pattern or DEFAULT_PATTERN
+        if pattern and not binned:
+            options["bayer_pattern"] = pattern
+        if self.camera_max_adu:
+            options["saturation"] = self.camera_max_adu
+        if self.last_shot and self.current_frame is not self._subtracted_stack:
+            from galileo.dark_master import dark_path_for
+            rig = (self.frame_context.get("telescope"), self.frame_context.get("instrument"))
+            path = dark_path_for(rig, self.last_shot.get("duration"), self.binning, self.binning_y)
+            if path:
+                options["dark_path"] = path
+        return options
+
     async def _detect_bayer_pattern(self) -> None:
-        """Ask the camera whether it is a colour one, and set :attr:`bayer_pattern` to match."""
+        """Ask the camera whether it is a colour one, and set :attr:`bayer_pattern` to match. Its largest
+        pixel value is read at the same time, for the star measurement."""
+        from galileo.star_measure import camera_measure_options
+        self.camera_max_adu = (await camera_measure_options(self._camera)).get("saturation")
         getter = getattr(self._camera, "get_bayer_pattern", None)
         pattern = None
         if getter is not None:
@@ -1150,8 +1275,9 @@ class ImagingService:
     def _lookup_dark(self, frame) -> tuple:
         """``(dark or None, note)`` for *frame*, taken as the last shot was."""
         meta = self.frame_metadata()
-        return dark_for_frame(meta.get("telescope"), meta.get("instrument"), self.last_shot.get("duration"),
-                              meta.get("binning_x", 1), meta.get("binning_y", 1), frame.shape)
+        dark, note = dark_for_frame(meta.get("telescope"), meta.get("instrument"), self.last_shot.get("duration"),
+                                    meta.get("binning_x", 1), meta.get("binning_y", 1), frame.shape)
+        return dark, note.replace("Subtract dark:", "Calibrate:")     # this screen's name for the box
 
     def _dark_subtracted(self, frame, wanted: bool):
         """*frame* with its dark master taken off, for the solver or a stack, when *wanted* and one fits;
@@ -1162,15 +1288,37 @@ class ImagingService:
 
     def _frame_for_stack(self):
         """The sub just captured, as it goes into the live stack or mosaic."""
-        frame = self.current_frame
-        if not self._stack_dark or frame is None or not self.last_shot:
-            return frame
-        dark, note = self._lookup_dark(frame)
-        self.dark_note = note
-        if dark is None:
-            return frame
-        self._stack_dark_name = note.partition("(")[2].rpartition(")")[0] or "dark master"
-        return subtract(frame, dark)
+        return None if self.current_frame is None else self._stack_preparation(self.current_frame)()
+
+    def _stack_preparation(self, frame):
+        """What turns the sub *frame* into what is stacked: dark and flat calibrated (while the run subtracts
+        darks) and, for a colour camera, debayered. The masters are looked up now, on the calling thread; the
+        returned function only does the arithmetic, so it can run on any thread."""
+        dark = flat = None
+        if self._stack_dark and self.last_shot:
+            dark, note = self._lookup_dark(frame)
+            self.dark_note = note
+            if dark is not None:
+                self._stack_dark_name = note.partition("(")[2].rpartition(")")[0] or "dark master"
+                meta = self.frame_metadata()
+                flat = name = None
+                if str(meta.get("frame_type") or "Light").lower().startswith("light"):
+                    flat, name = flat_for_frame(meta.get("telescope"), meta.get("instrument"), meta.get("filter"),
+                                                meta.get("binning_x", 1), meta.get("binning_y", 1), frame.shape)
+                if flat is not None:
+                    self._stack_flat_name = name
+        binned = self.binning > 1 or self.binning_y > 1
+        pattern = None
+        if self.debayer_enabled and not binned and getattr(frame, "ndim", 0) == 2:
+            pattern = self.bayer_pattern or self.fallback_bayer_pattern or DEFAULT_PATTERN
+
+        def prepare():
+            prepared = frame if dark is None else subtract(frame, dark)
+            if flat is not None and flat.shape == prepared.shape:
+                prepared = prepared / flat
+            return prepared if pattern is None else debayer(prepared, pattern)
+
+        return prepare
 
     def resolve_dark_master(self) -> bool:
         """Find the dark master for the camera and optics of the frame on screen and load it, setting
@@ -1188,8 +1336,8 @@ class ImagingService:
             self.dark_note = f"Dark subtracted from the stacked frames ({self._stack_dark_name})."
             return False
         if frame is None or not shot:
-            self.dark_note = "Subtract dark: capture a frame first." if frame is None else \
-                "Subtract dark: the frame's exposure is unknown."
+            self.dark_note = "Calibrate: capture a frame first." if frame is None else \
+                "Calibrate: the frame's exposure is unknown."
             return False
         data, note = self._lookup_dark(frame)
         self.dark_note = note
@@ -1237,7 +1385,7 @@ class ImagingService:
             return
         (preview, note), stats, histogram = await asyncio.gather(
             asyncio.to_thread(self._render_preview, frame),
-            run_cpu(_compute_stats, frame),
+            run_cpu(_compute_stats, frame, self.measure_options()),
             asyncio.to_thread(_compute_histogram, frame),
         )
         self._display_seq += 1
@@ -1284,7 +1432,7 @@ class ImagingService:
             self.current_preview, self.debayer_note, self._shown_frame = preview, note, frame
         from galileo.bus import FrameDisplayReadyEvent, get_bus
         get_bus().publish(FrameDisplayReadyEvent("imaging", service=self))
-        stats = run_cpu_sync(_compute_stats, frame)
+        stats = run_cpu_sync(_compute_stats, frame, self.measure_options())
         histogram = _compute_histogram(frame)
         with self._display_lock:
             if seq <= self._displayed_seq:
@@ -1339,7 +1487,7 @@ class ImagingService:
             return self.frame_stats
         if self.display_pending():
             return self.frame_stats or {}       # the last frame's, rather than making the caller wait
-        return _compute_stats(self.current_frame)
+        return _compute_stats(self.current_frame, self.measure_options())
 
     # --- Histogram (IMG-030) ---------------------------------------------
 
@@ -1401,21 +1549,22 @@ def _auto_stretch(data, stretch_level: int = DEFAULT_STRETCH_LEVEL):
         return None
 
 
-def _compute_stats(data) -> dict:
+def _compute_stats(data, measure_options: dict | None = None) -> dict:
     try:
         import numpy as np
-        from galileo.autofocus import _compute_hfr
+        from galileo.star_measure import measure_stars
+        stars = measure_stars(data, **(measure_options or {}))
         d = data.astype(np.float32)
         return {
             "mean": float(np.mean(d)),
             "median": float(np.median(d)),
             "min": float(np.min(d)),
             "max": float(np.max(d)),
-            "star_count": 0,
-            "hfr": _compute_hfr(d),
+            "star_count": stars.stars_detected,
+            "hfr": stars.hfr,
         }
     except Exception:
-        return {"mean": 0, "median": 0, "min": 0, "max": 0, "star_count": 0, "hfr": 0}
+        return {"mean": 0, "median": 0, "min": 0, "max": 0, "star_count": 0, "hfr": None}
 
 
 def _compute_histogram(data) -> dict:
@@ -1442,6 +1591,10 @@ def _save_fits(data, path: Path, object_name: str = "", metadata: dict | None = 
     try:
         from galileo.metadata import FitsMetadataWriter
         meta = dict(metadata or {})
+        if getattr(data, "ndim", 0) == 3 and data.shape[-1] == 3:     # a colour stack: FITS wants planes first
+            import numpy as np
+            data = np.moveaxis(data, -1, 0)
+            meta.pop("bayer_pattern", None)
         if object_name and "object" not in meta:
             meta["object"] = object_name
         FitsMetadataWriter(output_dir=path.parent).write(data, meta, filename=path.name, bitpix=bitpix)

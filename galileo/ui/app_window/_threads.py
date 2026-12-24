@@ -343,6 +343,20 @@ class _FilterMoveThread(_QThreadBase):
         self.finished_ok.emit()
 
 
+class _CallThread(_QThreadBase):
+    """Runs a blocking call off the Qt UI thread and reports what it returned: a focuser move returns only once
+    the focuser has stopped, which can take a minute. The call must handle its own exceptions."""
+
+    done = Signal(object)
+
+    def __init__(self, call, parent=None) -> None:
+        super().__init__(parent)
+        self._call = call
+
+    def run(self) -> None:
+        self.done.emit(self._call())
+
+
 class _ResumeTrackingThread(_QThreadBase):
     """Waits for a slew to finish and then starts tracking at the target's rate (EQP-MNT-050).
 

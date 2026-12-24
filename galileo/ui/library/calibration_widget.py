@@ -22,6 +22,9 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
                                QSpinBox, QVBoxLayout, QWidget)
 from galileo.ui import fonts
+from galileo.processing.types import SIRIL_FAILED_MARKER
+from galileo.ui import processing_page
+from galileo.ui.processing_page import EngineStatusLabel
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +73,7 @@ class CalibrationWidget(QWidget):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet(f"font-size: {fonts.px(16)}px; font-weight: bold; margin: 10px;")
         layout.addWidget(title)
+        layout.addWidget(EngineStatusLabel())
 
         self.parameters_box = QGroupBox("Parameters")
         columns = QHBoxLayout(self.parameters_box)
@@ -209,11 +213,12 @@ class CalibrationWidget(QWidget):
     def _update_preview(self, *_) -> None:
         self.preview_label.setText("Command: galileo-auto-calibration " + subprocess.list2cmdline(self.arguments()))
 
-    def command(self) -> tuple[str, list[str]]:
-        """The program and arguments to start."""
+    def command(self, *, internal: bool = False) -> tuple[str, list[str]]:
+        """The program and arguments to start; *internal* keeps Siril out of this run."""
+        arguments = [*self.arguments(), "--internal"] if internal else self.arguments()
         if getattr(sys, "frozen", False):
-            return sys.executable, [FROZEN_SWITCH, *self.arguments()]
-        return sys.executable, ["-u", "-m", "galileo.commands.auto_calibration", *self.arguments()]
+            return sys.executable, [FROZEN_SWITCH, *arguments]
+        return sys.executable, ["-u", "-m", "galileo.commands.auto_calibration", *arguments]
 
     def is_running(self) -> bool:
         return self._process is not None
@@ -226,12 +231,12 @@ class CalibrationWidget(QWidget):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
 
-    def run(self) -> None:
+    def run(self, *, internal: bool = False) -> None:
         if self.is_running():
             return
         if self.operation() == "clear-masters" and not self.dry_run_check.isChecked() and not self._confirm_clear():
             return
-        program, args = self.command()
+        program, args = self.command(internal=internal)
         process = QProcess(self)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         environment = QProcessEnvironment.systemEnvironment()
@@ -245,6 +250,7 @@ class CalibrationWidget(QWidget):
         process.errorOccurred.connect(self._failed)
         self._process = process
         self._decoder.reset()
+        self._run_output: list[str] = []
         self._append(self.preview_label.text() + "\n")
         self._set_running(True)
         self.status_label.setText("Running...")
@@ -279,7 +285,9 @@ class CalibrationWidget(QWidget):
     def _read_output(self) -> None:
         if self._process is not None:
             data = bytes(self._process.readAllStandardOutput().data())
-            self._append(self._decoder.decode(data).replace("\r\n", "\n"))
+            text = self._decoder.decode(data).replace("\r\n", "\n")
+            self._run_output.append(text)
+            self._append(text)
 
     def _finished(self, exit_code: int, exit_status) -> None:
         if self._process is None:
@@ -295,6 +303,9 @@ class CalibrationWidget(QWidget):
         else:
             status = f"Failed (exit code {exit_code})"
         self._end(status)
+        found = "".join(self._run_output).rpartition(SIRIL_FAILED_MARKER)
+        if found[1] and not stopped and processing_page.offer_internal_engine(self, found[2].split("\n")[0]):
+            self.run(internal=True)
 
     def _failed(self, error) -> None:
         # Every other error is followed by `finished`; a process that never started is not.

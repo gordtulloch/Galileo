@@ -11,6 +11,37 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-24 — Library settings save as they are edited — Status: Pending
+
+The settings screen has no Save button: text boxes save when editing finishes, check boxes, lists and number boxes
+when changed. Reset to Defaults asks for confirmation, then saves, and also clears the temporary folder. The "Settings
+saved successfully" message box is gone, and the keychain is written only when the SFTP password changed.
+`galileo/ui/library/config_widget.py`. It uses Galileo's `galileo/ui/app_window/_autosave.py`, which AstroFiler
+would need a copy of.
+
+## 2026-12-24 — Grey backgrounds on Library screens — Status: Nothing to port
+
+`galileo/ui/library/pages.py` restyles each screen when its page adopts it, so Galileo's background picture shows
+through. This depends on Galileo's theme and main window, which AstroFiler does not have.
+
+## 2026-12-23 — Calibration, master and stacking fixes; processing service — Status: Pending
+
+Port the fixes; the service itself (`galileo/processing/`, which wraps these functions) is Galileo's.
+
+1. **Light calibration** (`light_calibration.py`): subtract the dark, or the bias only when there is no dark. Subtract
+   flat-dark, else bias, from a flat only if it lacks `FLATCORR`. Write float32 with no positive shift. A master that
+   cannot be applied is not recorded in the header; none applicable is an error.
+2. **One implementation:** `calibrate_catalogued_light` catalogs the `cal_` file as its own record and soft-deletes
+   the source; the Sessions screen's own `_calibrate_light_file`, `_load_master_arrays` and `_find_session_masters`
+   are removed. A forced redo starts from `fitsFileOriginalFile`. `get_session_master_frames` ignores soft-deleted
+   masters; statistics ignore soft-deleted files.
+3. **`is_calibrated(record)`** (`utils.py`): distrust a calibrated flag that has a calibration date, no original file
+   and no `CALIBRAT`/`CALMETOD`/`DARKMAST` in the file.
+4. **Masters** (`master_stacking.py`): scale flats by their medians in *both* passes (every pixel was being rejected);
+   bias/dark/flat-dark masters are float32. `_create_master_simple_average` (unused) removed.
+5. **Stacks:** `IMAGETYP = STACK`, skipped at ingest (`file_processing.py`); photometric stacking reads the image
+   from whichever HDU holds it.
+
 ## 2026-12-19 — Remove iTelescope downloading — Status: Pending
 
 **Change:** iTelescope downloads no longer work by any method, so the source is gone: the Download dialog entry, the
@@ -163,3 +194,43 @@ Not changed (noted): `_prepare_flat_dark` subtracts the bias from the flat-dark 
 *uncorrected* flat, which leaves the bias in that flat. Masters made after this change avoid it.
 
 **Galileo files:** `galileo/library/core/master_manager.py`, `light_calibration.py`, `auto_calibration.py`.
+
+---
+
+## 2026-12-23 — masters and light calibration can run on Siril
+
+**What changed.** Master combining and light-calibration arithmetic can be done by an external `siril-cli` (Galileo's
+`galileo/processing/`, not part of the Library). The Library changes that make that possible:
+
+1. **`add_master_cards`** (`master_stacking.py`): the master header cards are written by one function, used by both
+   engines.
+2. **`calibrate_light_frame`** (`light_calibration.py`): takes `compute(light, subtrahend, divisor)` and `method`;
+   choosing masters and writing the file are unchanged. `_subtract_master`/`_apply_flat_master` became
+   `_read_subtrahend`/`_flat_divisor`, which return what to subtract or divide by rather than applying it.
+3. **`calibrate_catalogued_light`**: an engine failure on one frame is returned as that frame's error.
+4. Masters and Sessions screens offer to repeat a failed job internally; `auto_calibration` gained `--internal`.
+
+**Back-port note.** Item 1 and the split in item 2 are harmless tidying upstream; 3 and 4 only matter with a second
+engine.
+
+**Galileo files:** `galileo/library/core/master_stacking.py`, `light_calibration.py`, `galileo/ui/library/`,
+`galileo/commands/auto_calibration.py`.
+
+---
+
+## 2026-12-24 — one Stack action; light stacking moved out of the master stacker
+
+**What changed.**
+
+1. **One Stack action** (`ui/library/sessions_stacking.py`, `sessions_menu.py`) replaces Stack and Stack (photometric),
+   and takes several sessions of one object and filter.
+2. **Light stacking left `master_stacking.py`**: `register_light_frame`, `_create_light_stack_photometric_mean` and the
+   light branches of `_create_master_sigma_clip` are gone. Their replacement is `galileo/processing/stacking.py`, which
+   debayers colour frames before registering, matches exposure and sky, leaves out frames it cannot align, and rejects
+   by frame count.
+
+**Back-port note.** The colour fix (debayer before registration) and not stacking unaligned frames apply upstream too.
+
+**Galileo files:** `galileo/library/core/master_stacking.py`, `galileo/processing/stacking.py`, `galileo/ui/library/`,
+`galileo/commands/stack.py`, `variable_star_photometry.py`.
+

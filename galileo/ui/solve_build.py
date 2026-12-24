@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QScrollArea, QFrame, QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QRadioButton, QSpinBox, QSplitter, QTableWidget, QTabWidget, QVBoxLayout, QWidget
 from galileo.platesolve import SolveAction
+from galileo.polaralign import DEFAULT_TARGET_ARCSEC, MAX_TARGET_ARCSEC, MIN_TARGET_ARCSEC
 from galileo.ui._image_view import build_zoom_toolbar
 from galileo.ui.frame_layout import FrameLayoutChoice
 from galileo.ui.solve_widgets import PolarTargetPlot, SolveErrorPlot, SolveImageView
@@ -428,12 +429,17 @@ class SolveBuildMixin(_MixinBase):
         self.polar_end_btn.setEnabled(False)
         self.polar_end_btn.clicked.connect(self.end_polar_alignment)
         controls.addWidget(self.polar_end_btn)
+        self.polar_verify_btn = QPushButton("Verify")
+        self.polar_verify_btn.setToolTip("Measure the polar axis afresh. Do not touch the adjusters while it runs.")
+        self.polar_verify_btn.setEnabled(False)
+        self.polar_verify_btn.clicked.connect(self.verify_polar_alignment)
+        controls.addWidget(self.polar_verify_btn)
         controls.addWidget(QLabel("Rotate:"))
         self.polar_step_spin = QSpinBox()
-        self.polar_step_spin.setRange(10, 90)
+        self.polar_step_spin.setRange(10, 30)
         self.polar_step_spin.setValue(30)
         self.polar_step_spin.setSuffix("°")
-        self.polar_step_spin.setToolTip("How far the mount turns in RA between the three measuring frames. Smaller turns give noisier results.")
+        self.polar_step_spin.setToolTip("How far the mount turns in RA between the four measuring positions. Smaller turns give noisier results.")
         controls.addWidget(self.polar_step_spin)
         self.polar_direction = QComboBox()
         self.polar_direction.addItem("East", "east")
@@ -441,6 +447,16 @@ class SolveBuildMixin(_MixinBase):
         self.polar_direction.setProperty("helpKey", "direction")
         self.polar_direction.setToolTip("Which way the RA axis turns. Pick the side with clear sky and room before a mount limit.")
         controls.addWidget(self.polar_direction)
+        controls.addWidget(QLabel("Target accuracy:"))
+        self.polar_target_spin = QSpinBox()
+        self.polar_target_spin.setRange(int(MIN_TARGET_ARCSEC), int(MAX_TARGET_ARCSEC))
+        self.polar_target_spin.setValue(int(DEFAULT_TARGET_ARCSEC))
+        self.polar_target_spin.setSingleStep(15)
+        self.polar_target_spin.setSuffix("″")
+        self.polar_target_spin.setProperty("helpKey", "target accuracy")
+        self.polar_target_spin.setToolTip("How close to the pole you want the polar axis. Takes effect at the next start.")
+        self.polar_target_spin.valueChanged.connect(self._on_polar_target_changed)
+        controls.addWidget(self.polar_target_spin)
         self.polar_refraction = QCheckBox("Refraction")
         self.polar_refraction.setChecked(True)
         self.polar_refraction.setToolTip(
@@ -471,6 +487,11 @@ class SolveBuildMixin(_MixinBase):
         self.polar_reading.setWordWrap(True)
         self.polar_reading.setProperty("helpKey", "reading")
         layout.addWidget(self.polar_reading)
+        self.polar_verify_note = QLabel("")
+        self.polar_verify_note.setWordWrap(True)
+        self.polar_verify_note.setProperty("helpKey", "verify advice")
+        self.polar_verify_note.setVisible(False)
+        layout.addWidget(self.polar_verify_note)
         self.polar_warning = QLabel("")
         self.polar_warning.setWordWrap(True)
         self.polar_warning.setProperty("helpKey", "pointing warning")

@@ -1306,6 +1306,11 @@ class _FakePolarWorkflow:
         self.settings = None
         self.stopped = False
         self.on_frame = None
+        self.can_verify, self.verifies = True, 0
+
+    def request_verify(self):
+        self.verifies += 1
+        return True
 
     def stop(self):
         self.stopped = True
@@ -1326,7 +1331,10 @@ class _FakePolarWorkflow:
             geometry = TargetGeometry((total / 60.0, -1.5), (4.0, 2.0), (4.0 + total / 60.0 / 0.5, 2.0 - 3.0), 0.5)
             self.on_progress(PolarAlignProgress("adjusting", "Polar axis moved", step=3, error=error,
                                                 target_offset=(total / 60.0, -1.5), geometry=geometry,
-                                                reading=reading, warnings=("Poor",),
+                                                reading=reading, warnings=("Poor",), can_verify=True,
+                                                verify_reason="Close." if total < 60 else "",
+                                                measured_total_arcsec=900.0,
+                                                measured_total_at=dt.datetime.fromtimestamp(999_999, dt.UTC),
                                                 measured_at=dt.datetime.fromtimestamp(1_000_000 + reading, dt.UTC)))
         await asyncio.get_running_loop().run_in_executor(None, self.gate.wait, 5)
 
@@ -1362,7 +1370,9 @@ async def test_tc_csurf_145_polar_alignment_runs_live_and_stops(registry, bus):
     polar = EnginePolar(devices, SimpleNamespace(is_running=lambda pier: False), state, factory=factory, frames=frames)
     register_polar_operations(registry, polar)
     cat = {o["name"]: o for o in registry.catalogue("p1")["operations"] if o["name"].startswith("polar.")}
-    assert set(cat) == {"polar.start", "polar.stop", "polar.status"}
+    assert set(cat) == {"polar.start", "polar.stop", "polar.status", "polar.verify"}
+    assert cat["polar.verify"]["needs_lease"] and cat["polar.verify"]["class"] == cat["polar.stop"]["class"]
+    assert not cat["polar.verify"]["available"] and "not running" in cat["polar.verify"]["reason"]
     assert cat["polar.start"]["long_running"] and cat["polar.start"]["needs_lease"]
     assert cat["polar.status"]["class"] == "read"
 
@@ -1392,6 +1402,16 @@ async def test_tc_csurf_145_polar_alignment_runs_live_and_stops(registry, bus):
     assert picture["measured_at"] == 1_000_003.0
     assert picture["log"] == ["Moving the mount to the zenith to start…"]
 
+    # The contract's fields, and what a client with no Verify button is told while Verify is recommended.
+    assert picture["target_arcsec"] == 60.0 and picture["measuring_for"] == "start"
+    assert picture["verify"] == {"recommended": True, "reason": "Close.", "total_arcsec": 900.0,
+                                 "measured_at": 999_999.0}
+    assert picture["message"].endswith("Without a Verify button: stop, then start polar alignment again.")
+    assert picture["error"]["uncertainty_arcsec"] is None
+    for guide in picture["error"]["guides"]:
+        assert guide["amount"] and guide["within_error"] is False and (guide["done"] or guide["direction"])
+    assert (await registry.invoke("polar.verify", {}, "p1", "web")).ok and made[0].verifies == 1
+
     second = await registry.invoke("polar.start", {}, "p1", "web")
     assert second.status == "unavailable" and "already running" in second.reason
     live = (await registry.invoke("polar.status", {}, "p1", "web")).value
@@ -1402,6 +1422,9 @@ async def test_tc_csurf_145_polar_alignment_runs_live_and_stops(registry, bus):
     done = (await registry.invoke("polar.status", {}, "p1", "web")).value
     assert done["running"] is False and done["phase"] == "finished" and done["stopped"] is True
     assert done["error"]["total_arcsec"] == 30.0                                            # the last picture is kept
+    assert done["verify"]["recommended"] is False and "Verify button" not in done["message"]
+    assert (await registry.invoke("polar.verify", {}, "p1", "web")).status == "unavailable"
+    assert (await registry.invoke("polar.start", {"target_arcsec": 5}, "p1", "web")).status == "invalid"
 
 
 @pytest.mark.requirement("TC-CSURF-145")

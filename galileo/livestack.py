@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 
 # Live stacking engages only for a run longer than this: below it there is nothing to stack.
 LIVE_STACK_MIN_FRAMES = 3
+# How many captured frames may be waiting to be stacked before further ones are passed over.
+LIVE_STACK_QUEUE_LIMIT = 4
 
 ASTROALIGN = "astroalign"
 TRANSLATION = "translation"
@@ -129,12 +131,23 @@ class LiveStacker:
         self.rejected: int = 0               # frames that could not be added (wrong shape)
         self.total_exposure_s: float = 0.0   # integration time the stack represents
         self.method: str = ""                # how the last frame was registered
+        self.skipped: int = 0                # frames passed over because capture had got ahead
+        self.note: str = ""                  # why the stack is not what was asked for, for the page to show
         self._sum: np.ndarray | None = None
         self._counts: np.ndarray | None = None
 
     def reset(self) -> None:
         """Forget the stack, so the next frame starts a new one."""
         self.__init__()
+
+    def close(self) -> None:
+        """Free whatever was held to align frames. The stack stays, and more frames can still be added."""
+
+    @property
+    def engine_cards(self) -> dict[str, str]:
+        """The engine that aligned the stack, for its header."""
+        from galileo import __version__
+        return {"processing_engine": "Internal", "processing_version": __version__}
 
     def add(self, frame: np.ndarray | None, exposure_s: float = 0.0) -> bool:
         """Register *frame* onto the reference and add it to the stack. Returns whether it went in.
@@ -205,6 +218,10 @@ class LiveStacker:
         text = f"Stacked {self.frames} frames, {self.total_exposure_s:g}s total{how}"
         if self.rejected:
             text += f"; {self.rejected} not stacked"
+        if self.skipped:
+            text += f"; {self.skipped} skipped to keep up with capture"
+        if self.note:
+            text += f". {self.note}"
         return text
 
 

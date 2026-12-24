@@ -86,7 +86,7 @@ async def test_tc_prev_010_statistics_report_stars_hfr_and_fwhm(svc):
     """PREV-010: the star count, HFR and FWHM come from SEP on the frame, not from the preview."""
     p = await svc.render("current", PreviewParams(stats=True, max_size=200))
     assert p.stats["star_count"] >= 8 and 0.5 < p.stats["hfr"] < 6
-    assert p.stats["fwhm"] == pytest.approx(p.stats["hfr"] * 2.355 / 1.253)
+    assert p.stats["fwhm"] == pytest.approx(p.stats["hfr"] * 2.0)
 
 
 @pytest.mark.requirement("TC-PREV-010")

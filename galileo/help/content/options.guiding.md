@@ -1,11 +1,7 @@
 <!-- order: 92 -->
 # Guiding settings
 
-How PHD2 dithers and settles. These are used by the Guiding screen's Guide and Dither buttons and by guide starts and dithers in a session, and apply from the next command. They are saved for the whole application. PHD2's host and port are set on the Guiding screen.
-
-## Save
-
-Saves the values below. Changes are not stored until you click Save.
+How PHD2 dithers and settles. These are used by the Guiding screen's Guide and Dither buttons and by guide starts and dithers in a session, and apply from the next command. Each change is saved as you make it, for the whole application. PHD2's host and port are set on the Guiding screen.
 
 ## Dither amount
 

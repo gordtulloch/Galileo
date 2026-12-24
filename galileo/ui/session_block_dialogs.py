@@ -497,6 +497,31 @@ def _edit_dark_capture_block(parent, block, region, window) -> bool:
     return True
 
 
+def _edit_stack_block(parent, block, region, window) -> bool:
+    """Which finishing recipe, if any, to apply to the stacks (PROC-140, PROC-160)."""
+    from galileo.processing.recipes import load_recipes
+
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Stack Parameters")
+    form = QFormLayout(dialog)
+    recipe_combo = QComboBox()
+    recipe_combo.setObjectName("recipe_combo")
+    recipe_combo.addItem("None (linear stack only)", "")
+    for recipe in load_recipes():
+        recipe_combo.addItem(recipe.name, recipe.name)
+    recipe_combo.setCurrentIndex(max(recipe_combo.findData(block.recipe), 0))
+    recipe_combo.setToolTip("Finishing steps to apply to each stack, keeping the linear one. Needs Siril.")
+    form.addRow("Finishing recipe", recipe_combo)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    form.addRow(buttons)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return False
+    block.recipe = recipe_combo.currentData()
+    return True
+
+
 def _edit_for_filter_block(parent, block, region, window) -> bool:
     """Pick the filters the loop iterates over, from the active filter wheel's own
     names (plus any already on the block, e.g. from a template made on other kit)."""
@@ -655,6 +680,7 @@ _EDITORS: dict[type, Callable[..., bool]] = {
     sessions_mod.GuideStartBlock: _edit_guide_start_block,
     sessions_mod.FlatCaptureBlock: _edit_flat_capture_block,
     sessions_mod.DarkCaptureBlock: _edit_dark_capture_block,
+    sessions_mod.StackBlock: _edit_stack_block,
     sessions_mod.NotificationBlock: _edit_notification_block,
     sessions_mod.ForFilterBlock: _edit_for_filter_block,
     sessions_mod.ForObjectBlock: _edit_for_object_block,

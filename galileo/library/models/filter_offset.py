@@ -30,6 +30,7 @@ class FilterOffsetRecord(BaseModel):
     measurement_3 = pw.IntegerField(null=True)
     measurement_4 = pw.IntegerField(null=True)
     offset_steps = pw.IntegerField(null=True)
+    stale_offset_steps = pw.IntegerField(null=True)     # a wrong-signed offset awaiting re-measurement (047)
 
     class Meta:
         table_name = "filter_offsets"

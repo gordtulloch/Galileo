@@ -1,11 +1,11 @@
 <!-- order: 96 -->
 # Outreach
 
-Lets visitors at a star party watch the live image on their own phones. An outreach event is **off until you open it**, lasts the time you set, and then ends by itself. While it is open, visitors join the guest Wi-Fi, scan a code and see the image from the Piers you offer; they cannot control anything, and they never see the file's details (location, camera, settings). Nothing about an event is saved: closing it, turning Connect Link off or restarting Galileo ends it for everyone. Connect Link must be turned on first (Options > Connect Link).
+Lets visitors at a star party watch the live image on their own phones. An outreach event is **off until you open it**, lasts the time you set, and then ends by itself. While it is open, visitors join the guest Wi-Fi, scan a code and see the image from the Piers you offer; they cannot control anything, and they never see the file's details (location, camera, settings). The options below are saved as you change them. Nothing about an event is saved: closing it, turning Connect Link off or restarting Galileo ends it for everyone. Connect Link must be turned on first (Options > Connect Link).
 
 ## Event duration
 
-How long the next event lasts when you press **Open event**, 5 minutes to 24 hours. It starts from the default duration you save below.
+How long the next event lasts when you press **Open event**, 5 minutes to 24 hours. It starts from the default duration set below.
 
 ## Open event
 
@@ -66,7 +66,3 @@ Tick the Piers visitors may watch. Visitors see only the Observatory and Pier na
 ## Surfaces
 
 The ways visitors can join, supplied by installed plugins (for example a phone app or a web page). Tick the ones to offer. With none installed the list is empty.
-
-## Save
-
-Saves the options above.

@@ -115,11 +115,18 @@ Draws a marker for where each Pier's telescope is pointing right now, so you can
 
 ## Catalogs
 
-Which deep-sky catalogs are drawn: Messier, Caldwell, NGC and IC, with the number of objects in each. Press **+** to add one, or **×** beside a catalog to remove it.
+Which catalogs are drawn, with the number of objects in each: Messier, Caldwell, NGC and IC, and any a plugin adds. Press **+** to add one, or **×** beside a catalog to remove it.
+
+With the VSTarget plugin enabled there are two variable star catalogs, drawn as orange ringed dots (plain dots when more than a thousand are in view, and named when 150 or fewer are). They are not affected by the magnitude sliders. Click one, or search for it, to go to it, add it to a session or save it as a target.
+
+- **AAVSO targets**: the AAVSO Target Tool's list for the observing sections ticked on Science > VS Targets. It needs your Target Tool API key (Options > Plugins > VSTarget), and is downloaded again when more than a day old.
+- **VSX variables**: every star in AAVSO's Variable Star Index at least as bright as **VSX faintest magnitude** (Options > Plugins > VSTarget, 8 by default), from VizieR's copy. It is downloaded again after 30 days.
+
+A catalog is downloaded the first time you add it and shows "loading…" until it arrives. If it cannot be downloaded it shows "not loaded": hover over that for the reason (a failed search says it too). It is tried again when you come back to the Star Atlas, or when you remove it and add it again.
 
 ## Add catalog
 
-Choose another deep-sky catalog to draw on the map.
+Choose another catalog to draw on the map.
 
 ## Remove catalog
 

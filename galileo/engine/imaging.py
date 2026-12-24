@@ -129,7 +129,8 @@ class EngineImaging:
         if service.live_stack_enabled and service.series_total >= LIVE_STACK_MIN_FRAMES:   # shorter runs don't stack
             out["stack"] = {"enabled": True, "frames": stacker.frames, "requested": service.series_total,
                             "total_exposure_s": stacker.total_exposure_s, "method": getattr(stacker, "method", ""),
-                            "rejected": getattr(stacker, "rejected", 0)}
+                            "rejected": getattr(stacker, "rejected", 0),
+                            "skipped": getattr(stacker, "skipped", 0)}
         if service.current_frame is not None:
             out["frame"] = {"shape": list(getattr(service.current_frame, "shape", ())),
                             "stats": _plain(service.get_frame_stats()), "histogram": _plain(service.get_histogram()),

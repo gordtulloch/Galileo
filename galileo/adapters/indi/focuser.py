@@ -5,13 +5,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from collections.abc import Callable
 
 from galileo.adapters import indi_client as ic
 from galileo.adapters.indi._base import IndiAdapter
 from galileo.core.devices import DeviceCategory
-from galileo.exceptions import DevicePropertyError
+from galileo.exceptions import DeviceError, DevicePropertyError, DeviceTimeoutError, FocuserHalted
+from galileo.focuser_motion import ArrivalCheck, move_timeout
 from galileo.focuser_settings import (
     MODE_ABSOLUTE, MODE_PULSE, PULSE_MIN_MS, PULSE_RANGE_MAX, FocuserSettings, clamp_position,
 )
@@ -43,6 +46,9 @@ class IndiFocuserAdapter(IndiAdapter):
         self.travel_min: int | None = None
         self.travel_max: int | None = None
         self.position_listener: Callable[[int], None] | None = None
+        self._halts = 0             # counts halts, so a move in progress knows it was stopped
+
+    POLL_S = 0.05
 
     @property
     def pulse(self) -> bool:
@@ -129,10 +135,9 @@ class IndiFocuserAdapter(IndiAdapter):
         if self.pulse:
             await self._pulse_by(position - self.position)
         elif self._has("ABS_FOCUS_POSITION"):
-            self._set_num("ABS_FOCUS_POSITION", {"FOCUS_ABSOLUTE_POSITION": position})
-            self.position = position
+            await self._move_absolute(position)
         elif self._has("REL_FOCUS_POSITION"):
-            self._move_relative(position - self.position)
+            await self._move_relative(position - self.position)
         else:
             self._raise_no_motion_property()
 
@@ -142,18 +147,72 @@ class IndiFocuserAdapter(IndiAdapter):
         if self.pulse:
             await self._pulse_by(steps)
         elif self._has("REL_FOCUS_POSITION"):
-            self._move_relative(steps)
+            await self._move_relative(steps)
         elif self._has("ABS_FOCUS_POSITION"):
-            target = self.position + steps
-            self._set_num("ABS_FOCUS_POSITION", {"FOCUS_ABSOLUTE_POSITION": target})
-            self.position = target
+            await self._move_absolute(self.position + steps)
         else:
             self._raise_no_motion_property()
 
-    def _move_relative(self, steps: int) -> None:
+    async def _move_absolute(self, target: int) -> None:
+        seq0 = self._c().blob_seq(self.device_name, "ABS_FOCUS_POSITION")
+        timeout = move_timeout(target - self.position)
+        self._set_num("ABS_FOCUS_POSITION", {"FOCUS_ABSOLUTE_POSITION": target})
+        await self._wait_move("ABS_FOCUS_POSITION", seq0, timeout, target)
+
+    async def _move_relative(self, steps: int) -> None:
+        if not steps:
+            return
+        target = self.position + steps
+        seq0 = self._c().blob_seq(self.device_name, "REL_FOCUS_POSITION")
         self._select("FOCUS_MOTION", "FOCUS_OUTWARD" if steps >= 0 else "FOCUS_INWARD")
         self._set_num("REL_FOCUS_POSITION", {"FOCUS_RELATIVE_POSITION": abs(steps)})
-        self.position += steps
+        await self._wait_move("REL_FOCUS_POSITION", seq0, move_timeout(steps), target)
+
+    async def _wait_move(self, prop: str, seq0: int, limit_s: float, target: int) -> None:
+        """Wait until *prop* has left Busy and the focuser reports *target* (FOC-140).
+
+        *seq0* (taken before the command) keeps a state still reading Ok from before it from counting as
+        completion. Where the driver has no absolute position, *target* is taken as reached once not Busy."""
+        halts = self._halts
+        name = f"INDI focuser {self.device_name!r}"
+        check = ArrivalCheck(target, name)
+        started = time.monotonic()
+        self.is_moving = True
+        while True:
+            client = self._c()
+            if self._halts != halts:
+                self._refresh_position()
+                raise FocuserHalted(f"{name} was halted.")
+            state = client.get_state(self.device_name, prop)
+            answered = client.blob_seq(self.device_name, prop) > seq0
+            if answered or time.monotonic() - started >= self._ACK_GRACE_S:
+                if state == ic.ALERT:
+                    self.is_moving = False
+                    self._refresh_position()
+                    last = client.last_message(self.device_name) or "no message from driver"
+                    raise DeviceError(f"{name} move to {target} failed: {last}")
+                reported = self._num("ABS_FOCUS_POSITION", "FOCUS_ABSOLUTE_POSITION")
+                position = target if reported is None else int(reported)
+                if reported is not None:
+                    self.position = position
+                if check.arrived(position, state == ic.BUSY):
+                    self.position = position
+                    break
+            if time.monotonic() - started > limit_s:
+                await self.halt()
+                raise DeviceTimeoutError(f"{name} was still moving to {target} after {limit_s:.0f} s.")
+            await asyncio.sleep(self.POLL_S)
+        self.is_moving = False
+
+    async def halt(self) -> None:
+        """Stop a move in progress, where the driver offers ``FOCUS_ABORT_MOTION``."""
+        self._log_interaction("halt")
+        if not self._has("FOCUS_ABORT_MOTION"):
+            logger.warning("INDI focuser %r has no abort command; the motor runs on to its target.", self.device_name)
+            return
+        self._halts += 1
+        self._select("FOCUS_ABORT_MOTION", "ABORT")
+        self.is_moving = False
 
     async def _pulse_by(self, steps: int) -> None:
         """Run the motor for ``abs(steps)`` ms (outward if positive) and, once the driver reports the
@@ -172,12 +231,25 @@ class IndiFocuserAdapter(IndiAdapter):
                 self.device_name, ms, PULSE_MIN_MS,
             )
             return
+        halts = self._halts
         seq0 = self._c().blob_seq(self.device_name, "FOCUS_TIMER")
         self._select("FOCUS_MOTION", "FOCUS_OUTWARD" if steps > 0 else "FOCUS_INWARD")
+        started = time.monotonic()
         self._set_num("FOCUS_TIMER", {"FOCUS_TIMER_VALUE": ms})
         self.is_moving = True
+        waiting = asyncio.ensure_future(
+            self._wait_not_busy("FOCUS_TIMER", ms / 1000.0 + 15.0, "focuser pulse", after_seq=seq0))
         try:
-            await self._wait_not_busy("FOCUS_TIMER", ms / 1000.0 + 15.0, "focuser pulse", after_seq=seq0)
+            while not waiting.done():
+                await asyncio.wait({waiting}, timeout=self.POLL_S)
+                if self._halts != halts:
+                    # There is no readout, so the distance run before the halt is the time it ran for.
+                    ran = min(ms, int((time.monotonic() - started) * 1000))
+                    self.position += ran if steps > 0 else -ran
+                    self._notify_position()
+                    waiting.cancel()
+                    raise FocuserHalted(f"INDI focuser {self.device_name!r} was halted.")
+            await waiting
         finally:
             self.is_moving = False
         self.position += steps

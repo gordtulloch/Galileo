@@ -69,14 +69,10 @@ class AppWindowSettingsPagesMixin:
         add_point_btn.setToolTip("Add a new azimuth/altitude row to edit")
         remove_point_btn = QPushButton("Remove Selected")
         remove_point_btn.setToolTip("Remove the selected row(s)")
-        save_points_btn = QPushButton("Save Changes")
-        save_points_btn.setObjectName("AccentButton")
-        save_points_btn.setToolTip("Save edits made directly in the table")
         buttons.addWidget(upload_btn)
         buttons.addWidget(clear_btn)
         buttons.addWidget(add_point_btn)
         buttons.addWidget(remove_point_btn)
-        buttons.addWidget(save_points_btn)
         buttons.addStretch(1)
         layout.addLayout(buttons)
 
@@ -93,13 +89,19 @@ class AppWindowSettingsPagesMixin:
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         layout.addWidget(table, 1)
 
+        editing = False   # set while a table edit is being saved, so the rows are not rebuilt under the user
+
         def refresh(points: list) -> None:
+            if editing:
+                return
+            table.blockSignals(True)
             table.setRowCount(len(points))
             for row, (az, alt) in enumerate(points):
                 for col, value in enumerate((az, alt)):
                     item = QTableWidgetItem(f"{value:g}")
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     table.setItem(row, col, item)
+            table.blockSignals(False)
             observatory = self._current_observatory
             if observatory is None:
                 status.setText("Create an Observatory first — the horizon belongs to one.")
@@ -112,7 +114,6 @@ class AppWindowSettingsPagesMixin:
             clear_btn.setEnabled(bool(points))
             add_point_btn.setEnabled(has_observatory)
             remove_point_btn.setEnabled(has_observatory and table.rowCount() > 0)
-            save_points_btn.setEnabled(has_observatory)
 
         def store(points: list) -> None:
             try:
@@ -143,11 +144,13 @@ class AppWindowSettingsPagesMixin:
 
         def add_point() -> None:
             row = table.rowCount()
+            table.blockSignals(True)   # nothing to save until a value is typed
             table.setRowCount(row + 1)
             for col in (0, 1):
                 item = QTableWidgetItem("0")
                 item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 table.setItem(row, col, item)
+            table.blockSignals(False)
             remove_point_btn.setEnabled(True)
             table.editItem(table.item(row, 0))
 
@@ -155,8 +158,12 @@ class AppWindowSettingsPagesMixin:
             for row in sorted({idx.row() for idx in table.selectedIndexes()}, reverse=True):
                 table.removeRow(row)
             remove_point_btn.setEnabled(table.rowCount() > 0)
+            save_edits()
 
-        def save_edits() -> None:
+        def save_edits(*_args) -> None:
+            nonlocal editing
+            if self._current_observatory is None:
+                return
             points: list[tuple[float, float]] = []
             for row in range(table.rowCount()):
                 az_item, alt_item = table.item(row, 0), table.item(row, 1)
@@ -173,14 +180,19 @@ class AppWindowSettingsPagesMixin:
                     return
                 points.append((az, alt))
             points.sort(key=lambda p: p[0])
-            store(points)
-            self._window.statusBar().showMessage(f"Saved {len(points)} horizon obstruction points.", 5000)
+            editing = True
+            try:
+                store(points)
+            finally:
+                editing = False
+            status.setText(f"{len(points)} obstruction points for {self._current_observatory.name}.")
+            clear_btn.setEnabled(bool(points))
 
         upload_btn.clicked.connect(upload)
         clear_btn.clicked.connect(lambda: store([]))
         add_point_btn.clicked.connect(add_point)
         remove_point_btn.clicked.connect(remove_selected)
-        save_points_btn.clicked.connect(save_edits)
+        table.itemChanged.connect(save_edits)
         self._horizon_table_refresh = refresh
         refresh([])
         return page
@@ -491,13 +503,12 @@ class AppWindowSettingsPagesMixin:
 
     def _build_focus_settings_page(self: AppWindowState) -> QWidget:
         """Options > Focus: the current Pier's saved autofocus defaults
-        (step size, points, exposure, binning, backlash — FOC-070), which seed the
+        (step size, points, exposure, binning, backlash, settle time — FOC-070), which seed the
         Focus screen's own controls. Scoped per Pier, like the Equipment
         pages' saved device configuration."""
-        from PySide6.QtWidgets import (
-            QDoubleSpinBox, QFormLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget,
-        )
-        from galileo.autofocus import AutofocusParams
+        from dataclasses import replace
+
+        from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QLabel, QSpinBox, QVBoxLayout, QWidget
         from galileo.observatory import get_autofocus_params, save_autofocus_params
 
         page = QWidget()
@@ -545,13 +556,17 @@ class AppWindowSettingsPagesMixin:
         backlash_spin.setRange(0, 100000)
         backlash_spin.setSuffix(" steps")
         backlash_spin.setToolTip(
-            "Overshoot then return by this many steps before every focuser move during a run "
-            "(0 disables compensation).")
+            "How far below its target the focuser goes before moving out to it, to take up backlash. "
+            "0 uses twice the step size during autofocus and filter offsets.")
         form.addRow("Backlash compensation", backlash_spin)
 
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        layout.addWidget(save_btn)
+        settle_time_spin = QDoubleSpinBox()
+        settle_time_spin.setRange(0.0, 60.0)
+        settle_time_spin.setDecimals(1)
+        settle_time_spin.setSingleStep(0.5)
+        settle_time_spin.setSuffix(" s")
+        settle_time_spin.setToolTip("Pause after the focuser stops before the next exposure.")
+        form.addRow("Settle time", settle_time_spin)
 
         hint = QLabel("Applies to the next autofocus run started from the Focus screen, whether "
                       "started there or by a session trigger. Saved per Pier.")
@@ -560,35 +575,36 @@ class AppWindowSettingsPagesMixin:
         layout.addWidget(hint)
         layout.addStretch(1)
 
+        fields = {
+            "step_size": step_spin, "num_points": points_spin, "exposure_s": exposure_spin,
+            "binning": binning_spin, "backlash_compensation": backlash_spin, "settle_s": settle_time_spin,
+        }
+
         def refresh() -> None:
             pier = self._current_pier
             params = get_autofocus_params(pier)
-            step_spin.setValue(params.step_size)
-            points_spin.setValue(params.num_points)
-            exposure_spin.setValue(params.exposure_s)
-            backlash_spin.setValue(params.backlash_compensation)
-            binning_spin.setValue(params.binning)
+            for name, widget in fields.items():
+                widget.blockSignals(True)
+                widget.setValue(getattr(params, name))
+                widget.blockSignals(False)
+                widget.setEnabled(pier is not None)
             status.setText(f"Editing defaults for Pier {pier.name!r}." if pier is not None
                            else "Select a Pier first — these settings are saved per Pier.")
-            save_btn.setEnabled(pier is not None)
-            for widget in (step_spin, points_spin, exposure_spin, binning_spin, backlash_spin):
-                widget.setEnabled(pier is not None)
 
-        def save() -> None:
+        def store(name: str, value) -> None:
+            """Save the one field that changed: the Focus screen edits the same record."""
             if self._current_pier is None:
                 return
-            params = AutofocusParams(
-                step_size=step_spin.value(), num_points=points_spin.value(),
-                exposure_s=exposure_spin.value(), backlash_compensation=backlash_spin.value(),
-                binning=binning_spin.value(),
-            )
-            save_autofocus_params(self._current_pier, params)
+            save_autofocus_params(self._current_pier,
+                                  replace(get_autofocus_params(self._current_pier), **{name: value}))
             focus_state = self._device_pages.get("focus")
             if focus_state is not None:
                 focus_state["reload"]()
             self._window.statusBar().showMessage(f"Saved Focus settings for Pier {self._current_pier.name!r}.", 4000)
 
-        save_btn.clicked.connect(save)
+        for name, widget in fields.items():
+            widget.setKeyboardTracking(False)
+            widget.valueChanged.connect(lambda value, name=name: store(name, value))
         self._focus_settings_refresh = refresh
         refresh()
         return page
@@ -598,6 +614,8 @@ class AppWindowSettingsPagesMixin:
         an ASTAP executable-path override, field-of-view hint, search radius
         and downsample factor (PLT-060), plus the solver backend (ASTAP, or one a plugin adds:
         tetra3, astrometry.net, Skyshot). Scoped per Pier, like Options > Focus."""
+        from dataclasses import replace
+
         from PySide6.QtWidgets import (
             QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
             QPushButton, QSpinBox, QVBoxLayout, QWidget,
@@ -608,7 +626,7 @@ class AppWindowSettingsPagesMixin:
             save_solver_backend,
             save_solver_settings,
         )
-        from galileo.platesolve import SolverParams, all_backends
+        from galileo.platesolve import all_backends
 
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -683,12 +701,9 @@ class AppWindowSettingsPagesMixin:
             path, _ = QFileDialog.getOpenFileName(self._window, "ASTAP executable")
             if path:
                 exe_edit.setText(path)
+                store_executable()
 
         browse_btn.clicked.connect(browse)
-
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("AccentButton")
-        layout.addWidget(save_btn)
 
         hint = QLabel("Applies to solves started from the Solve screen. Saved per Pier.")
         hint.setObjectName("StatusHint")
@@ -701,31 +716,51 @@ class AppWindowSettingsPagesMixin:
             pier = self._current_pier
             executable, params = get_solver_settings(pier)
             exe_edit.setText(executable)
-            fov_spin.setValue(params.fov_hint_deg)
-            radius_spin.setValue(params.search_radius_deg)
-            downsample_spin.setValue(params.downsample)
+            for name, spin in spins.items():
+                spin.blockSignals(True)
+                spin.setValue(getattr(params, name))
+                spin.blockSignals(False)
             astap_args_edit.setText(params.extra_args)
             backend_combo.setCurrentIndex(max(backend_combo.findData(get_solver_backend(pier)), 0))
             status.setText(f"Editing defaults for Pier {pier.name!r}." if pier is not None
                            else "Select a Pier first — these settings are saved per Pier.")
-            save_btn.setEnabled(pier is not None)
             for widget in (backend_combo, exe_edit, browse_btn, fov_spin, radius_spin, downsample_spin,
                            astap_args_edit):
                 widget.setEnabled(pier is not None)
 
-        def save() -> None:
-            if self._current_pier is None:
-                return
-            params = SolverParams(
-                fov_hint_deg=fov_spin.value(), search_radius_deg=radius_spin.value(),
-                downsample=downsample_spin.value(), extra_args=astap_args_edit.text().strip(),
-            )
-            save_solver_settings(self._current_pier, exe_edit.text().strip(), params)
-            save_solver_backend(self._current_pier, backend_combo.currentData())
+        spins = {"fov_hint_deg": fov_spin, "search_radius_deg": radius_spin, "downsample": downsample_spin}
+
+        def saved() -> None:
             solve_page = self._device_pages.get("solve")
             if solve_page is not None:
                 solve_page["reload"]()
             self._window.statusBar().showMessage(f"Saved Solve settings for Pier {self._current_pier.name!r}.", 4000)
+
+        # Each control saves only its own value: the Solve screen edits the same records.
+        def store(**changes) -> None:
+            if self._current_pier is None:
+                return
+            executable, params = get_solver_settings(self._current_pier)
+            new_executable = changes.pop("executable", executable)
+            new_params = replace(params, **changes)
+            if (new_executable, new_params) != (executable, params):
+                save_solver_settings(self._current_pier, new_executable, new_params)
+                saved()
+
+        def store_executable() -> None:
+            store(executable=exe_edit.text().strip())
+
+        def store_backend(_index: int) -> None:
+            if self._current_pier is not None:
+                save_solver_backend(self._current_pier, backend_combo.currentData())
+                saved()
+
+        exe_edit.editingFinished.connect(store_executable)
+        astap_args_edit.editingFinished.connect(lambda: store(extra_args=astap_args_edit.text().strip()))
+        for name, spin in spins.items():
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(lambda value, name=name: store(**{name: value}))
+        backend_combo.activated.connect(store_backend)   # user picks only, not the relisting below
 
         def refresh_choices() -> None:
             """Relist the solvers after a plugin change, leaving the other fields as they are."""
@@ -738,7 +773,6 @@ class AppWindowSettingsPagesMixin:
                 index = backend_combo.findData(saved)
             backend_combo.setCurrentIndex(max(index, 0))
 
-        save_btn.clicked.connect(save)
         self._solve_settings_refresh = refresh
         self._solve_choices_refresh = refresh_choices
         refresh()

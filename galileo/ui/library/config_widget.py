@@ -13,6 +13,7 @@ from galileo.library.config import (
     set_sftp_password,
 )
 from galileo.ui import fonts
+from galileo.ui.app_window._autosave import install_autosave
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,8 @@ def _is_on(value) -> bool:
 class ConfigWidget(QWidget):
     def __init__(self):
         super().__init__()
+        self._loading = True
+        self._loaded_sftp_password = ""
         self.init_ui()
         self.load_settings()  # Load settings after UI is initialized
 
@@ -45,22 +48,42 @@ class ConfigWidget(QWidget):
         self.create_calibration_tab()
         self.create_smart_telescopes_tab()
 
-        # Reset and Save sit at the right, as on the Equipment screens
         button_layout = QHBoxLayout()
         button_layout.addStretch(1)
         self.reset_button = QPushButton("Reset to Defaults")
-        self.save_button = QPushButton("Save")
-        self.save_button.setObjectName("AccentButton")
-
         button_layout.addWidget(self.reset_button)
-        button_layout.addWidget(self.save_button)
 
         layout.addWidget(self.tab_widget)
         layout.addLayout(button_layout)
 
-        # Connect signals
-        self.save_button.clicked.connect(self.save_settings)
-        self.reset_button.clicked.connect(self.reset_settings)
+        # Every change is saved as it is made. The first four signals are user-initiated ones, so
+        # loading the settings into the form saves nothing.
+        self.reset_button.clicked.connect(self.on_reset_clicked)
+        self._autosave = install_autosave(self.tab_widget, self.save_settings)
+        for spin in self.tab_widget.findChildren(QSpinBox):
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(self._spin_changed)
+
+    def _spin_changed(self, _value):
+        """An arrow click on a number box, which finishes no edit until focus leaves."""
+        if not self._loading:
+            self._autosave.trigger()
+
+    def on_reset_clicked(self):
+        """Put every setting back to its default and save, after confirming."""
+        answer = QMessageBox.question(
+            self, "Reset to Defaults",
+            "Reset every Library setting to its default? The source and repository folders, cloud and "
+            "telescope settings and the saved SFTP password will be cleared.")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._loading = True
+        try:
+            self.reset_settings()
+        finally:
+            self._loading = False
+        self._autosave.resync()
+        self.save_settings()
 
     def create_general_tab(self):
         """Create the General tab with General Settings, External Tools, and Suppress Warnings."""
@@ -427,7 +450,10 @@ class ConfigWidget(QWidget):
             config.set('DEFAULT', 'sftp_remote_path', self.sftp_remote_path.text().strip() or '/')
             config.set('DEFAULT', 'sftp_port', str(self.sftp_port.value()))
             config.set('DEFAULT', 'sftp_strict_host_keys', str(self.sftp_strict_host_keys.isChecked()))
-            set_sftp_password(self.sftp_password.text().strip())
+            password = self.sftp_password.text().strip()
+            if password != self._loaded_sftp_password:   # the keychain is not touched for other changes
+                set_sftp_password(password)
+                self._loaded_sftp_password = password
 
             # FITS compression settings
             config.set('DEFAULT', 'compress_fits', str(self.compress_fits.isChecked()))
@@ -444,7 +470,6 @@ class ConfigWidget(QWidget):
             reset_fits_compressor()
 
             logger.info("Library settings saved")
-            QMessageBox.information(self, "Success", "Settings saved successfully!")
 
         except Exception as e:
             logger.exception("Error saving settings")
@@ -467,6 +492,7 @@ class ConfigWidget(QWidget):
 
     def load_settings(self):
         """Load configuration settings from library settings file"""
+        self._loading = True
         try:
             config = load_library_config()
 
@@ -498,6 +524,9 @@ class ConfigWidget(QWidget):
             logger.exception("Error loading settings")
             # Use default values if loading fails
             self.reset_settings()
+        finally:
+            self._loading = False
+            self._autosave.resync()
 
     def _load_suppress_delete_warnings(self, config) -> None:
         if not hasattr(self, 'suppress_delete_warnings'):
@@ -534,12 +563,14 @@ class ConfigWidget(QWidget):
         port_text = config.get('DEFAULT', 'sftp_port', fallback='22').strip()
         self.sftp_port.setValue(int(port_text) if port_text.isdigit() else 22)
         self.sftp_strict_host_keys.setChecked(_is_on(config.get('DEFAULT', 'sftp_strict_host_keys', fallback='False')))
-        self.sftp_password.setText(get_sftp_password())
+        self._loaded_sftp_password = get_sftp_password()
+        self.sftp_password.setText(self._loaded_sftp_password)
 
     def reset_settings(self):
         # Reset to default values
         self.source_path.setText("")
         self.repo_path.setText("")
+        self.temp_path.setText("")
         self.refresh_on_startup.setChecked(True)
         self.save_modified_headers.setChecked(False)
         self.fits_viewer_path.setText("")
@@ -578,6 +609,7 @@ class ConfigWidget(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, "Select SFTP Private Key", start)
         if path:
             self.sftp_key_path.setText(path)
+            self._autosave.trigger()
 
     def browse_source_path(self):
         """Open directory dialog for source path"""
@@ -588,6 +620,7 @@ class ConfigWidget(QWidget):
         )
         if directory:
             self.source_path.setText(directory)
+            self._autosave.trigger()
 
     def browse_repo_path(self):
         """Open directory dialog for repository path"""
@@ -598,6 +631,7 @@ class ConfigWidget(QWidget):
         )
         if directory:
             self.repo_path.setText(directory)
+            self._autosave.trigger()
 
     def browse_temp_path(self):
         """Open directory dialog for temporary files folder"""
@@ -608,6 +642,7 @@ class ConfigWidget(QWidget):
         )
         if directory:
             self.temp_path.setText(directory)
+            self._autosave.trigger()
 
     def browse_fits_viewer(self):
         """Open file dialog for FITS viewer executable"""
@@ -619,6 +654,7 @@ class ConfigWidget(QWidget):
         )
         if file_path:
             self.fits_viewer_path.setText(file_path)
+            self._autosave.trigger()
 
 
     def browse_auth_file(self):
@@ -631,6 +667,7 @@ class ConfigWidget(QWidget):
         )
         if file_path:
             self.auth_file_path.setText(file_path)
+            self._autosave.trigger()
 
     def get_cloud_config(self):
         """Get cloud configuration in format expected by the cloud sync services"""

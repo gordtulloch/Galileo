@@ -1,7 +1,7 @@
 <!-- order: 94 -->
 # Focus settings
 
-The default values for an autofocus run on the current Pier. They seed the Focus screen's own controls, and are used by autofocus started from a sequence. Saved per Pier, so a different telescope can have different defaults. Press **Save** to keep your changes; they apply from the next run.
+The default values for an autofocus run on the current Pier. They seed the Focus screen's own controls, and are used by autofocus started from a sequence. Saved per Pier, so a different telescope can have different defaults. Each change is saved as you make it and applies from the next run.
 
 See the Focus screen's help for what each setting does while a run is in progress.
 
@@ -23,4 +23,8 @@ The camera binning (both axes, 1–4) of each sweep exposure. 1 is unbinned.
 
 ## Backlash compensation
 
-Overshoot and return by this many steps before every focuser move during a run, so the gears always take up slack from the same side. 0 turns it off.
+How far below its target the focuser goes before moving out to it, so the gears always take up slack from the same side. At 0, autofocus and filter offsets use twice the step size.
+
+## Settle time
+
+How long to wait after the focuser stops before the next exposure, for vibration to die away. The default is 1 second.

@@ -74,7 +74,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def _build_session_stack(session_id: str, logger) -> tuple[str | None, int]:
     """Calibrate (if needed) and stack a session's lights; returns (stack path, 0) or (None, exit code)."""
     from galileo.library.models import fitsSession as FitsSessionModel
-    from galileo.library.core.master_manager import get_master_manager
+    from galileo.processing import PHOTOMETRIC, ProcessingError, StackRequest, get_processing_service
     from galileo.library.core.utils import best_hfr_reference_path, sanitize_filesystem_name, session_light_frames
     from galileo.library.core.auto_calibration import calibrate_light_frames
 
@@ -83,6 +83,7 @@ def _build_session_stack(session_id: str, logger) -> tuple[str | None, int]:
         logger.error(f"Session not found: {session_id}")
         return None, 2
 
+    get_processing_service().load(background=False)
     precalibrated = _is_precalibrated_session(session.fitsSessionTelescope, session.fitsSessionImager)
     # If there are no calibrated frames, calibrate first.
     if not precalibrated and not session_light_frames(session, calibrated_only=True):
@@ -113,13 +114,15 @@ def _build_session_stack(session_id: str, logger) -> tuple[str | None, int]:
         if message:
             logger.info(str(message))
 
-    ok = get_master_manager()._create_light_stack_photometric_mean(
-        file_paths=file_paths,
-        output_path=stacked_path,
-        reference_path=best_hfr_reference_path(candidates),  # prefer the best-HFR frame as the reference
-        progress_callback=_progress,
-        thumbnail_session_id=str(session.fitsSessionId),
-    )
+    try:
+        ok = get_processing_service().stack(
+            StackRequest(files=file_paths, output_path=stacked_path, mode=PHOTOMETRIC,
+                         reference_path=best_hfr_reference_path(candidates),  # prefer the best-HFR frame as the reference
+                         thumbnail_id=str(session.fitsSessionId), green_only=True),
+            _progress)
+    except ProcessingError as e:
+        logger.error(f"Photometric stacking failed: {e}")  # noqa: TRY400 -- the reason is for the user
+        return None, 5
     if not ok or not os.path.exists(stacked_path):
         logger.error("Photometric stacking failed")
         return None, 5

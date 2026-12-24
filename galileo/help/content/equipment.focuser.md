@@ -49,7 +49,7 @@ The position, in steps, you want the focuser to go to. It follows the current po
 
 ## Move
 
-Sends the focuser to **Position (target)**. Connect the focuser first. The move is logged, and **Is Moving** shows progress.
+Sends the focuser to **Position (target)**. Connect the focuser first. The move is logged; the button is unavailable until the focuser has stopped, and a focuser that stops somewhere else is reported as a failed move.
 
 ## Minimum Travel
 

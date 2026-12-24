@@ -21,6 +21,9 @@ class DeviceConnectionError(DeviceError):
 class DeviceTimeoutError(DeviceError):
     """A device operation timed out."""
 
+class FocuserHalted(DeviceError):
+    """A focuser move was stopped by a halt before it arrived."""
+
 class DeviceCapabilityError(DeviceError):
     """The device does not support the requested operation."""
 

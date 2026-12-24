@@ -393,8 +393,8 @@ async def test_tc_eqp_foc_010_absolute_relative_moves(mock_focuser):
 @pytest.mark.priority("P2")
 async def test_tc_eqp_foc_020_backlash_compensation(mock_focuser):
     """EQP-FOC-020: Configurable focuser backlash compensation applied to move commands."""
-    devices = pytest.importorskip("galileo.core.devices")
-    foc = devices.FocuserController(mock_focuser, backlash_steps=50)
+    from galileo.autofocus import ManualFocus
+    foc = ManualFocus(mock_focuser, backlash=50)
 
     # Moving inward: backlash overshoot then return expected
     await foc.move_to(4900)
@@ -444,7 +444,8 @@ async def test_tc_eqp_foc_030_alpaca_maxstep_feeds_the_clamp():
         "position": 2500, "temperature": 12.0, "ismoving": False,
     }
     backend._get = AsyncMock(side_effect=lambda attribute: live_values[attribute])
-    backend._put = AsyncMock()
+    backend._put = AsyncMock(
+        side_effect=lambda attribute, **body: live_values.update(position=body.get("Position", 0)))
 
     await backend.connect()
     assert backend.max_step == 5000

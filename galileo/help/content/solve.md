@@ -191,8 +191,8 @@ Saves the results to a CSV file.
 Helps you point the mount's polar axis at the celestial pole, in three steps shown at the top of the tab: **Set up**, **Measure**, **Adjust**. You need a camera, a mount and the Observatory's latitude and longitude.
 
 1. **Set up** the mount as the checklist says, then press **Start Polar Alignment**.
-2. **Measure.** Galileo takes and solves three frames, turning the mount in RA between them. Wait; there is nothing to adjust yet.
-3. **Adjust.** Follow the two arrows, turning one adjuster at a time, until both show a tick. Then tighten the mount and press **End Alignment**.
+2. **Measure.** Galileo turns the mount in RA to four positions and solves three frames at each, twelve in all. Wait; there is nothing to adjust yet.
+3. **Adjust.** Follow the two arrows, turning one adjuster at a time, until both show a tick. The ticks come from a live estimate, so press **Verify** to measure again. When a measurement is within the **Target accuracy** the status reports **Polar alignment complete**; press **End Alignment**.
 
 ## Polar alignment steps
 
@@ -210,13 +210,25 @@ Begins the procedure (the exposure is the one under Plate Solve Capture Options)
 
 Aborts the polar alignment run immediately. Enabled only while a run is in progress.
 
+## Verify
+
+Measures the polar axis afresh without ending the run: four positions again, turning back the way the last measurement came. Available while adjusting. The live figures follow your adjustments from the first measurement and so carry its error; only a new measurement shows what is really left. Do not touch the adjusters while it runs. Its result replaces the figures. If it cannot measure (a frame will not solve, no room before the meridian, or something moved), the earlier figures are kept and adjusting goes on.
+
+## Verify advice
+
+Shown when **Verify** is worth pressing: the live figures are within the **Target accuracy**, or smaller than the measurement can resolve, or the last measurement could not be trusted.
+
 ## Rotate
 
-How far the mount turns in RA between the three measuring frames, 10–90°. The default is 30°. A bigger turn is more accurate but needs more clear sky; at 15° the measured error is about four times as noisy as at 30°, which can be more than a minute of arc. Beside it you choose the direction.
+How far the mount turns in RA between the four measuring positions, 10–30°. The default, 30°, turns 90° in all and is the most accurate. When that would cross the meridian or take the camera below 20° altitude, Galileo uses a narrower turn and says so; if none fits, it says why and does not move. Beside it you choose the direction.
 
 ## Direction
 
 Which way the RA axis turns, **East** or **West**. Choose the side with clear sky and room before a mount limit.
+
+## Target accuracy
+
+How close to the pole you want the polar axis, from 30″ to 600″ (60″ by default). Remembered for each Pier, and also used when the run is started from a phone or browser. It takes effect at the next start. An adjuster is ticked within about 0.7 of this, so that two ticks together are always inside it; the circle in the aiming view has this radius. A tight target may be finer than one night's measurement can resolve.
 
 ## Refraction
 
@@ -232,7 +244,7 @@ What the procedure is doing now, or why it stopped.
 
 ## Total error
 
-How far the polar axis is from the pole, in arcminutes and arcseconds, with a rating in words: **Good** under 1′ (green), **Fair** under 5′ (amber), otherwise **Poor** (red). Aim for under a few arcminutes.
+How far the polar axis is from the pole, in arcminutes and arcseconds, followed by **±** the uncertainty of the measurement it rests on. A figure smaller than the ± cannot be told from zero, and an adjuster's distance smaller than it reads **within measurement error**, with no arrow. The uncertainty comes from how much the frames at each position disagree and how well the four positions fit a circle. If they fit far worse than the frames disagree, something other than the RA axis moved (a loose clamp, a dragging cable, movement in Dec): a warning says so and alignment is not reported complete. A slow, steady creep cannot be detected this way. The figure is followed with a rating in words: **Good** under 1′ (green), **Fair** under 5′ (amber), otherwise **Poor** (red). Aim for under a few arcminutes.
 
 ## Reading
 
@@ -244,15 +256,15 @@ Shown when the measuring positions will end somewhere the live adjustment works 
 
 ## Left / right
 
-The azimuth adjuster: which way and how far to move the end of the polar axis that points at the pole, as you stand behind the mount facing the pole. **←** move it left, **→** move it right. The distance is in degrees to one decimal place, and it turns into a green **✓** once it reads 0.1° or less. Watch the next reading rather than the scale on the knob.
+The azimuth adjuster: which way and how far to move the end of the polar axis that points at the pole, as you stand behind the mount facing the pole. **←** move it left, **→** move it right. The distance is in degrees, arcminutes or arcseconds, and it turns into a green **✓** once it is within the **Target accuracy** ÷ √2 (about 42″ for a 60″ target). Watch the next reading rather than the scale on the knob.
 
 ## Up / down
 
-The altitude adjuster: **↑** raise the polar axis, **↓** lower it. Like **Left / right**, it turns into a green **✓** once it reads 0.1° or less. When both are ticked the status says **Polar alignment complete**; tightening the mount can move it, so check the ticks stay before you press **End Alignment**.
+The altitude adjuster: **↑** raise the polar axis, **↓** lower it. It is ticked in the same way as **Left / right**. **Polar alignment complete** is shown only when a measurement is within the **Target accuracy**, not from the live ticks, which carry its error. It stays while later frames show nothing has been turned. Tightening the mount can move it: the message goes if it did, and **Verify** checks it again.
 
 ## Polar target
 
-The aiming view that appears once the axis has been measured. The **circle** is where the mount's polar axis points now; the **X** is the celestial pole, drawn in the orientation of the camera frame. Turn the altitude and azimuth adjusters to bring the X into the circle: the circle turns green when the error is within a minute of arc. It updates with every solve. Some solvers don't report the field geometry it needs, in which case it isn't drawn and the written corrections above are all you get.
+The aiming view that appears once the axis has been measured. The **circle** is where the mount's polar axis points now; the **X** is the celestial pole, drawn in the orientation of the camera frame. Turn the altitude and azimuth adjusters to bring the X into the circle: the circle turns green when the X is within the **Target accuracy**. It updates with every solve. Some solvers don't report the field geometry it needs, in which case it isn't drawn and the written corrections above are all you get.
 
 ## Portrait / Landscape
 

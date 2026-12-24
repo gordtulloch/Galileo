@@ -105,8 +105,6 @@ class AppWindowOutreachPageMixin:
         surfaces = QListWidget()
         surfaces.setMaximumHeight(80)
         form.addRow("Surfaces", surfaces)
-        save_btn = QPushButton("Save")
-        form.addRow(save_btn)
         layout.addWidget(box)
         layout.addStretch(1)
 
@@ -120,7 +118,20 @@ class AppWindowOutreachPageMixin:
         def warn(text: str) -> None:
             QMessageBox.warning(inner, "Outreach", text)
 
+        option_widgets = (ssid, subnets, default_duration, cap, size, quality, piers, surfaces)
+        last: dict[str, Any] = {}
+
         def load() -> None:
+            for w in option_widgets:
+                w.blockSignals(True)
+            try:
+                _load()
+            finally:
+                for w in option_widgets:
+                    w.blockSignals(False)
+            last["options"] = form_options()
+
+        def _load() -> None:
             o = OutreachOptions.load()
             ssid.setText(o.ssid)
             subnets.setText(", ".join(o.subnets))
@@ -157,12 +168,20 @@ class AppWindowOutreachPageMixin:
                     out.append(str(item.data(Qt.ItemDataRole.UserRole)) if role else item.text())
             return tuple(out)
 
-        def on_save() -> None:
+        def form_options() -> OutreachOptions:
+            return OutreachOptions(
+                ssid.text(), tuple(p.strip() for p in subnets.text().split(",") if p.strip()),
+                default_duration.value(), cap.value(), size.value(), quality.value(),
+                checked(piers, True), checked(surfaces, False))
+
+        def save(*_args) -> None:
+            new = form_options()
+            if new == last.get("options") and not passphrase.text():
+                return                                  # nothing changed; do not repeat a warning
+            duration_changed = new.default_duration_min != getattr(last.get("options"), "default_duration_min", None)
+            last["options"] = new
             try:
-                OutreachOptions(
-                    ssid.text(), tuple(p.strip() for p in subnets.text().split(",") if p.strip()),
-                    default_duration.value(), cap.value(), size.value(), quality.value(),
-                    checked(piers, True), checked(surfaces, False)).save()
+                new.save()
                 if passphrase.text():
                     from galileo.connect_link.secrets_store import KeyringSecretStore
                     KeyringSecretStore().set(PASSPHRASE_SECRET, passphrase.text())
@@ -174,7 +193,8 @@ class AppWindowOutreachPageMixin:
                 logger.exception("Could not save the outreach options")
                 warn(f"The options could not be saved: {exc}")
                 return
-            load()
+            if duration_changed:
+                duration.setValue(new.default_duration_min)
             refresh()
 
         def show_display() -> None:
@@ -234,7 +254,13 @@ class AppWindowOutreachPageMixin:
         end_btn.clicked.connect(lambda: guarded(host().close_event))
         eject_btn.clicked.connect(lambda: guarded(host().eject_guests))
         secret_btn.clicked.connect(lambda: guarded(host().reissue_secret))
-        save_btn.clicked.connect(on_save)
+        for edit in (ssid, passphrase, subnets):
+            edit.editingFinished.connect(save)
+        for spin in (default_duration, cap, size, quality):
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(save)
+        piers.itemChanged.connect(save)
+        surfaces.itemChanged.connect(save)
 
         timer = QTimer(inner)
         timer.setInterval(REFRESH_MS)
@@ -247,7 +273,7 @@ class AppWindowOutreachPageMixin:
         timer.start()
         inner._outreach = {  # type: ignore[attr-defined]
             "refresh": refresh, "status": status, "open": open_btn, "extend": extend_btn, "end": end_btn,
-            "eject": eject_btn, "secret": secret_btn, "save": save_btn, "duration": duration, "ssid": ssid,
+            "eject": eject_btn, "secret": secret_btn, "duration": duration, "ssid": ssid,
             "subnets": subnets, "cap": cap, "piers": piers, "display": display_layout, "load": load,
             "passphrase": passphrase,
         }

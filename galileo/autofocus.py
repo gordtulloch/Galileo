@@ -6,19 +6,22 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from galileo.bus import FocusCompleteEvent, FocusExposureStartedEvent, FocusFrameEvent, FocusStartedEvent, get_bus
 from galileo.core.compute import run_cpu
+from galileo.exceptions import FocuserHalted
+from galileo.focuser_motion import approach, travel_range
+from galileo.star_measure import StarMeasurement, camera_measure_options, describe, measure_stars
 
 logger = logging.getLogger(__name__)
 
-# This module's HFR → FWHM conversion, shared by the aberration inspector and
-# the autofocus frame measurements so the two report comparable numbers.
-_FWHM_PER_HFR = 1.5
+# Pause after a focuser move before the next exposure, unless the Pier's settings say otherwise (FOC-070).
+DEFAULT_SETTLE_S = 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -34,6 +37,7 @@ class AutofocusParams:
     backlash_compensation: int = 0
     filter_name: str = ""
     binning: int = 1
+    settle_s: float = DEFAULT_SETTLE_S
 
 
 @dataclass
@@ -42,7 +46,7 @@ class AutofocusResult:
     success: bool
     best_position: int = 0
     failure_reason: str = ""
-    sample_points: list[tuple[int, float]] | None = None
+    sample_points: list[tuple[int, float | None]] | None = None
     curve_coefficients: tuple | None = None
     # Focuser positions whose HFR was left out of the fit because the reading looked unreliable (see
     # :func:`unreliable_points`); they are still in ``sample_points``.
@@ -68,6 +72,20 @@ class FilterOffset:
         return round(sum(values) / len(values)) if values else None
 
 
+def compute_filter_offsets(offsets: list[FilterOffset]) -> list[FilterOffset]:
+    """*offsets* with every ``offset_steps`` restated from the stored measurements: the filter's average best
+    focus minus the Primary filter's, which is the move from the Primary's focus to the filter's (FOC-060).
+    ``None`` where either filter has no measurements."""
+    primary = next((o for o in offsets if o.is_primary), None)
+    base = primary.average_position if primary is not None else None
+    restated = []
+    for offset in offsets:
+        average = offset.average_position
+        steps = None if average is None or base is None else average - base
+        restated.append(replace(offset, offset_steps=steps))
+    return restated
+
+
 # ---------------------------------------------------------------------------
 # Curve fitting
 # ---------------------------------------------------------------------------
@@ -86,22 +104,22 @@ MIN_STAR_FRACTION = 0.5
 MIN_FIT_POINTS = 4
 
 
-def unreliable_points(hfr_values: list[float], star_counts: list[int]) -> list[bool]:
+def unreliable_points(hfr_values: list[float | None], star_counts: list[int]) -> list[bool]:
     """For each reading, whether its HFR should be left out of the fit.
 
     The star count says how much to trust an HFR. Genuinely defocused frames also lose stars, but
     their HFR is *high*; a *low* HFR from few stars is what a hot pixel, a noise speck or a couple of
     leftover bright stars looks like, and it drags the V-curve out of shape. So a reading is dropped
-    when it has no stars at all (its HFR is only the "nothing found" placeholder), or when it has less
+    when it has no value or no stars at all, or when it has less
     than ``MIN_STAR_FRACTION`` of the sweep's highest star count *and* an HFR below the sweep's median.
     A negative count means "not measured" and is never judged."""
     if not hfr_values:
         return []
-    ordered = sorted(hfr_values)
-    median_hfr = ordered[len(ordered) // 2]
+    ordered = sorted(h for h in hfr_values if h is not None)
+    median_hfr = ordered[len(ordered) // 2] if ordered else 0.0
     best_count = max(star_counts) if star_counts else 0
     return [
-        count == 0 or (0 <= count < MIN_STAR_FRACTION * best_count and hfr < median_hfr)
+        hfr is None or count == 0 or (0 <= count < MIN_STAR_FRACTION * best_count and hfr < median_hfr)
         for hfr, count in zip(hfr_values, star_counts, strict=True)
     ]
 
@@ -134,8 +152,14 @@ class AutofocusService:
         gain: int | None = None,
         offset: int | None = None,
         binning: int = AutofocusParams.binning,
+        step_size: int = AutofocusParams.step_size,
+        settle_s: float | None = None,
+        rig: tuple[str | None, str | None] | None = None,
     ) -> None:
         self._camera = camera
+        # (telescope, camera) names, for finding the matching dark master; None subtracts none.
+        self.rig = rig
+        self._last_measurement: StarMeasurement | None = None
         # Camera gain/offset for the focus exposures; None/0 leaves the camera's own setting alone.
         self.gain = gain
         self.offset = offset
@@ -150,6 +174,11 @@ class AutofocusService:
         self.pier_key = pier_key
         self.exposure_s = exposure_s
         self.backlash_compensation = backlash_compensation
+        # The sweep's step: with no backlash set, moves overshoot by two of these (FOC-070).
+        self.step_size = step_size
+        self.settle_s = DEFAULT_SETTLE_S if settle_s is None else settle_s
+        # Where the last move ended, if it got there going outward: the next outward move needs no overshoot.
+        self._reached: int | None = None
         # filter_name -> offset_steps, consumed by apply_filter_offset (FOC-060).
         # Seeded from the Pier's saved Filter Offsets (galileo.observatory.get_filter_offset_steps)
         # by whichever caller is applying an offset outside of a sweep's own run.
@@ -162,9 +191,14 @@ class AutofocusService:
 
     # --- Public API -------------------------------------------------------
 
+    @property
+    def overshoot(self) -> int:
+        """How far below a target a move starts, so that it arrives going outward (FOC-070)."""
+        return self.backlash_compensation if self.backlash_compensation > 0 else 2 * self.step_size
+
     def cancel(self) -> None:
-        """Ask a running :meth:`run` to stop after the exposure in progress; it
-        puts the focuser back where it started and reports a failure."""
+        """Ask a running :meth:`run` to stop: a focuser move in progress is halted, or the exposure in progress
+        is finished; it then puts the focuser back where it started and reports a failure."""
         self._cancelled = True
 
     async def run(self, step_size: int = 200, num_points: int = 9) -> AutofocusResult:
@@ -175,8 +209,15 @@ class AutofocusService:
         can follow a run started from anywhere (the Focus screen, a session
         trigger)."""
         self._cancelled = False
+        self._reached = None
+        self.step_size = step_size
+        self._samples: list[tuple[int, float | None]] = []
         initial_position = self._get_current_position()
-        positions = self._sample_positions(initial_position, step_size, num_points)
+        refusal = ""
+        try:
+            positions = self._plan_sweep(initial_position, step_size, num_points)
+        except ValueError as exc:
+            positions, refusal = [], str(exc)
         self._publish(FocusStartedEvent(
             source="autofocus", positions=positions, initial_position=initial_position,
             step_size=step_size, num_points=num_points, pier_key=self.pier_key,
@@ -185,10 +226,22 @@ class AutofocusService:
                     num_points, step_size, initial_position)
         result = AutofocusResult(success=False, failure_reason="Autofocus did not complete")
         try:
+            if refusal:
+                result = self.last_run = AutofocusResult(success=False, failure_reason=refusal, sample_points=[])
+                return result
             result = await self._sweep(initial_position, positions)
+            return result
+        except FocuserHalted as exc:
+            # Halted by cancel(): go back. Halted by anything else: stay put, a halt means stop.
+            if self._cancelled:
+                await self._return_to(initial_position)
+            result = self.last_run = AutofocusResult(
+                success=False, failure_reason="Cancelled" if self._cancelled else str(exc),
+                sample_points=list(self._samples))
             return result
         except Exception as exc:
             result = AutofocusResult(success=False, failure_reason=str(exc))
+            await self._return_to(initial_position)
             raise
         finally:
             if result.success:
@@ -198,31 +251,31 @@ class AutofocusService:
             self._publish(FocusCompleteEvent(source="autofocus", result=result, pier_key=self.pier_key))
 
     async def _sweep(self, initial_position: int, positions: list[int]) -> AutofocusResult:
-        hfr_values: list[float] = []
+        hfr_values: list[float | None] = []
         star_counts: list[int] = []
 
         for pos in positions:
             await self._move_to(pos)
-            hfr = await self._measure_hfr()
-            hfr_values.append(hfr)
-            star_counts.append(self._last_star_count)
+            if not self._cancelled:
+                hfr = await self._measure_hfr()
+                if hfr is not None and not math.isfinite(hfr):
+                    hfr = None
+                hfr_values.append(hfr)
+                star_counts.append(self._last_star_count)
+                self._samples.append((pos, hfr))
             if self._cancelled:
-                await self._move_to(initial_position)
-                result = AutofocusResult(
-                    success=False,
-                    failure_reason="Cancelled",
-                    # strict=False: a cancelled or partial run has fewer HFR readings than focuser positions
-                    sample_points=list(zip(positions, hfr_values, strict=False)),
-                )
+                await self._return_to(initial_position)
+                result = AutofocusResult(success=False, failure_reason="Cancelled", sample_points=list(self._samples))
                 self.last_run = result
                 return result
 
         # Validate measurements
-        if any(math.isnan(h) for h in hfr_values) or len(set(hfr_values)) < 2:
-            await self._move_to(initial_position)
+        if len({h for h in hfr_values if h is not None}) < 2:
+            await self._return_to(initial_position)
+            why = self._last_measurement.reason if self._last_measurement is not None else ""
             result = AutofocusResult(
                 success=False,
-                failure_reason="No valid HFR measurements — check camera/stars",
+                failure_reason="No valid HFR measurements — check camera/stars" + (f" ({why})" if why else ""),
                 sample_points=list(zip(positions, hfr_values, strict=False)),
             )
             self.last_run = result
@@ -234,8 +287,8 @@ class AutofocusService:
             rejected = [p for p, bad in zip(positions, drop, strict=True) if bad]
             for p, h, n, bad in zip(positions, hfr_values, star_counts, drop, strict=True):
                 if bad:
-                    logger.warning("Autofocus: ignoring position %d (HFR %.2f from %d stars) — too few stars "
-                                   "for that HFR to be trusted.", p, h, n)
+                    logger.warning("Autofocus: ignoring position %d (HFR %s from %d stars) — too few stars "
+                                   "for that HFR to be trusted.", p, describe(h), n)
             kept = [(p, h) for p, h, bad in zip(positions, hfr_values, drop, strict=True) if not bad]
             if len(kept) < MIN_FIT_POINTS:
                 raise ValueError(f"Only {len(kept)} of {len(positions)} readings had enough stars to trust — "
@@ -246,10 +299,10 @@ class AutofocusService:
                 # has a maximum, not a focus point, so moving to its vertex would be worst focus.
                 raise ValueError("HFR curve is inverted (no minimum in the sampled range) — "
                                  "widen the step size or check the star measurements")
-            best = round(vertex_of_parabola(coeffs))
+            best = self._within_travel(round(vertex_of_parabola(coeffs)))
             self._last_best_position = best
         except Exception as exc:
-            await self._move_to(initial_position)
+            await self._return_to(initial_position)
             result = AutofocusResult(
                 success=False,
                 failure_reason=str(exc),
@@ -287,13 +340,12 @@ class AutofocusService:
         return await self.run()
 
     async def move_to(self, position: int) -> None:
-        """Move the focuser directly to *position*, applying the same backlash
-        compensation as a sweep move — used for a manual (non-sweep) focus move."""
+        """Move the focuser to *position* the way a sweep move does (approach side, overshoot, settle)."""
         await self._move_to(position)
 
     async def measure_once(self) -> tuple | None:
         """Take one exposure at the current focuser position and return
-        ``(frame, hfr, fwhm, star_count)``, or ``None`` if the camera returned
+        ``(frame, StarMeasurement)``, or ``None`` if the camera returned
         no frame — used for a manual focus capture/loop, outside of a sweep
         and without publishing a ``FocusFrameEvent``."""
         if self._camera is None:
@@ -305,22 +357,24 @@ class AutofocusService:
         frame = await self._camera.get_image_array()
         if frame is None:
             return None
-        hfr, star_count = await run_cpu(_measure_stars, frame)
-        return frame, hfr, hfr * _FWHM_PER_HFR, star_count
+        return frame, await self._measure_frame(frame)
 
     async def apply_filter_offset(self, from_filter: str, to_filter: str) -> None:
-        """Move the focuser by the delta between filter offsets (FOC-060)."""
-        from_offset = self._filter_offsets.get(from_filter, 0)
-        to_offset = self._filter_offsets.get(to_filter, 0)
-        new_position = self._current_position + (to_offset - from_offset)
-        await self._move_to(new_position)
+        """Move the focuser by the delta between filter offsets (FOC-060). Nothing moves unless both
+        filters have a saved offset: an unmeasured filter is unknown, not zero."""
+        if from_filter not in self._filter_offsets or to_filter not in self._filter_offsets:
+            logger.info("No focus offset applied from %s to %s: not measured for both.", from_filter, to_filter)
+            return
+        delta = self._filter_offsets[to_filter] - self._filter_offsets[from_filter]
+        if delta:
+            await self._move_to(self._current_position + delta)
 
     async def run_aberration_inspection(self) -> AberrationResult | None:
         """Compute per-region HFR indicators across the frame (FOC-080)."""
         frame = await self._camera.get_image_array()
         if frame is None:
             return None
-        return await run_cpu(_compute_regional_hfr, frame)
+        return await run_cpu(_compute_regional_hfr, frame, await self._measure_options())
 
     # --- Private helpers --------------------------------------------------
 
@@ -339,25 +393,100 @@ class AutofocusService:
             return int(getattr(self._focuser, "position", self._current_position))
         return self._current_position
 
-    async def _move_to(self, position: int) -> None:
+    def _plan_sweep(self, center: int, step: int, num: int) -> list[int]:
+        """The sweep positions about *center*, shifted as needed to fit the focuser's travel with room below
+        the first for its approach. Raises ``ValueError`` if they cannot fit (FOC-030)."""
+        positions = self._sample_positions(center, step, num)
+        if self._focuser is None:
+            return positions
+        low, high = travel_range(self._focuser)
+        floor = None if low is None else low + self.overshoot
+        if floor is not None and high is not None and positions[-1] - positions[0] > high - floor:
+            raise ValueError(
+                f"The focuser's travel range ({low} to {high}) is too small for this sweep, which needs "
+                f"{positions[-1] - positions[0] + self.overshoot} steps — reduce the step size or number of points")
+        shift = 0
+        if floor is not None and positions[0] < floor:
+            shift = floor - positions[0]
+        elif high is not None and positions[-1] > high:
+            shift = high - positions[-1]
+        return [p + shift for p in positions]
+
+    def _within_travel(self, position: int) -> int:
+        if self._focuser is None:
+            return position
+        low, high = travel_range(self._focuser)
+        if low is not None:
+            position = max(low, position)
+        return position if high is None else min(high, position)
+
+    async def _move_to(self, position: int, *, interruptible: bool = True) -> None:
+        """Move so as to arrive going outward, then let the focuser settle (FOC-070)."""
         self._current_position = position
         if self._focuser is None:
             return
-        if self.backlash_compensation > 0:
-            # Always approach from the same direction: overshoot past the target, then come back
-            # to it, so mechanical backlash is taken up the same way on every move (FOC-070).
-            await self._focuser.move_to(max(0, position - self.backlash_compensation))
-        await self._focuser.move_to(position)
+        position = self._current_position = self._within_travel(position)
+        at = getattr(self._focuser, "position", None)
+        continuing = self._reached is not None and at == self._reached and position >= self._reached
+        self._reached = None
+        low = travel_range(self._focuser)[0]
+        await approach(lambda p: self._send_move(p, interruptible), position, 0 if continuing else self.overshoot, low)
+        self._reached = position
+        await self._settle(interruptible)
 
-    async def _measure_hfr(self, confirm: bool = False) -> float:
-        """Take a short exposure and return the mean HFR of detected stars.
+    async def _send_move(self, position: int, interruptible: bool) -> None:
+        """One focuser move, halted if the run is cancelled while it is in progress."""
+        move = asyncio.ensure_future(self._focuser.move_to(position))
+        while not move.done():
+            await asyncio.wait({move}, timeout=0.1)
+            if interruptible and self._cancelled and not move.done():
+                halt = getattr(self._focuser, "halt", None)
+                if callable(halt):
+                    halted = halt()
+                    if hasattr(halted, "__await__"):
+                        await halted
+                break
+        await move
+
+    async def _settle(self, interruptible: bool) -> None:
+        remaining = self.settle_s
+        while remaining > 0 and not (interruptible and self._cancelled):
+            await asyncio.sleep(min(0.1, remaining))
+            remaining -= 0.1
+
+    async def _return_to(self, position: int) -> None:
+        """Put the focuser back after a run that did not succeed; a failure to do so is only logged, so that
+        it does not replace the reason the run ended."""
+        try:
+            await self._move_to(position, interruptible=False)
+        except Exception:
+            logger.exception("Could not return the focuser to position %d", position)
+
+    async def _measure_options(self) -> dict:
+        """What :func:`galileo.star_measure.measure_stars` needs to know about this camera's frames."""
+        options = await camera_measure_options(self._camera, binning=self.binning)
+        if self.rig is not None:
+            from galileo.dark_master import dark_path_for
+            path = await asyncio.to_thread(dark_path_for, self.rig, self.exposure_s, self.binning)
+            if path:
+                options["dark_path"] = path
+        return options
+
+    async def _measure_frame(self, frame) -> StarMeasurement:
+        # SEP holds the GIL for the whole extraction (seconds on a full frame), so a thread would
+        # still freeze the UI — it has to be a worker process (NFR-PERF-020).
+        return await run_cpu(measure_stars, frame, **await self._measure_options())
+
+    async def _measure_hfr(self, confirm: bool = False) -> float | None:
+        """Take a short exposure and return the HFR of its stars, or ``None`` if it has no value.
 
         *confirm* marks this as the post-move confirmation exposure rather
         than a sweep sample, so a listener (the Focus screen) can show it
         without folding it into the V-curve."""
+        self._last_measurement = None
         if self._camera is None:
             self._last_star_count = -1      # nothing measured, so no star count to judge it by
-            return 2.0
+            return None
         self._publish(FocusExposureStartedEvent(
             source="autofocus", duration_s=self.exposure_s, binning=self.binning, pier_key=self.pier_key,
         ))
@@ -365,18 +494,18 @@ class AutofocusService:
         frame = await self._camera.get_image_array()
         if frame is None:
             self._last_star_count = 0
-            return float("nan")
-        # SEP holds the GIL for the whole extraction (seconds on a full frame), so a thread would
-        # still freeze the UI — it has to be a worker process (NFR-PERF-020).
-        hfr, star_count = await run_cpu(_measure_stars, frame)
-        self._last_star_count = star_count
-        logger.info("Focuser position %d: %d stars, HFR %.2f.", self._current_position, star_count, hfr)
+            return None
+        stars = self._last_measurement = await self._measure_frame(frame)
+        self._last_star_count = stars.stars_detected
+        logger.info("Focuser position %d: %d stars detected, %d used, HFR %s%s.", self._current_position,
+                    stars.stars_detected, stars.stars_used, describe(stars.hfr),
+                    f" ({stars.reason})" if stars.reason else "")
         self._publish(FocusFrameEvent(
             source="autofocus", position=self._current_position, frame=frame,
-            hfr=hfr, fwhm=hfr * _FWHM_PER_HFR, star_count=star_count, confirm=confirm,
-            pier_key=self.pier_key,
+            hfr=stars.hfr, fwhm=stars.fwhm, uncertainty=stars.uncertainty, star_count=stars.stars_detected,
+            stars_used=stars.stars_used, reason=stars.reason, confirm=confirm, pier_key=self.pier_key,
         ))
-        return hfr
+        return stars.hfr
 
     def _publish(self, event) -> None:
         (self._event_bus if self._event_bus is not None else get_bus()).publish(event)
@@ -394,8 +523,8 @@ class AutofocusService:
 @dataclass
 class RegionResult:
     region_name: str
-    hfr: float
-    fwhm: float
+    hfr: float | None
+    fwhm: float | None
 
     def __contains__(self, item: str) -> bool:  # allows ``"hfr" in region``
         return hasattr(self, item)
@@ -406,8 +535,13 @@ class AberrationResult:
     regions: list[RegionResult]
 
 
-def _compute_regional_hfr(frame) -> AberrationResult:
-    """Split the frame into a 2×2 grid and compute HFR per quadrant."""
+def _compute_regional_hfr(frame, options: dict | None = None) -> AberrationResult:
+    """Split the frame into a 2×2 grid and measure the stars in each quadrant."""
+    options = dict(options or {})
+    dark_path = options.pop("dark_path", None)
+    if dark_path:                   # taken off the whole frame: the master does not match a quadrant's shape
+        from galileo.dark_master import load_master_data, subtract
+        frame = subtract(frame, load_master_data(dark_path))
     h, w = frame.shape[:2]
     quadrants = [
         ("top-left", frame[:h // 2, :w // 2]),
@@ -417,100 +551,9 @@ def _compute_regional_hfr(frame) -> AberrationResult:
     ]
     regions = []
     for name, quad in quadrants:
-        hfr = _compute_hfr(quad)
-        regions.append(RegionResult(region_name=name, hfr=hfr, fwhm=hfr * _FWHM_PER_HFR))
+        stars = measure_stars(quad, **options)
+        regions.append(RegionResult(region_name=name, hfr=stars.hfr, fwhm=stars.fwhm))
     return AberrationResult(regions=regions)
-
-
-def _to_2d(frame):
-    """Collapse a colour frame to one plane for star detection — SEP requires 2-D,
-    and colour carries no extra information here (same conversion as
-    ``galileo.platesolve.frame_for_solver``: Alpaca hands back ``(height, width, 3)``,
-    a FITS cube is plane-first)."""
-    import numpy as np
-    array = np.asarray(frame)
-    if array.ndim <= 2:
-        return array
-    if array.shape[-1] in (3, 4):
-        colour_axis = array.ndim - 1
-    elif array.shape[0] in (3, 4):
-        colour_axis = 0
-    else:
-        colour_axis = min(range(array.ndim), key=lambda axis: array.shape[axis])
-    return array.mean(axis=colour_axis)
-
-
-def _measure_stars(frame) -> tuple[float, int]:
-    """``(hfr, star_count)`` for *frame*, detecting stars with SEP if available.
-
-    HFR is the classic autofocus "half flux radius" — the flux-weighted mean
-    distance of background-subtracted pixels from the star's centroid, out to
-    an outer aperture (see lost-infinity.com's HFD write-up: HFR = Σ(Vᵢ·dᵢ)/ΣVᵢ,
-    HFD = 2·HFR) — not ``sep.flux_radius``'s curve-of-growth radius. The two
-    aren't the same size for a defocused, near-uniform "donut" star profile,
-    and ``sep.flux_radius`` was coming out roughly an order of magnitude
-    smaller than the values focusing software conventionally reports (and
-    than the V-curve plot is scaled for).
-
-    The HFR falls back to 2.0 when no stars are found and to a crude contrast
-    estimate when SEP is unavailable or fails; the star count is 0 in both cases."""
-    import numpy as np
-    array = _to_2d(frame)
-    try:
-        import sep
-        # SEP needs C-contiguous memory; astype() keeps a transposed/F-ordered layout.
-        data = np.ascontiguousarray(array, dtype=np.float64)
-        bkg = sep.Background(data)
-        data_sub = data - bkg
-        # deblend_cont=1.0 turns deblending off. With it on, a defocused donut is split into several
-        # fragments that each read as a small star, so HFR collapses at exactly the positions that
-        # are furthest out of focus. A higher threshold and a minimum area keep noise and hot pixels
-        # out of the sample, which would otherwise swing the median wildly from frame to frame.
-        objects = sep.extract(data_sub, 3.0, err=bkg.globalrms, minarea=5, deblend_cont=1.0)
-        if len(objects) == 0:
-            return 2.0, 0
-        height, width = data_sub.shape
-        # Only isolated stars: SEP flags objects merged with or biased by a neighbour (bit 1), and
-        # a big aperture round a crowded star would count the neighbour's flux as its own. Fall back
-        # to every detection if the field is so crowded that nothing is left.
-        isolated = objects[(objects["flag"] & 1) == 0]
-        sample = isolated if len(isolated) >= 5 else objects
-        # Brightest first and capped: the best signal-to-noise, and a bounded cost per frame.
-        sample = sample[np.argsort(sample["flux"])[::-1][:150]]
-        radii = []
-        for x, y, npix in zip(sample["x"], sample["y"], sample["npix"], strict=True):
-            # The aperture follows the star's own detected area (a radius equivalent to its npix),
-            # tripled to take in the wings, so it grows as the star defocuses and the same rule
-            # applies at every focus position.
-            r_outer = min(max(3.0 * math.sqrt(float(npix) / math.pi), 8.0), 80.0)
-            x0, x1 = max(0, int(x - r_outer)), min(width, int(x + r_outer) + 1)
-            y0, y1 = max(0, int(y - r_outer)), min(height, int(y + r_outer) + 1)
-            yy, xx = np.mgrid[y0:y1, x0:x1]
-            dist = np.hypot(xx - x, yy - y)
-            inside = dist <= r_outer
-            # Background-subtracted noise averages to zero, so don't clip it to positive: clipping
-            # adds a noise pedestal at large radius that inflates HFR for sharp stars.
-            values = data_sub[y0:y1, x0:x1][inside]
-            d = dist[inside]
-            total = values.sum()
-            if total <= 0:
-                continue
-            # True half-flux radius: the radius enclosing half the total flux.
-            order = np.argsort(d)
-            cum = np.cumsum(values[order])
-            idx = int(np.searchsorted(cum, 0.5 * total))
-            radii.append(float(d[order][min(idx, len(d) - 1)]))
-        if not radii:
-            return 2.0, len(objects)
-        return float(np.median(radii)), len(objects)
-    except Exception:
-        logger.exception("Star detection failed; falling back to a contrast-based HFR estimate.")
-        return float(np.std(array) / (np.mean(array) + 1e-6) * 2.0) or 2.0, 0
-
-
-def _compute_hfr(frame) -> float:
-    """Estimate the mean HFR of stars in *frame* using SEP if available."""
-    return _measure_stars(frame)[0]
 
 
 # ---------------------------------------------------------------------------
@@ -549,29 +592,40 @@ class ManualFocus:
     # -- limits -----------------------------------------------------------------------
     def clamp(self, position: int) -> int:
         """*position* held inside the focuser's travel: its own ``max_step``, then the user's limits."""
-        low = max(0, self.travel_min) if self.travel_min is not None else 0
-        high = self.travel_max
-        own_max = getattr(self._focuser, "max_step", None)
-        if isinstance(own_max, (int, float)) and not isinstance(own_max, bool):
-            high = int(own_max) if high is None else min(high, int(own_max))
-        position = max(low, position)
+        low, high = travel_range(self._focuser, self.travel_min, self.travel_max)
+        if low is not None:
+            position = max(low, position)
         if high is not None:
             position = min(high, position)
-        if position != low and high is not None and low > high:
+        if low is not None and high is not None and position != low and low > high:
             raise ValueError("the travel limits leave no room to move")
         return position
 
     # -- moves ------------------------------------------------------------------------
     async def move_to(self, position: int) -> int:
-        """Move to an absolute *position* (limited), approaching from the same side when a backlash is
-        set. Returns the position actually requested."""
+        """Move to an absolute *position* (limited), arriving going outward when a backlash is set, and return
+        once the focuser has stopped. Returns the position requested, or where a halt left it."""
         target = self.clamp(int(position))
         if target != position:
             logger.warning("Manual focus: %d is outside the travel limits; moving to %d instead.", position, target)
-        if self.backlash > 0:
-            await self._focuser.move_to(self.clamp(target - self.backlash))
-        await self._focuser.move_to(target)
+        try:
+            await approach(self._focuser.move_to, target, self.backlash, travel_range(
+                self._focuser, self.travel_min, self.travel_max)[0])
+        except FocuserHalted:
+            return self._halted_at(target)
         return target
+
+    def _halted_at(self, target: int) -> int:
+        position = self.position()
+        return target if position is None else position
+
+    async def _step_by(self, steps: int) -> None:
+        """One increment of a held move: direct, since overshooting every increment would fight the hold."""
+        current = self.position()
+        if current is None:
+            raise ValueError("the focuser does not report its position")
+        with contextlib.suppress(FocuserHalted):
+            await self._focuser.move_to(self.clamp(current + steps))
 
     async def move_by(self, steps: int) -> int:
         """Move in (negative) or out (positive) by *steps* from where the focuser is now."""
@@ -617,7 +671,7 @@ class ManualFocus:
             while self._held == hold_id and hold_id in holds.active(self.pier_key):
                 await asyncio.sleep(0)                  # always give the loop (and the watchdog) a turn
                 try:
-                    await self.move_by(sign * self.step)
+                    await self._step_by(sign * self.step)
                 except Exception:
                     logger.exception("Held focus move failed")
                     holds.stop(hold_id, holder, "move failed")

@@ -8,187 +8,39 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 import logging
 import os
-from datetime import UTC, datetime as dt
+import threading
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QProgressDialog, QApplication, QMessageBox
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QMessageBox,
+    QProgressDialog,
+    QVBoxLayout,
+)
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
-from galileo.library.core.utils import session_light_frames
+from galileo.library.core.light_calibration import calibrate_catalogued_light, get_session_master_frames
+from galileo.library.core.utils import is_calibrated, session_light_frames
+from galileo.processing import (
+    DEEP,
+    PHOTOMETRIC,
+    ProcessingCancelled,
+    ProcessingJobFailed,
+    StackRequest,
+    get_processing_service,
+)
+from galileo.ui import processing_page
+from galileo.ui.help import tag_help_screen
+from galileo.processing.batch import StackJob, finish_stacks, run_stack_job, stack_dual_band
+from galileo.processing.recipes import find_recipe, load_recipes
 
 logger = logging.getLogger(__name__)
 
+DUAL_BAND = "dualband"            # a Stack method: two deep stacks, Ha and OIII
 
-def _extract_image_hdu(hdul):
-    """Return ``(hdu, 2D array)`` for the first HDU with 2D image data, or ``(None, None)``."""
-    import numpy as np
-
-    for hdu in hdul:
-        data = getattr(hdu, 'data', None)
-        if data is None:
-            continue
-        arr = np.asarray(data)
-        # Some writers store a single plane as (1, H, W)
-        if arr.ndim == 3 and arr.shape[0] == 1:
-            arr = arr[0]
-        if arr.ndim != 2:
-            continue
-        return hdu, arr
-    return None, None
-
-
-def _read_fits_image(file_path: str):
-    """Read a FITS image, handling data-in-extension FITS files.
-
-    Returns (data, header). Header is taken from the image HDU when
-    available; falls back to primary header.
-    """
-    from astropy.io import fits
-
-    with fits.open(file_path) as hdul:
-        primary_header = hdul[0].header.copy()
-        hdu, data = _extract_image_hdu(hdul)
-        if data is None:
-            raise ValueError("No 2D image data found in any HDU")
-        header = getattr(hdu, 'header', None)
-        return data, (header.copy() if header is not None else primary_header)
-
-
-def _load_master_arrays(masters: dict, progress) -> dict:
-    """Load the master frames as float32 arrays keyed like *masters*; the flat is normalised to a mean of 1.
-
-    When the session has a ``FlatDark`` master it is subtracted from the flat first (it removes the
-    flat's thermal signal and bias pedestal), and is kept in the result only for reference.
-    A flat with a non-positive mean maps to ``None`` (flat correction is skipped).
-    """
-    import numpy as np
-
-    arrays: dict = {}
-    for label in ("Bias", "Dark", "FlatDark", "Flat"):
-        master = masters.get(label)
-        if master is None:
-            continue
-        progress.setLabelText(f"Loading {label.lower()} master...")
-        QApplication.processEvents()
-        data, _header = _read_fits_image(master.master_path)
-        data = data.astype(np.float32, copy=False)
-        if label == "Flat":
-            flat_dark = arrays.get("FlatDark")
-            if flat_dark is not None:
-                if flat_dark.shape == data.shape:
-                    data = data - flat_dark
-                else:
-                    logger.warning(
-                        f"Flat-dark master shape {flat_dark.shape} does not match flat shape {data.shape}; "
-                        "skipping flat-dark subtraction"
-                    )
-                    masters.pop("FlatDark", None)
-            flat_mean = np.mean(data)
-            if flat_mean > 0:
-                data = data / flat_mean
-                logger.info(f"Loaded and normalized flat master: {os.path.basename(master.master_path)}")
-            else:
-                logger.warning("Flat frame has zero mean, skipping flat correction")
-                data = None
-        else:
-            logger.info(f"Loaded {label.lower()} master: {os.path.basename(master.master_path)}")
-        arrays[label] = data
-    return arrays
-
-
-def _calibrate_light_file(light_file, masters: dict, master_data: dict) -> str:
-    """Write ``cal_<name>`` next to *light_file*, catalog it and soft-delete the source. Returns the new path."""
-    import hashlib
-    import uuid
-
-    import numpy as np
-    from astropy.io import fits
-
-    from galileo.library.core.utils import normalize_file_path
-
-    # Load light frame
-    light_data0, light_header = _read_fits_image(light_file.fitsFileName)
-    light_data = light_data0.astype(np.float32, copy=False)
-
-    # Apply calibration: (Light - Bias - Dark) / Flat
-    calibrated_data = light_data.copy()
-
-    for label in ("Bias", "Dark", "Flat"):
-        master_array = master_data.get(label)
-        if master_array is not None and master_array.shape != calibrated_data.shape:
-            logger.warning(
-                f"{label} master shape {master_array.shape} does not match light shape {calibrated_data.shape}; skipping {label.lower()}"
-            )
-            master_array = None
-        if master_array is None:
-            continue
-
-        if label == "Flat":
-            mask = master_array > 0
-            calibrated_data[mask] /= master_array[mask]
-        else:
-            calibrated_data -= master_array
-        note = f'{label} corrected using {os.path.basename(masters[label].master_path)}'
-        if label == "Flat" and masters.get("FlatDark") is not None:
-            note += f' with flat-dark {os.path.basename(masters["FlatDark"].master_path)}'
-        light_header['HISTORY'] = note
-
-    # Update header
-    light_header['CALIBRAT'] = True
-    # NOTE: this file imports `datetime` module at top-level; use `dt` alias for datetime.datetime
-    light_header['CALDATE'] = dt.now(UTC).replace(tzinfo=None).isoformat()
-    light_header['HISTORY'] = 'Calibrated by Galileo'
-
-    # Save calibrated frame in same directory with cal_ prefix
-    source_dir = os.path.dirname(light_file.fitsFileName)
-    base_filename = os.path.basename(light_file.fitsFileName)
-    calibrated_filename = f"cal_{base_filename}"
-    calibrated_path = os.path.join(source_dir, calibrated_filename)
-
-    # Clip and convert
-    calibrated_data = np.clip(calibrated_data, 0, 65535).astype(np.uint16)
-
-    hdu = fits.PrimaryHDU(data=calibrated_data, header=light_header)
-    hdu.writeto(calibrated_path, overwrite=True)
-
-    # Add calibrated file to DB so it shows up in the session
-    calibrated_hash = None
-    try:
-        with open(calibrated_path, 'rb') as f:
-            calibrated_hash = hashlib.md5(f.read(), usedforsecurity=False).hexdigest()
-    except Exception as e:
-        logger.warning(f"Failed to hash calibrated file {calibrated_path}: {e}")
-
-    FitsFileModel.create(
-        fitsFileId=str(uuid.uuid4()),
-        fitsFileName=normalize_file_path(calibrated_path),
-        fitsFileDate=light_file.fitsFileDate,
-        fitsFileCalibrated=1,
-        fitsFileType=light_file.fitsFileType,
-        fitsFileStacked=light_file.fitsFileStacked,
-        fitsFileObject=light_file.fitsFileObject,
-        fitsFileExpTime=light_file.fitsFileExpTime,
-        fitsFileXBinning=light_file.fitsFileXBinning,
-        fitsFileYBinning=light_file.fitsFileYBinning,
-        fitsFileCCDTemp=light_file.fitsFileCCDTemp,
-        fitsFileTelescop=light_file.fitsFileTelescop,
-        fitsFileInstrument=light_file.fitsFileInstrument,
-        fitsFileGain=light_file.fitsFileGain,
-        fitsFileOffset=light_file.fitsFileOffset,
-        fitsFileFilter=light_file.fitsFileFilter,
-        fitsFileHash=calibrated_hash,
-        fitsFileSession=light_file.fitsFileSession,
-        fitsFileCloudURL=None,
-        fitsFileSoftDelete=False,
-        fitsFileCalibrationDate=dt.now(UTC).replace(tzinfo=None),
-        fitsFileOriginalFile=normalize_file_path(light_file.fitsFileName),
-        fitsFileOriginalCloudURL=light_file.fitsFileCloudURL
-    )
-
-    # Soft-delete the source record so the session shows calibrated outputs
-    light_file.fitsFileSoftDelete = True
-    light_file.save()
-
-    logger.info(f"Calibrated: {calibrated_filename}")
-    return calibrated_path
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget as _MixinBase  # type checkers see a widget (it is mixed into one)
@@ -208,8 +60,6 @@ class SessionsStackingMixin(_MixinBase):
     def calibrate_session(self, item, *, confirm: bool = True, show_results: bool = True):
         """Calibrate light frames in a session using available master frames"""
         try:
-            from galileo.library.core.master_manager import get_master_manager
-
             # Get session ID from tree item
             session_id = item.data(0, Qt.ItemDataRole.UserRole)
             if not session_id:
@@ -241,10 +91,11 @@ class SessionsStackingMixin(_MixinBase):
                 return {"error": "Calibration not applicable to calibration sessions"}
 
             # Find matching master frames
-            masters = self._find_session_masters(get_master_manager(), session)
-            available_masters = [f"{label}: {os.path.basename(m.master_path)}" for label, m in masters.items()]
+            masters = get_session_master_frames(session.fitsSessionId)
+            labels = {"bias": "Bias", "dark": "Dark", "flat": "Flat", "flat_dark": "FlatDark"}
+            available_masters = [f"{labels[kind]}: {os.path.basename(path)}" for kind, path in masters.items() if path]
 
-            if not masters:
+            if not available_masters:
                 details = (
                     f"No matching master frames found for this session.\n\n"
                     f"Telescope: {session.fitsSessionTelescope}\n"
@@ -290,15 +141,6 @@ class SessionsStackingMixin(_MixinBase):
             progress.show()
             QApplication.processEvents()
 
-            try:
-                master_data = _load_master_arrays(masters, progress)
-            except Exception as e:
-                progress.close()
-                if show_results:
-                    QMessageBox.critical(self, "Error", f"Failed to load master frames: {e!s}")
-                logger.exception("Error loading master frames")
-                return {"error": f"Failed to load master frames: {e!s}"}
-
             # Calibrate each light frame
             calibrated_count = 0
             skipped_count = 0
@@ -314,7 +156,7 @@ class SessionsStackingMixin(_MixinBase):
                     QApplication.processEvents()
 
                     # Check if already calibrated
-                    if light_file.fitsFileCalibrated:
+                    if is_calibrated(light_file):
                         logger.debug(f"File already calibrated, skipping: {os.path.basename(light_file.fitsFileName)}")
                         skipped_count += 1
                         continue
@@ -324,8 +166,13 @@ class SessionsStackingMixin(_MixinBase):
                         error_count += 1
                         continue
 
-                    _calibrate_light_file(light_file, masters, master_data)
-                    calibrated_count += 1
+                    # The callback keeps the window alive if the frame has to wait for another processing job.
+                    result = calibrate_catalogued_light(light_file, masters, lambda _message: QApplication.processEvents())
+                    if result.get("success"):
+                        calibrated_count += 1
+                    else:
+                        logger.error(f"Error calibrating {light_file.fitsFileName}: {result.get('error')}")
+                        error_count += 1
 
                 except Exception:
                     logger.exception(f"Error calibrating {light_file.fitsFileName}")
@@ -333,6 +180,17 @@ class SessionsStackingMixin(_MixinBase):
 
             progress.setValue(len(light_files))
             progress.close()
+
+            # Siril could not do some of the frames: say why, and offer to do those internally.
+            service = get_processing_service()
+            reason = service.take_failure()
+            if reason and show_results and processing_page.offer_internal_engine(self, reason):
+                with service.internal_only():
+                    again = self.calibrate_session(item, confirm=False, show_results=show_results)
+                if "calibrated" in again:
+                    again["calibrated"] += calibrated_count
+                    again["skipped"] -= calibrated_count
+                return again
 
             # Show results
             message = "Calibration complete!\n\n"
@@ -370,295 +228,245 @@ class SessionsStackingMixin(_MixinBase):
             logger.exception("Error in calibrate_session")
             return {"error": str(e)}
 
-    @staticmethod
-    def _find_session_masters(master_manager, session) -> dict:
-        """The bias/dark/flat (and the flat's flat-dark) masters, keyed ``Bias``/``Dark``/``Flat``/``FlatDark``,
-        that match *session* and exist on disk."""
-        session_data = {
-            'telescope': session.fitsSessionTelescope,
-            'instrument': session.fitsSessionImager,
-            'exposure_time': session.fitsSessionExposure,
-            'filter_name': session.fitsSessionFilter,
-            'binning_x': session.fitsSessionBinningX,
-            'binning_y': session.fitsSessionBinningY,
-            'ccd_temp': session.fitsSessionCCDTemp,
-            'gain': session.fitsSessionGain,
-            'offset': session.fitsSessionOffset
-        }
-        masters = {}
-        for label, cal_type in (("Bias", "bias"), ("Dark", "dark"), ("Flat", "flat")):
-            master = master_manager.find_matching_master(session_data, cal_type)
-            if master is not None and os.path.exists(master.master_path):
-                masters[label] = master
-
-        # The flat-dark belongs to the session's flat: flat session -> its linked flat-dark session
-        flat_dark = SessionsStackingMixin._find_flat_dark_master(master_manager, session)
-        if flat_dark is not None:
-            masters["FlatDark"] = flat_dark
-        return masters
-
-    @staticmethod
-    def _find_flat_dark_master(master_manager, session):
-        """The flat-dark master for *session*'s flat, or ``None`` if there is none (or it is missing on disk)."""
-        from galileo.library.core.utils import session_to_calibration_criteria
-
+    def stack_sessions(self, items, mode: str | None = None):
+        """Stack the light frames of one or more sessions of one object and filter into one image (LIB-250)."""
         try:
-            if not session.fitsFlatSession:
-                return None
-            flat_session = FitsSessionModel.get_by_id(session.fitsFlatSession)
-            if not flat_session.fitsDarkSession:
-                return None
-            flat_dark_session = FitsSessionModel.get_by_id(flat_session.fitsDarkSession)
-            master = master_manager.find_matching_master(session_to_calibration_criteria(flat_dark_session), 'flatdark')
-            if master is not None and os.path.exists(master.master_path):
-                return master
-        except Exception as e:
-            logger.debug(f"Unable to resolve flat-dark master for session {getattr(session, 'fitsSessionId', None)}: {e}")
-        return None
+            from galileo.library.core.utils import best_hfr_reference_path, sanitize_filesystem_name
 
-    def sample_stack_session(self, item):
-        """Create a quick stack of calibrated frames for review and open it in external viewer."""
-        try:
-            from galileo.library.core.master_manager import get_master_manager
-            from galileo.library.core.utils import sanitize_filesystem_name
+            chosen = []
+            for item in items:
+                session = FitsSessionModel.get_by_id(item.data(0, Qt.ItemDataRole.UserRole))
+                parent = item.parent()
+                name = parent.text(0) if parent else (session.fitsSessionObjectName or "Unknown")
+                if name in ['Bias', 'Dark', 'Flat', 'FlatDark']:
+                    QMessageBox.information(self, "Not Applicable", "Stack is only available for light sessions.")
+                    return
+                chosen.append((item, session, name))
+            several_filters = len({s.fitsSessionFilter or "" for _, s, _ in chosen}) > 1
+            if len({name for _, _, name in chosen}) > 1:
+                QMessageBox.information(self, "Cannot Stack", "Select sessions of one object to stack them.")
+                return
+            chosen.sort(key=lambda entry: str(entry[1].fitsSessionDate or ""))
 
-            session_id = item.data(0, Qt.ItemDataRole.UserRole)
-            if not session_id:
-                QMessageBox.warning(self, "Error", "Session ID not found")
+            recipe = ""
+            if mode is None:
+                choice = self._ask_stack_mode(len(chosen))
+                if choice is None:
+                    return
+                mode, recipe = choice
+            dual = mode == DUAL_BAND
+            mode = DEEP if dual else mode
+            if several_filters:
+                combining = find_recipe(recipe) if recipe else None
+                if combining is None or not combining.combine or dual:
+                    QMessageBox.information(
+                        self, "Cannot Stack", "Sessions through different filters can only be stacked together with a "
+                        "finishing recipe that combines filters. Otherwise select one filter.")
+                    return
+                self._stack_and_combine([str(s.fitsSessionId) for _, s, _ in chosen], mode, recipe)
                 return
 
-            session = FitsSessionModel.get_by_id(session_id)
-            if not session:
-                QMessageBox.warning(self, "Error", "Session not found in database")
-                return
-
-            parent_item = item.parent()
-            object_name = parent_item.text(0) if parent_item else (session.fitsSessionObjectName or "Unknown")
-            if object_name in ['Bias', 'Dark', 'Flat', 'FlatDark']:
-                QMessageBox.information(self, "Not Applicable", "Stack is only available for light sessions.")
-                return
-
-            # Check if this is a precalibrated telescope (iTelescope)
-            telescope = session.fitsSessionTelescope or ""
-            is_precalibrated_session = 'itelescope' in telescope.lower()
-
-            if is_precalibrated_session:
-                # Precalibrated sessions should skip calibration entirely and stack the light frames as-is.
-                stack_candidates = list(FitsFileModel.select().where(
-                    (FitsFileModel.fitsFileSession == session.fitsSessionId) &
-                    (FitsFileModel.fitsFileSoftDelete == False) &
-                    (FitsFileModel.fitsFileType.in_(['LIGHT', 'LIGHT FRAME']))
-                ))
-            else:
-                # Find calibrated light frames in this session
-                stack_candidates = list(FitsFileModel.select().where(
-                    (FitsFileModel.fitsFileSession == session.fitsSessionId) &
-                    (FitsFileModel.fitsFileSoftDelete == False) &
-                    (FitsFileModel.fitsFileCalibrated == 1) &
-                    (FitsFileModel.fitsFileType.in_(['LIGHT', 'LIGHT FRAME']))
-                ))
-
-                # If not calibrated, run calibration first (no confirmation popups)
-                if not stack_candidates:
-                    logger.info(f"No calibrated frames found for session {session.fitsSessionId}; running calibration")
-                    cal_result = self.calibrate_session(item, confirm=False, show_results=False)
-                    if isinstance(cal_result, dict) and cal_result.get("cancelled"):
-                        return
-                    if isinstance(cal_result, dict) and cal_result.get("error"):
-                        details = cal_result.get("details")
-                        msg = cal_result.get("error")
-                        if details:
-                            msg = f"{msg}\n\n{details}"
-                        QMessageBox.warning(self, "Calibration Failed", f"Calibration failed:\n{msg}")
-                        return
-
-                    stack_candidates = list(FitsFileModel.select().where(
-                        (FitsFileModel.fitsFileSession == session.fitsSessionId) &
-                        (FitsFileModel.fitsFileSoftDelete == False) &
-                        (FitsFileModel.fitsFileCalibrated == 1) &
-                        (FitsFileModel.fitsFileType.in_(['LIGHT', 'LIGHT FRAME']))
-                    ))
-
-            if not stack_candidates:
-                QMessageBox.information(self, "No Frames", "No light frames were found to stack.")
-                return
-
-            file_paths = [f.fitsFileName for f in stack_candidates if f.fitsFileName and os.path.exists(f.fitsFileName)]
+            frames = []
+            for item, session, _ in chosen:
+                candidates = self._stack_candidates(item, session)
+                if candidates is None:          # calibration was cancelled or failed (the user has been told)
+                    return
+                frames += candidates
+            file_paths = [f.fitsFileName for f in frames if f.fitsFileName and os.path.exists(f.fitsFileName)]
             if len(file_paths) < 2:
                 QMessageBox.information(self, "Not Enough Frames", "Need at least 2 frames to create a stack.")
                 return
 
-            # Output path next to the calibrated frames
-            out_dir = os.path.dirname(file_paths[0])
-            date_str = str(session.fitsSessionDate) if session.fitsSessionDate else "unknown_date"
-            safe_object = sanitize_filesystem_name(object_name)
-            output_path = os.path.join(out_dir, f"stack_{safe_object}_{date_str}.fits")
+            first, last = chosen[0][1], chosen[-1][1]
+            date_str = str(first.fitsSessionDate) if first.fitsSessionDate else "unknown_date"
+            if len(chosen) > 1 and str(last.fitsSessionDate) != str(first.fitsSessionDate):
+                date_str += f"_to_{last.fitsSessionDate}"
+            prefix = "photometric_stack" if mode == PHOTOMETRIC else "stack"
+            output_path = os.path.join(os.path.dirname(file_paths[0]),
+                                       f"{prefix}_{sanitize_filesystem_name(chosen[0][2])}_{date_str}.fits")
 
-            # Progress dialog for stacking
-            progress = QProgressDialog("Stacking calibrated frames...", "Cancel", 0, 100, self)
-            progress.setWindowModality(Qt.WindowModality.WindowModal)
-            progress.setWindowTitle("Stack")
-            progress.setMinimumDuration(0)
-            progress.setValue(0)
-            progress.show()
-            QApplication.processEvents()
-
-            def _progress_callback(current, total, message):
-                # Map arbitrary current/total to 0-100
-                if progress.wasCanceled():
-                    raise RuntimeError("Stack cancelled by user")
-                try:
-                    pct = int((float(current) / float(total)) * 100) if total else 0
-                except Exception:
-                    pct = 0
-                pct = max(0, min(100, pct))
-                progress.setValue(pct)
-                if message:
-                    progress.setLabelText(str(message))
-                QApplication.processEvents()
-
-            # Use existing internal sigma-clipped stacker (same engine used for masters)
-            master_manager = get_master_manager()
-            ok = master_manager._create_master_sigma_clip(
-                file_paths=file_paths,
-                output_path=output_path,
-                cal_type='light',
-                progress_callback=_progress_callback,
-                thumbnail_session_id=str(session.fitsSessionId),
-            )
-
-            progress.setValue(100)
-            progress.close()
-
-            if not ok or not os.path.exists(output_path):
+            if dual:
+                done = self._in_background("Stacking Ha and OIII...", lambda report: stack_dual_band(
+                    get_processing_service(), file_paths, output_path, mode, report))
+                outputs, result = done
+                output_path = outputs[0] if outputs else output_path
+            else:
+                result = self._run_stack(StackRequest(
+                    files=file_paths, output_path=output_path, mode=mode,
+                    reference_path=best_hfr_reference_path(frames),      # the sharpest frame, if quality is known
+                    thumbnail_id=str(first.fitsSessionId)))
+                outputs = [output_path]
+            if result is None:
+                return
+            if not result or not os.path.exists(output_path):
                 QMessageBox.warning(self, "Stack Failed", "Failed to create stack.")
                 return
 
-            logger.info(f"Stack created: {output_path}")
+            logger.info(f"Stack created: {', '.join(outputs)}")
+            if recipe:
+                finished = self._in_background("Finishing...", lambda report: finish_stacks(
+                    get_processing_service(), outputs, recipe, report))
+                if finished.notes:
+                    QMessageBox.information(self, "Finishing", "\n\n".join(finished.notes))
+                if finished.outputs:
+                    output_path = finished.outputs[-1]
+            if result.left_out:
+                listed = "\n".join(f"{os.path.basename(path)}: {why}" for path, why in result.left_out[:15])
+                more = f"\n... and {len(result.left_out) - 15} more (see the log)" if len(result.left_out) > 15 else ""
+                QMessageBox.information(self, "Frames Left Out",
+                                        f"Stacked {result.used} frames. {len(result.left_out)} were left out:\n\n"
+                                        f"{listed}{more}")
             self._open_path_in_external_viewer(output_path)
             self.load_sessions_data()
 
-        except RuntimeError as e:
-            # Cancellation
+        except ProcessingCancelled as e:
             logger.info(f"Stack cancelled: {e}")
         except Exception as e:
             logger.exception("Error creating stack")
             QMessageBox.critical(self, "Error", f"Failed to create stack:\n{e!s}")
 
-    def photometric_stack_session(self, item):
-        """Create a photometry-safe stack of light frames and open it in the external viewer."""
+    def _stack_and_combine(self, session_ids: list[str], mode: str, recipe: str) -> None:
+        """Stack each filter of one object, then combine them as the recipe says (PROC-140)."""
+        done = self._in_background("Stacking and combining...", lambda report: run_stack_job(
+            StackJob(session_ids=tuple(session_ids), mode=mode, recipe=recipe), get_processing_service(), report))
+        if done.notes:
+            QMessageBox.information(self, "Stack", "\n\n".join(done.notes))
+        if done.outputs:
+            self._open_path_in_external_viewer(done.outputs[-1])
+        self.load_sessions_data()
+
+    def _in_background(self, title: str, work):
+        """``work(report)`` on its own thread behind a cancellable progress dialog, the screen staying alive."""
+        progress = QProgressDialog(title, "Cancel", 0, 100, self)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setWindowTitle("Stack")
+        progress.setMinimumDuration(0)
+        progress.setValue(0)
+        progress.show()
+        latest = [0, title]
+        cancelled = threading.Event()
+
+        def report(current, total, message):
+            if cancelled.is_set():
+                raise RuntimeError("Cancelled by user")
+            latest[:] = [int(100 * current / total) if total else 0, str(message or latest[1])]
+
+        outcome: list = []
+
+        def run() -> None:
+            try:
+                outcome.append((True, work(report)))
+            except Exception as e:
+                outcome.append((False, e))
+
+        thread = threading.Thread(target=run, daemon=True, name="stack-screen")
+        thread.start()
         try:
-            from galileo.library.core.master_manager import get_master_manager
-            from galileo.library.core.utils import best_hfr_reference_path, sanitize_filesystem_name
-            from galileo.library.models import fitsSession as FitsSessionModel
+            while thread.is_alive():
+                if progress.wasCanceled():
+                    cancelled.set()
+                else:
+                    progress.setValue(max(0, min(99, latest[0])))
+                    progress.setLabelText(latest[1])
+                QApplication.processEvents()
+                thread.join(0.05)
+        finally:
+            progress.close()
+        ok, value = outcome[0]
+        if not ok:
+            raise ProcessingCancelled(str(value)) if cancelled.is_set() else value
+        return value
 
-            session_id = item.data(0, Qt.ItemDataRole.UserRole)
-            if not session_id:
-                QMessageBox.warning(self, "Error", "Session ID not found")
-                return
+    def _ask_stack_mode(self, sessions: int) -> tuple[str, str] | None:
+        """The stacking method and finishing recipe the user chooses, or ``None`` if they cancel."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Stack")
+        tag_help_screen(dialog, "library.sessions")
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(f"Stack the light frames of {sessions} session{'s' if sessions > 1 else ''}."))
+        form = QFormLayout()
+        method = QComboBox()
+        method.addItem("Deep (rejects outliers)", DEEP)
+        method.addItem("Photometric (plain mean)", PHOTOMETRIC)
+        method.addItem("Dual-band (Ha and OIII, colour camera)", DUAL_BAND)
+        form.addRow("Method", method)
+        recipe = QComboBox()
+        recipe.addItem("None (linear stack only)", "")
+        for stored in load_recipes():
+            recipe.addItem(stored.name, stored.name)
+        form.addRow("Finishing recipe", recipe)
+        service = get_processing_service()
+        for job, box, index, tip in (("dualband", method, 2, "Splits each frame taken through a dual-band filter."),
+                                     ("finish", recipe, None, "Finishing steps, on a copy of the stack.")):
+            able, why = service.availability(job, has_internal=False)
+            box.setToolTip(tip if able else why)
+            if not able and index is None:
+                box.setEnabled(False)
+            elif not able:
+                box.model().item(index).setEnabled(False)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return method.currentData(), recipe.currentData()
 
-            session = FitsSessionModel.get_by_id(session_id)
-            if not session:
-                QMessageBox.warning(self, "Error", "Session not found in database")
-                return
-
-            parent_item = item.parent()
-            object_name = parent_item.text(0) if parent_item else (session.fitsSessionObjectName or "Unknown")
-            if object_name in ['Bias', 'Dark', 'Flat', 'FlatDark']:
-                QMessageBox.information(self, "Not Applicable", "Photometric stack is only available for light sessions.")
-                return
-
-            stack_candidates = self._photometric_stack_candidates(item, session)
-            if stack_candidates is None:        # calibration was cancelled or failed (the user has been told)
-                return
-            if not stack_candidates:
-                QMessageBox.information(self, "No Frames", "No light frames were found to stack.")
-                return
-
-            file_paths = [f.fitsFileName for f in stack_candidates if f.fitsFileName and os.path.exists(f.fitsFileName)]
-            if len(file_paths) < 2:
-                QMessageBox.information(self, "Not Enough Frames", "Need at least 2 frames to create a stack.")
-                return
-
-            out_dir = os.path.dirname(file_paths[0])
-            date_str = str(session.fitsSessionDate) if session.fitsSessionDate else "unknown_date"
-            safe_object = sanitize_filesystem_name(object_name)
-            output_path = os.path.join(out_dir, f"photometric_stack_{safe_object}_{date_str}.fits")
-
-            ok = self._run_photometric_stack(
-                get_master_manager(), file_paths, output_path,
-                reference_path=best_hfr_reference_path(stack_candidates),  # prefer the best-HFR frame as reference
-                session_id=str(session.fitsSessionId))
-
-            if not ok or not os.path.exists(output_path):
-                QMessageBox.warning(self, "Stack Failed", "Failed to create photometric stack.")
-                return
-
-            logger.info(f"Photometric stack created: {output_path}")
-            self._open_path_in_external_viewer(output_path)
-            self.load_sessions_data()
-
-        except RuntimeError as e:
-            logger.info(f"Photometric stack cancelled: {e}")
-        except Exception as e:
-            logger.exception("Error creating photometric stack")
-            QMessageBox.critical(self, "Error", f"Failed to create photometric stack:\n{e!s}")
-
-    def _photometric_stack_candidates(self, item, session) -> list | None:
-        """The light frames to stack (calibrating the session first if it has none calibrated).
+    def _stack_candidates(self, item, session) -> list | None:
+        """The session's frames to stack, calibrating it with its own masters first if none are calibrated.
 
         Returns None when that calibration was cancelled or failed.
         """
-        telescope = session.fitsSessionTelescope or ""
-        precalibrated = 'itelescope' in telescope.lower()
-
+        precalibrated = 'itelescope' in (session.fitsSessionTelescope or "").lower()
         candidates = session_light_frames(session, calibrated_only=not precalibrated)
         if candidates or precalibrated:
             return candidates
 
         logger.info(f"No calibrated frames found for session {session.fitsSessionId}; running calibration")
-        cal_result = self.calibrate_session(item, confirm=False, show_results=False)
-        if isinstance(cal_result, dict) and cal_result.get("cancelled"):
+        service = get_processing_service()
+        result = self.calibrate_session(item, confirm=False, show_results=False)
+        reason = service.take_failure()
+        if reason and processing_page.offer_internal_engine(self, reason):
+            with service.internal_only():
+                result = self.calibrate_session(item, confirm=False, show_results=False)
+        if isinstance(result, dict) and result.get("cancelled"):
             return None
-        if isinstance(cal_result, dict) and cal_result.get("error"):
-            details = cal_result.get("details")
-            msg = cal_result.get("error")
-            if details:
-                msg = f"{msg}\n\n{details}"
-            QMessageBox.warning(self, "Calibration Failed", f"Calibration failed:\n{msg}")
+        if isinstance(result, dict) and result.get("error"):
+            message = result.get("error")
+            if result.get("details"):
+                message = f"{message}\n\n{result['details']}"
+            QMessageBox.warning(self, "Calibration Failed", f"Calibration failed:\n{message}")
             return None
         return session_light_frames(session, calibrated_only=True)
 
-    def _run_photometric_stack(self, master_manager, file_paths, output_path, *, reference_path, session_id) -> bool:
-        """Stack *file_paths* into *output_path* behind a cancellable progress dialog; True on success."""
-        progress = QProgressDialog("Creating photometric stack...", "Cancel", 0, 100, self)
+    def _run_stack(self, request):
+        """Stack behind a cancellable progress dialog; ``None`` if Siril failed and the user did not retry."""
+        progress = QProgressDialog("Stacking...", "Cancel", 0, 100, self)
         progress.setWindowModality(Qt.WindowModality.WindowModal)
-        progress.setWindowTitle("Stack (photometric)")
+        progress.setWindowTitle("Stack")
         progress.setMinimumDuration(0)
         progress.setValue(0)
         progress.show()
         QApplication.processEvents()
 
-        def _progress_callback(current, total, message):
+        def report(current, total, message):
             if progress.wasCanceled():
                 raise RuntimeError("Stack cancelled by user")
-            try:
-                pct = int((float(current) / float(total)) * 100) if total else 0
-            except Exception:
-                pct = 0
-            progress.setValue(max(0, min(100, pct)))
+            progress.setValue(max(0, min(100, int(100 * current / total) if total else 0)))
             if message:
                 progress.setLabelText(str(message))
             QApplication.processEvents()
 
-        ok = master_manager._create_light_stack_photometric_mean(
-            file_paths=file_paths,
-            output_path=output_path,
-            progress_callback=_progress_callback,
-            reference_path=reference_path,
-            thumbnail_session_id=session_id,
-        )
+        service = get_processing_service()
+        try:
+            return service.stack(request, report)
+        except ProcessingJobFailed:
+            progress.close()
+            if not processing_page.offer_internal_engine(self, service.take_failure()):
+                return None
+            with service.internal_only():
+                return self._run_stack(request)
+        finally:
+            progress.close()
 
-        progress.setValue(100)
-        progress.close()
-        return ok

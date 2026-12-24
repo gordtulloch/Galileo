@@ -74,6 +74,7 @@ class AppWindowRefocusMixin:
 
         async def run_autofocus(reason: str) -> bool:
             from galileo.autofocus import AutofocusService
+            from galileo.dark_master import rig_names
             from galileo.observatory import get_autofocus_params, get_filter_offset_steps
             focuser = ((self._device_pages.get("focuser") or {}).get("adapter_for") or (lambda _k: None))(key)
             if focuser is None:
@@ -83,6 +84,7 @@ class AppWindowRefocusMixin:
                 camera=service._camera, focuser=focuser, exposure_s=params.exposure_s, binning=params.binning,
                 backlash_compensation=params.backlash_compensation, pier_key=key,
                 filter_offsets=get_filter_offset_steps(pier), gain=service.gain or None,
+                settle_s=params.settle_s, rig=rig_names(pier, service._camera),
                 offset=service.offset or None)
             af._current_position = int(getattr(focuser, "position", 0) or 0)
             result = await af.run(step_size=params.step_size, num_points=params.num_points)

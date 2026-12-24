@@ -99,6 +99,8 @@ Delivered as a first-party, pre-loaded, independently disableable plugin (core `
 | VST-080 | The system shall look up a target's coordinates/magnitude via a Simbad query (traces to core `EXT-110`) when not already present in the synced AAVSO catalog data. | MVP |
 | VST-090 | The system shall allow a variable-star target, with its observation-plan parameters, to be submitted directly to core's `SCHED` job queue (core `SCHED-010`) from within this plugin's own interface, without switching to the Scheduler UI first (traces to core `PLUG-080`). | MVP |
 | VST-100 | The system shall create a core `SES` session from the observation plan, with targets ordered by right ascension, each contributing a Target block and one Image block per configured filter, plus optional plate-solve/autofocus/guiding blocks, chosen per target by tick boxes in the plan table and saved with the plan. Creating a session is the planning panel's main use case. | MVP |
+| VST-130 | All of the plugin's settings (AAVSO and Target Tool API keys, observer code, solver, observing limits and capture defaults) shall be edited on its page under Options > Plugins, saved as they are changed. | P2 |
+| VST-120 | While enabled, the plugin shall add two catalogs to the Star Atlas: the AAVSO Target Tool targets of the chosen observing sections, and the VSX variables at least as bright as a magnitude the user sets. | P2 |
 | VST-110 | The system shall take the telescope from the Pier selected in Galileo (core `PLUG-230`) and the observing location from its Observatory (core `PLUG-160`), keeping no telescope or location setting of its own; minimum target altitude and dusk/dawn Sun altitude remain plugin settings. | MVP |
 
 ### 4.2 `VST-AN` — Variable Star Analysis & Photometry
@@ -118,6 +120,10 @@ Delivered as a first-party, pre-loaded, independently disableable plugin (core `
 | VST-AN-100 | The system shall take its analysis input images from Galileo's image library rather than a filesystem folder, listing every catalogued session (core `LIB-040`) of every target the user has designated a variable star, and shall run photometry over the frames of the selected session(s), preferring a session's calibrated frames where it has them. | MVP |
 | VST-AN-110 | The analysis screen shall present one row per session (no per-image marking), showing object, plate-solve (WCS) state and whether it has been stacked (each a green or red light, the stack openable from its light), frame type, filter, frame count, exposure, binning, UT of the first frame, telescope, instrument, calibrated frame count and CCD temperature, plus whether it has been analyzed (a light, remembered between runs: red not analyzed, yellow analyzed without transforms, green analyzed and transformed). Analyzed sessions, yellow or green, can be hidden, and a hidden session is never acted on; a box heading the selection column ticks or unticks every listed session. It shall offer these operations on whole ticked sessions: Stack (`VST-AN-030`, one output per session), Delete (soft delete in the library, after confirmation; files stay on disk), Header (view the FITS headers of one session), Plate Solve (`VST-AN-020`, each session's stack or only frame), Analyze (`VST-AN-040`), Transform (`VST-AN-070`, offered only when the selected Pier has saved transforms; sessions of a covered filter pair from one telescope, each filter averaged per night) and Calibrate Exposure (`VST-AN-080`, one session). Long operations shall run off the UI thread and be stoppable. | MVP |
 | VST-AN-120 | The plugin shall offer, on a page under Options reached from the gear on its Plugins tile (core `PLUG-170`), the choice of plate solver: ASTAP (the default) or any solver an enabled plugin has registered (core `PLUG-220`), saved in Galileo's database. For a plugin solver the plugin shall pass the position and field height from the frame's header as hints and write the returned solution into the file as a TAN WCS. A solution without a CD matrix, or a solver that is missing or not ready, shall be reported as a failure for the frame; another solver shall not be substituted. | MVP |
+| VST-AN-130 | While light frames are being captured, the system shall measure the chosen variable star in each new frame, calibrated with the matching dark and flat, against AAVSO VSP comparison stars, and show its magnitude, uncertainty, mid-exposure time and a light curve of the run in a dockable pane, without delaying capture; a frame that arrives while one is being measured may replace one still waiting. A colour camera's green pixels shall be reported as `TG`. | P2 |
+| VST-AN-140 | A live reading shall be withheld, with the reason shown, when it cannot be trusted: a saturated or too faint target, fewer than two usable comparison stars (saturated ones being left out), or a field that cannot be located. The uncertainty shall include the noise on the target as well as the scatter of the comparison stars. | P2 |
+| VST-AN-150 | Live readings shall be labelled as quick-look values, be exportable as CSV, and not be entered into an AAVSO report. | P2 |
+| VST-AN-160 | The system shall supply the imaging tab's Photometry labels (core `IMG-270`): every variable star in AAVSO VSX (or, when its server does not answer, VizieR's copy of VSX, saying so) within the frame down to magnitude 16 (the brightest 60 when there are more), and the AAVSO VSP comparison stars with their V magnitudes. A failed lookup shall be said, not shown as an empty field. | P2 |
 
 ---
 
@@ -126,9 +132,9 @@ Delivered as a first-party, pre-loaded, independently disableable plugin (core `
 | Domain | Requirement Count | MVP | P2 | P3 |
 |---|---|---|---|---|
 | VST-EXT | 1 | 1 | 0 | 0 |
-| VST | 11 | 10 | 1 | 0 |
-| VST-AN | 10 | 6 | 4 | 0 |
-| **Total** | **22** | | | |
+| VST | 12 | 9 | 3 | 0 |
+| VST-AN | 15 | 7 | 8 | 0 |
+| **Total** | **28** | | | |
 
 ---
 

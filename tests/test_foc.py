@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""FOC — Autofocus (TC-FOC-010 … TC-FOC-080)."""
+"""FOC — Autofocus (TC-FOC-010 … TC-FOC-150)."""
 
 import pytest
 import numpy as np
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+from galileo.bus import EventBus
+from galileo.star_measure import StarMeasurement, camera_measure_options, measure_stars
+
+from tests.star_sim import MAX_ADU, StarField, true_hfr
 
 
 @pytest.fixture
@@ -208,10 +214,10 @@ async def test_tc_foc_070_backlash_compensation_overshoots_before_every_move(moc
 
 @pytest.mark.requirement("TC-FOC-070")
 @pytest.mark.priority("MVP")
-async def test_tc_foc_070_zero_backlash_moves_directly(mock_indi_camera, mock_focuser, foc_service):
-    """FOC-070: the default (no backlash configured) moves straight to the target, unchanged."""
+async def test_tc_foc_070_unset_backlash_overshoots_by_two_steps(mock_indi_camera, mock_focuser, foc_service):
+    """FOC-070: with no backlash configured, a move still arrives going outward, from two sweep steps below."""
     await foc_service._move_to(5000)
-    mock_focuser.move_to.assert_awaited_once_with(5000)
+    assert mock_focuser.move_to.await_args_list == [((4600,),), ((5000,),)]
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +259,8 @@ def focus_events(foc_service, monkeypatch):
         FocusStartedEvent,
     )
 
-    monkeypatch.setattr(foc_mod, "_measure_stars", lambda frame: (_synthetic_hfr(foc_service._current_position), 12))
+    monkeypatch.setattr(foc_mod, "measure_stars", lambda frame, **_: StarMeasurement(
+        _synthetic_hfr(foc_service._current_position), 0.1, 12, 12))
     foc_service._camera.get_image_array = AsyncMock(return_value=np.zeros((20, 30), dtype=np.float32))
     bus = EventBus()
     foc_service._event_bus = bus
@@ -278,7 +285,7 @@ async def test_tc_foc_090_run_publishes_start_each_frame_and_completion(foc_serv
     assert started.payload["positions"] == [4800, 4900, 5000, 5100, 5200]
     assert [f.payload["position"] for f in sweep_frames] == started.payload["positions"]
     assert sweep_frames[2].payload["hfr"] == pytest.approx(1.0)
-    assert sweep_frames[2].payload["fwhm"] == pytest.approx(1.5)
+    assert sweep_frames[2].payload["fwhm"] == pytest.approx(2.0)
     assert sweep_frames[2].payload["star_count"] == 12
     assert sweep_frames[0].payload["frame"].shape == (20, 30)
     assert all(not f.payload.get("confirm", False) for f in sweep_frames)
@@ -322,9 +329,8 @@ async def test_tc_foc_090_cancel_stops_the_run_and_restores_the_focuser(foc_serv
 @pytest.mark.requirement("TC-FOC-070")
 @pytest.mark.priority("MVP")
 def test_tc_foc_070_measure_stars_accepts_non_contiguous_frame():
-    """FOC-070: star measurement must not fall back to the contrast estimate (SEP rejects
-    non-C-contiguous arrays) when a frame arrives transposed/F-ordered."""
-    from galileo.autofocus import _measure_stars
+    """FOC-070: star measurement must work (SEP rejects non-C-contiguous arrays) when a frame arrives
+    transposed/F-ordered."""
     rng = np.random.default_rng(1)
     frame = rng.normal(800, 20, (200, 300)).astype(np.float32)
     yy, xx = np.mgrid[-6:7, -6:7]
@@ -333,8 +339,8 @@ def test_tc_foc_070_measure_stars_accepts_non_contiguous_frame():
         frame[y - 6:y + 7, x - 6:x + 7] += star
     f_ordered = np.asfortranarray(frame)
     assert not f_ordered.flags["C_CONTIGUOUS"]
-    _hfr, stars = _measure_stars(f_ordered)
-    assert stars >= 3
+    result = measure_stars(f_ordered)
+    assert result.stars_used >= 3 and result.hfr
 
 
 # ---------------------------------------------------------------------------
@@ -401,7 +407,7 @@ def test_tc_foc_110_the_focus_screen_uses_the_modules_manual_focus():
     import inspect
 
     from galileo.ui import focus
-    source = inspect.getsource(focus.FocusPage.manual_move)
+    source = inspect.getsource(focus.FocusPage.manual_move) + inspect.getsource(focus.FocusPage._move_worker)
     assert "ManualFocus" in source and "move_to(" in source and ".move_to(position)" not in source.replace(
         "manual.move_to(position)", "")
 
@@ -477,7 +483,6 @@ def test_tc_foc_010_hfr_rises_monotonically_with_defocus():
 
     import numpy as np
 
-    from galileo.autofocus import _measure_stars
     rng = np.random.default_rng(3)
     size, n = 700, 90
     xs, ys = rng.uniform(70, size - 70, n), rng.uniform(70, size - 70, n)
@@ -495,7 +500,7 @@ def test_tc_foc_010_hfr_rises_monotonically_with_defocus():
             img[iy - r:iy + r + 1, ix - r:ix + r + 1] += p / p.sum() * f
         return img
 
-    hfrs = [_measure_stars(frame(r))[0] for r in (0.5, 3, 6, 9, 12, 15)]
+    hfrs = [measure_stars(frame(r)).hfr for r in (0.5, 3, 6, 9, 12, 15)]
     assert all(b > a for a, b in pairwise(hfrs)), hfrs
     assert hfrs[0] < 2.5 and hfrs[-1] > 8
 
@@ -523,3 +528,526 @@ def test_tc_foc_070_binning_reaches_the_camera():
     from galileo.autofocus import AutofocusService
     assert AutofocusService(binning=2)._exposure_options() == {"binning": 2}
     assert AutofocusService()._exposure_options() == {}
+
+
+# ---------------------------------------------------------------------------
+# Focuser movement and filter offsets, against a simulated focuser (tests/focus_sim.py)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(params=["alpaca", "indi"])
+async def sim_focuser(request):
+    """``make(**Motion options) -> (adapter, motion)`` for both focuser drivers."""
+    from galileo.adapters import indi
+
+    from tests.focus_sim import FOCUSER, Motion, SimAlpacaFocuser, SlowFocuserServer
+
+    opened: list = []
+
+    async def make(**options):
+        motion = Motion(**options)
+        if request.param == "alpaca":
+            return SimAlpacaFocuser(motion), motion
+        server = SlowFocuserServer(motion)
+        adapter = indi.IndiFocuserAdapter(host="127.0.0.1", port=server.port, device_name=FOCUSER)
+        opened.append((adapter, server))
+        await adapter.connect()
+        return adapter, motion
+
+    yield make
+    for adapter, server in opened:
+        await adapter.disconnect()
+        server.close()
+
+
+def _hyperbola(position: float, best: float) -> float:
+    return float(np.hypot(1.5, 0.008 * (position - best)))
+
+
+def _optical_service(monkeypatch, focuser, motion, *, best: int, **options):
+    """An ``AutofocusService`` whose camera records where the drawtube really is at each exposure, with the
+    star measurement replaced by an ideal curve about *best*. Returns ``(service, exposures)``, the latter a
+    list of ``(focuser still moving, optical position)``."""
+    from galileo import autofocus as foc_mod
+    from galileo.bus import EventBus
+
+    exposures: list[tuple[bool, int]] = []
+
+    class Camera:
+        async def start_exposure(self, **kwargs):
+            exposures.append((motion.moving, motion.optical))
+
+        async def get_image_array(self):
+            return np.array([[exposures[-1][1]]])
+
+    monkeypatch.setattr(foc_mod, "measure_stars", lambda frame, **_: StarMeasurement(
+        _hyperbola(float(frame[0, 0]), best), 0.1, 50, 50))
+    service = foc_mod.AutofocusService(camera=Camera(), focuser=focuser, event_bus=EventBus(), **options)
+    return service, exposures
+
+
+@pytest.mark.requirement("TC-FOC-140")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_140_move_returns_only_when_the_focuser_has_stopped(sim_focuser):
+    """FOC-140: a focuser move is complete when the focuser has stopped, not when the command is sent."""
+    focuser, motion = await sim_focuser(speed=2000, delay=0.05)
+    await focuser.move_to(6000)
+    assert not motion.moving
+    assert focuser.position == 6000 == motion.position
+
+
+@pytest.mark.requirement("TC-FOC-140")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_140_no_exposure_starts_while_the_focuser_is_moving(sim_focuser, monkeypatch):
+    """FOC-140: every focus exposure, including the confirmation, starts with the focuser at rest."""
+    focuser, motion = await sim_focuser(speed=4000, delay=0.02)
+    service, exposures = _optical_service(monkeypatch, focuser, motion, best=5000)
+    await service.run(step_size=100, num_points=5)
+    assert exposures and not any(moving for moving, _ in exposures), exposures
+
+
+@pytest.mark.requirement("TC-FOC-140")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_140_a_move_that_ends_elsewhere_is_an_error(sim_focuser):
+    """FOC-140: a focuser that stops somewhere other than the requested position is reported, not accepted."""
+    from galileo.exceptions import DeviceError
+
+    focuser, _motion = await sim_focuser(speed=4000, lands_short=200)
+    with pytest.raises(DeviceError):
+        await focuser.move_to(6000)
+
+
+@pytest.mark.requirement("TC-FOC-140")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_140_halt_stops_a_move_in_progress(sim_focuser):
+    """FOC-140: halting stops the focuser short of its target, and the interrupted move ends promptly."""
+    import asyncio
+
+    from galileo.autofocus import ManualFocus
+
+    focuser, motion = await sim_focuser(speed=1000)
+    manual = ManualFocus(focuser)
+    move = asyncio.create_task(manual.move_to(9000))
+    await asyncio.sleep(0.4)
+    await manual.halt()
+    await asyncio.wait([move], timeout=2.0)
+    await asyncio.sleep(0.2)
+    assert move.done() and not motion.moving
+    assert 5000 < motion.position < 8000
+
+
+@pytest.mark.requirement("TC-FOC-070")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_070_backlash_return_is_sent_after_the_overshoot_finishes(sim_focuser, monkeypatch):
+    """FOC-070: the return from a backlash overshoot is not sent while the overshoot is still running."""
+    focuser, motion = await sim_focuser(speed=4000, delay=0.02)
+    service, _exposures = _optical_service(monkeypatch, focuser, motion, best=5000, backlash_compensation=200)
+    await service.move_to(5600)
+    assert motion.commands == [5400, 5600]
+    assert motion.commands_while_moving == 0
+
+
+@pytest.mark.requirement("TC-FOC-070")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_070_final_move_lands_on_focus_with_backlash_left_unset(monkeypatch):
+    """FOC-070: the final move approaches from the sweep's side, so 300 steps of backlash with the setting at 0
+    does not leave the drawtube short of best focus."""
+    from tests.focus_sim import Motion, SimAlpacaFocuser
+
+    motion = Motion(5000, backlash=300)
+    service, _exposures = _optical_service(monkeypatch, SimAlpacaFocuser(motion), motion, best=4700)
+    result = await service.run(step_size=200, num_points=9)
+    assert result.success
+    assert abs(motion.optical - 4700) <= 25, motion.optical
+
+
+@pytest.mark.requirement("TC-FOC-070")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_070_backlash_compensation_cannot_stack(monkeypatch):
+    """FOC-070: driving a focuser through its controller adds no second overshoot to the service's own."""
+    from galileo.core.devices import FocuserController
+
+    from tests.focus_sim import Motion, SimAlpacaFocuser
+
+    motion = Motion(5000)
+    controller = FocuserController(SimAlpacaFocuser(motion))
+    service, _exposures = _optical_service(monkeypatch, controller, motion, best=5000, backlash_compensation=50)
+    await service.move_to(5600)
+    assert motion.commands == [5550, 5600]
+
+
+@pytest.mark.requirement("TC-FOC-030")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_030_sweep_positions_are_limited_before_the_sweep(monkeypatch):
+    """FOC-030: the sweep is planned inside the travel range, so every recorded position is one the focuser
+    was really at."""
+    from tests.focus_sim import Motion, SimAlpacaFocuser
+
+    motion = Motion(5000)
+    focuser = SimAlpacaFocuser(motion)
+    focuser.travel_max = 5400
+    service, _exposures = _optical_service(monkeypatch, focuser, motion, best=4900)
+    result = await service.run(step_size=200, num_points=9)
+    positions = [p for p, _ in result.sample_points]
+    assert max(positions) <= 5400 and len(set(positions)) == len(positions), positions
+
+
+@pytest.mark.requirement("TC-FOC-030")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_030_too_little_travel_for_the_sweep_is_refused(monkeypatch):
+    """FOC-030: a travel range too narrow for the sweep is reported as such, without moving through it."""
+    from tests.focus_sim import Motion, SimAlpacaFocuser
+
+    motion = Motion(5000)
+    focuser = SimAlpacaFocuser(motion)
+    focuser.travel_min, focuser.travel_max = 4900, 5100
+    service, exposures = _optical_service(monkeypatch, focuser, motion, best=5000)
+    result = await service.run(step_size=200, num_points=9)
+    assert not result.success and "travel" in result.failure_reason.lower(), result.failure_reason
+    assert not exposures
+
+
+@pytest.mark.requirement("TC-FOC-030")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_030_an_error_mid_sweep_returns_the_focuser_to_the_start(monkeypatch):
+    """FOC-030: an exception during the sweep does not leave the focuser at an untested position."""
+    from tests.focus_sim import Motion, SimAlpacaFocuser
+
+    motion = Motion(5000)
+    service, exposures = _optical_service(monkeypatch, SimAlpacaFocuser(motion), motion, best=5000)
+    expose = service._camera.start_exposure
+
+    async def fail_on_third(**kwargs):
+        if len(exposures) == 2:
+            raise RuntimeError("camera went away")
+        await expose(**kwargs)
+
+    service._camera.start_exposure = fail_on_third
+    with pytest.raises(RuntimeError):
+        await service.run(step_size=200, num_points=9)
+    assert motion.position == 5000
+
+
+@pytest.mark.requirement("TC-EQP-FOC-010")
+@pytest.mark.priority("MVP")
+async def test_tc_eqp_foc_010_alpaca_relative_focuser_is_sent_the_difference():
+    """EQP-FOC-010: a relative-only Alpaca focuser is sent the step difference, not the absolute target."""
+    from tests.focus_sim import Motion, SimAlpacaFocuser
+
+    motion = Motion(5000)
+    focuser = SimAlpacaFocuser(motion, absolute=False)
+    await focuser.move_to(5200)
+    assert motion.position == 5200
+
+
+@pytest.mark.requirement("TC-FOC-060")
+@pytest.mark.priority("P2")
+def test_tc_foc_060_measured_offset_moves_towards_the_new_filters_focus(monkeypatch, mock_focuser):
+    """FOC-060: with L in focus at 5000 and Ha at 5100, the offsets the Filter Offsets dialog saves move the
+    focuser to 5100 on changing from L to Ha."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from galileo import autofocus as foc_mod
+    from galileo import observatory
+    from galileo.ui.filter_offsets_dialog import FilterOffsetsDialog
+
+    best = {"L": 5000, "Ha": 5100}
+    wheel = SimpleNamespace(filter_names=list(best), position=0)
+
+    async def turn(index):
+        wheel.position = index
+
+    wheel.move_to = turn
+
+    class Sweep:
+        def __init__(self, **kwargs):
+            pass
+
+        async def run(self, **kwargs):
+            return foc_mod.AutofocusResult(success=True, best_position=best[wheel.filter_names[wheel.position]])
+
+    saved: dict = {}
+    real_service = foc_mod.AutofocusService
+    monkeypatch.setattr(foc_mod, "AutofocusService", Sweep)
+    monkeypatch.setattr(observatory, "get_autofocus_params", lambda pier: foc_mod.AutofocusParams())
+    monkeypatch.setattr(observatory, "save_filter_offset",
+                        lambda pier, offset: saved.__setitem__(offset.filter_name, offset))
+    monkeypatch.setattr(observatory, "get_filter_offsets", lambda pier: list(saved.values()))
+
+    dialog = MagicMock()
+    dialog._stop_requested = False
+    dialog.table.item.side_effect = lambda row, column: SimpleNamespace(text=lambda: wheel.filter_names[row])
+    dialog._primary_box.side_effect = lambda row: SimpleNamespace(isChecked=lambda: row == 0)
+    FilterOffsetsDialog._worker(dialog, None, None, wheel, SimpleNamespace(id=1), [0, 1])
+    dialog._failed.emit.assert_not_called()
+
+    steps = {name: offset.offset_steps for name, offset in saved.items()}
+    service = real_service(focuser=mock_focuser, filter_offsets=steps)
+    service._current_position = 5000
+    asyncio.run(service.apply_filter_offset("L", "Ha"))
+    mock_focuser.move_to.assert_called_with(5100)
+
+
+@pytest.mark.requirement("TC-FOC-060")
+@pytest.mark.priority("P2")
+async def test_tc_foc_060_no_move_when_a_filter_has_no_saved_offset(mock_focuser):
+    """FOC-060: an unmeasured filter is not treated as having offset 0; the focuser stays where it is."""
+    from galileo.autofocus import AutofocusService
+
+    service = AutofocusService(focuser=mock_focuser, filter_offsets={"L": 0, "Ha": 100})
+    service._current_position = 5100
+    await service.apply_filter_offset("Ha", "OIII")
+    mock_focuser.move_to.assert_not_called()
+
+
+@pytest.mark.requirement("TC-FOC-060")
+@pytest.mark.priority("P2")
+def test_tc_foc_060_changing_the_primary_filter_rebases_every_offset(monkeypatch):
+    """FOC-060: offsets are differences from one baseline, so choosing another Primary filter restates them all."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from galileo import observatory
+    from galileo.autofocus import FilterOffset
+    from galileo.ui.filter_offsets_dialog import FilterOffsetsDialog
+
+    saved = {
+        "L": FilterOffset("L", is_primary=True, measurements=(5000, None, None, None), offset_steps=0),
+        "Ha": FilterOffset("Ha", measurements=(5100, None, None, None), offset_steps=100),
+    }
+    monkeypatch.setattr(observatory, "get_filter_offsets", lambda pier: list(saved.values()))
+
+    def save(pier, offset):                      # as the real one does: there is only ever one Primary
+        if offset.is_primary:
+            saved.update({name: replace(o, is_primary=False) for name, o in saved.items()})
+        saved[offset.filter_name] = offset
+
+    monkeypatch.setattr(observatory, "save_filter_offset", save)
+
+    dialog = MagicMock()
+    dialog.table.rowCount.return_value = 2
+    dialog.table.item.return_value = SimpleNamespace(text=lambda: "Ha")
+    FilterOffsetsDialog._on_primary_toggled(dialog, 1, True)
+    assert (saved["Ha"].offset_steps, saved["L"].offset_steps) == (0, -100)
+
+
+@pytest.mark.requirement("TC-FOC-140")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_140_cancel_halts_a_move_and_returns_to_the_start():
+    """FOC-140: cancelling a run interrupts the focuser move in progress and goes back to where it began."""
+    import asyncio
+
+    from galileo.autofocus import AutofocusService
+    from galileo.bus import EventBus
+    from tests.focus_sim import Motion, SimAlpacaFocuser
+
+    motion = Motion(5000, speed=1000)
+    service = AutofocusService(focuser=SimAlpacaFocuser(motion), event_bus=EventBus())
+    run = asyncio.create_task(service.run(step_size=500, num_points=9))
+    await asyncio.sleep(0.4)
+    service.cancel()
+    result = await asyncio.wait_for(run, 10)
+    assert not result.success and result.failure_reason == "Cancelled"
+    assert motion.position == 5000 and not motion.moving
+    assert min(motion.commands) == 2000 and len(motion.commands) <= 4      # no further sweep points were sent
+
+
+@pytest.mark.requirement("TC-FOC-070")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_070_settle_time_passes_between_a_move_and_the_exposure(monkeypatch):
+    """FOC-070: the settle time is waited after the focuser stops, before exposing."""
+    import time
+
+    from tests.focus_sim import Motion, SimAlpacaFocuser
+
+    motion = Motion(5000)
+    service, _exposures = _optical_service(monkeypatch, SimAlpacaFocuser(motion), motion, best=5000, settle_s=0.3)
+    started = time.monotonic()
+    await service.move_to(5600)
+    assert time.monotonic() - started >= 0.3
+
+
+@pytest.mark.requirement("TC-FOC-060")
+@pytest.mark.priority("P2")
+def test_tc_foc_060_upgrade_recalculates_saved_offsets_and_lists_the_rest(settings_db):
+    """FOC-060: migration 047 restates saved offsets from their measurements; one without any is not applied
+    but listed for re-measurement."""
+    import importlib
+
+    from galileo import observatory
+    from galileo.autofocus import FilterOffset
+    from galileo.library.database import db
+
+    pier = observatory.create_pier(observatory.create_observatory("Obs offsets"), "Pier offsets")
+    for offset in (
+        FilterOffset("L", is_primary=True, measurements=(5000, 5002, None, None), offset_steps=0),
+        FilterOffset("Ha", measurements=(5100, 5102, None, None), offset_steps=-100),       # saved with the old sign
+        FilterOffset("OIII", offset_steps=40),
+    ):
+        observatory.save_filter_offset(pier, offset)
+    migration = importlib.import_module("galileo.library.migrations.047_correct_filter_offset_sign")
+    migration._recalculate(db)
+    migration._recalculate(db)                                                            # safe to run twice
+    assert observatory.get_filter_offset_steps(pier) == {"L": 0, "Ha": 100}
+    assert observatory.get_stale_filter_offsets(pier) == {"OIII": 40}
+
+
+# --- FOC-150: star measurement ---------------------------------------------
+
+def _measured(field, radius, *, seeing=1.3, **options):
+    return measure_stars(field.render(radius, seeing_sigma=seeing), saturation=MAX_ADU, **options)
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+@pytest.mark.parametrize("options", [{}, {"bayer": "RGGB"}, {"hot_pixels": 300, "bright": 6}],
+                         ids=["mono", "colour", "hot-pixels-and-saturated-stars"])
+def test_tc_foc_150_hfr_is_within_5_percent_from_sharp_to_well_defocused(options):
+    """FOC-150: the HFR matches the radius holding half the light, for mono and colour cameras, with or
+    without hot pixels and saturated stars, and never falls as defocus grows."""
+    field = StarField(3, **options)
+    bayer = {"bayer_pattern": options["bayer"]} if "bayer" in options else {}
+    values = []
+    for radius in (1.5, 3, 5, 8, 12, 16):
+        result = _measured(field, radius, **bayer)
+        assert result.hfr == pytest.approx(true_hfr(radius), rel=0.05), radius
+        assert result.stars_used >= 30 and result.uncertainty >= 0.0299 * result.hfr
+        values.append(result.hfr)
+    assert values == sorted(values)
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+def test_tc_foc_150_a_frame_that_cannot_be_measured_has_no_value():
+    """FOC-150: no stars, only hot pixels, only saturated stars, too few stars or a flat frame give no
+    number at all, and say why."""
+    frames = {
+        "sky only": StarField(3, stars=0).render(0),
+        "hot pixels only": StarField(3, stars=0, hot_pixels=1500).render(0),
+        "saturated stars only": StarField(3, stars=0, bright=12).render(5),
+        "two stars": StarField(3, stars=2).render(3),
+        "flat": np.full((300, 300), 500, dtype=np.uint16),
+    }
+    for name, frame in frames.items():
+        result = measure_stars(frame, saturation=MAX_ADU)
+        assert (result.hfr, result.uncertainty, result.fwhm) == (None, None, None), name
+        assert result.reason, name
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+@pytest.mark.parametrize(("radius", "transparency"), [(12, 0.08), (20, 0.2), (16, 0.12)])
+def test_tc_foc_150_faint_defocused_rings_do_not_read_as_small_stars(radius, transparency):
+    """FOC-150: through cloud, a well-defocused ring is found only in pieces; the pieces must not be
+    reported as small stars."""
+    for seed in (1, 3, 4):
+        field = StarField(seed, size=1200)
+        result = measure_stars(field.render(radius, transparency=transparency), saturation=MAX_ADU)
+        assert result.hfr is None or result.hfr == pytest.approx(true_hfr(radius), rel=0.1), (seed, result)
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+def test_tc_foc_150_far_out_donuts_are_measured():
+    """FOC-150: rings far out of focus still read their size rather than a random small value."""
+    field = StarField(3, size=1600, stars=50, flux=(2e5, 2e6))
+    for radius in (22, 35, 45):
+        assert _measured(field, radius).hfr == pytest.approx(true_hfr(radius), rel=0.05), radius
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+def test_tc_foc_150_saturation_uses_the_cameras_maximum():
+    """FOC-150: a 12-bit camera's stars saturate at 4095, which is where they are rejected."""
+    frame = np.minimum(StarField(3).render(3), 4095).astype(np.uint16)
+    clipped = measure_stars(frame, saturation=4095)
+    unaware = measure_stars(frame)
+    assert clipped.stars_used < unaware.stars_used
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+def test_tc_foc_150_dark_master_is_subtracted(tmp_path):
+    """FOC-150: a matching dark master is taken off before measuring."""
+    from astropy.io import fits
+    field = StarField(3)
+    rng = np.random.default_rng(5)
+    glow = np.zeros((field.size, field.size), dtype=np.float32)
+    glow[rng.integers(5, field.size - 5, 400), rng.integers(5, field.size - 5, 400)] = 4000
+    glow = np.maximum.reduce([glow, np.roll(glow, 1, 0), np.roll(glow, 1, 1), np.roll(glow, (1, 1), (0, 1))])
+    glow = np.maximum.reduce([glow, np.roll(glow, 2, 0), np.roll(glow, 2, 1), np.roll(glow, (2, 2), (0, 1))])
+    path = tmp_path / "dark.fits"
+    fits.writeto(path, glow)
+    frame = field.render(0) + glow.astype(np.uint16)          # 4x4 warm patches, which look like stars
+    contaminated = measure_stars(frame, saturation=MAX_ADU)
+    cleaned = measure_stars(frame, saturation=MAX_ADU, dark_path=str(path))
+    assert cleaned.hfr == pytest.approx(true_hfr(0), rel=0.05)
+    assert cleaned.stars_detected < contaminated.stars_detected
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_150_camera_pattern_and_maximum_reach_the_measurement():
+    """FOC-150: the colour mosaic and maximum value the camera reports are used, but not the mosaic of a
+    binned camera, whose colours are already mixed."""
+    camera = SimpleNamespace(get_bayer_pattern=AsyncMock(return_value="RGGB"), get_max_adu=AsyncMock(return_value=4095))
+    assert await camera_measure_options(camera) == {"bayer_pattern": "RGGB", "saturation": 4095.0}
+    assert await camera_measure_options(camera, binning=2) == {"saturation": 4095.0}
+    assert await camera_measure_options(MagicMock()) == {}
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_150_a_position_with_no_value_is_left_out_of_the_fit(monkeypatch):
+    """FOC-150: one unmeasurable frame neither fails the run nor enters the curve as a number."""
+    foc_mod = pytest.importorskip("galileo.autofocus")
+    focuser = SimpleNamespace(position=5000, max_step=100000, move_to=AsyncMock())
+
+    async def move_to(position):
+        focuser.position = position
+
+    focuser.move_to = move_to
+    service = foc_mod.AutofocusService(focuser=focuser, camera=None, event_bus=EventBus(), step_size=100)
+
+    async def measure(confirm=False):
+        offset = service._current_position - 5000
+        service._last_star_count = 20
+        return None if offset == -200 else 2.0 + (offset / 200) ** 2
+
+    monkeypatch.setattr(service, "_measure_hfr", measure)
+    result = await service.run(step_size=100, num_points=7)
+    assert result.success and abs(result.best_position - 5000) <= 2
+    assert (4800, None) in result.sample_points and result.rejected_positions == [4800]
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_150_imaging_screen_measures_with_the_cameras_details(mock_indi_camera):
+    """FOC-150: the Imaging screen's refocus trigger, statistics and history use the camera's mosaic and
+    maximum value, and no mosaic once binned."""
+    imaging = pytest.importorskip("galileo.ui.imaging")
+    mock_indi_camera.get_bayer_pattern = AsyncMock(return_value="RGGB")
+    mock_indi_camera.get_max_adu = AsyncMock(return_value=4095)
+    service = imaging.ImagingService(camera=mock_indi_camera)
+    await service._detect_bayer_pattern()
+    assert service.measure_options() == {"bayer_pattern": "RGGB", "saturation": 4095.0}
+    service.binning = 2
+    assert service.measure_options() == {"saturation": 4095.0}
+
+
+@pytest.mark.requirement("TC-FOC-150")
+@pytest.mark.priority("MVP")
+async def test_tc_foc_150_camera_adapters_report_their_maximum():
+    """FOC-150: ASCOM ``MaxADU`` and INDI's bits per pixel give the camera's largest value."""
+    from galileo.adapters.alpaca import AlpacaCameraAdapter
+    from galileo.adapters.indi import IndiCameraAdapter
+    alpaca = AlpacaCameraAdapter.__new__(AlpacaCameraAdapter)
+    alpaca._get = AsyncMock(return_value=4095)
+    assert await alpaca.get_max_adu() == 4095
+    indi = IndiCameraAdapter.__new__(IndiCameraAdapter)
+    indi._num = lambda prop, element: 12.0 if element == "CCD_BITSPERPIXEL" else None
+    assert await indi.get_max_adu() == 4095
+    indi._num = lambda prop, element: None
+    assert await indi.get_max_adu() is None

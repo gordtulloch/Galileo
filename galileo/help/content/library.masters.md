@@ -19,7 +19,7 @@ Opens the selected master in your FITS viewer (set under Options > Library). Dou
 
 ## Recreate
 
-Stacks the selected master again from the frames of the session it was built from, after you confirm. The new file replaces the old one, and sessions that use this master go on using it. If stacking fails, the master's record is left as it was.
+Stacks the selected master again from the frames of the session it was built from, after you confirm. It uses Siril when that is in use; if Siril cannot, its reason is shown and you can choose **Try with the internal engine**. The new file replaces the old one, and sessions that use this master go on using it. If stacking fails, the master's record is left as it was.
 
 It is greyed out for an imported master, which has no source session, and when fewer than two of the source frames are still on disk. The reason is shown under the list.
 

@@ -22,6 +22,7 @@ from galileo.ui.library.sessions_menu import (
     SessionsMenuMixin,
 )
 from galileo.ui import fonts
+from galileo.ui.processing_page import EngineStatusLabel
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ class SessionsWidget(SessionsMenuMixin, SessionsTreeMixin, SessionsStackingMixin
 
     def init_ui(self):
         layout = QVBoxLayout(self)
+        layout.addWidget(EngineStatusLabel())
 
         # Controls
         controls_layout = QHBoxLayout()

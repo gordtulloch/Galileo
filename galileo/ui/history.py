@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 
 from galileo.history import SessionHistory, get_history
 from galileo.notices import SUCCESS, post_notice
+from galileo.star_measure import describe
 from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
@@ -57,11 +58,12 @@ def summarise(frames: list[dict]) -> str:
     """One line describing a session's frames, for the label above the chart."""
     if not frames:
         return "No frames recorded."
-    hfr = [f["hfr"] for f in frames]
+    hfr = [f["hfr"] for f in frames if f["hfr"] is not None]
     stars = [f["star_count"] for f in frames]
     guided = [f for f in frames if f["guide_rms_ra"] or f["guide_rms_dec"]]
-    text = (f"{len(frames)} frame(s) — HFR mean {sum(hfr) / len(hfr):.2f} "
-            f"(best {min(hfr):.2f}, worst {max(hfr):.2f}); stars mean {sum(stars) / len(stars):.0f}")
+    sizes = (f"HFR mean {sum(hfr) / len(hfr):.2f} (best {min(hfr):.2f}, worst {max(hfr):.2f})"
+             if hfr else "no HFR measured")
+    text = f"{len(frames)} frame(s) — {sizes}; stars mean {sum(stars) / len(stars):.0f}"
     if guided:
         total = [(f["guide_rms_ra"] ** 2 + f["guide_rms_dec"] ** 2) ** 0.5 for f in guided]
         text += f"; guide RMS mean {sum(total) / len(total):.2f}"
@@ -78,7 +80,7 @@ class _MetricsChart(QWidget):
         self._stars: list[float] = []
 
     def set_frames(self, frames: list[dict]) -> None:
-        self._hfr = [float(f["hfr"]) for f in frames]
+        self._hfr = [None if f["hfr"] is None else float(f["hfr"]) for f in frames]
         self._stars = [float(f["star_count"]) for f in frames]
         self.update()
 
@@ -109,7 +111,10 @@ class _MetricsChart(QWidget):
 
     @staticmethod
     def _draw_series(painter: QPainter, plot: QRectF, values: list[float], colour: QColor, left: bool) -> None:
-        low, high = min(values), max(values)
+        measured = [v for v in values if v is not None]
+        if not measured:
+            return
+        low, high = min(measured), max(measured)
         if high - low < 1e-9:
             low, high = low - 1.0, high + 1.0
         pad = (high - low) * 0.1
@@ -235,7 +240,7 @@ class HistoryPageWidget(QWidget):
         self._chart.set_frames(self._frames)
         self._table.setRowCount(len(self._frames))
         for row, frame in enumerate(self._frames):
-            cells = (frame["timestamp"], f"{frame['hfr']:.2f}", str(frame["star_count"]),
+            cells = (frame["timestamp"], describe(frame["hfr"]), str(frame["star_count"]),
                      f"{frame['guide_rms_ra']:.2f}", f"{frame['guide_rms_dec']:.2f}")
             for column, text in enumerate(cells):
                 item = QTableWidgetItem(text)

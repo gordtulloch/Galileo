@@ -49,6 +49,93 @@ def find_dark_master_path(telescope, instrument, exposure_s: float, binning_x=1,
     return None
 
 
+def find_flat_master_path(telescope, instrument, filter_name, binning_x=1, binning_y=1) -> str | None:
+    """Path of the newest flat master in the Library made with *telescope* and *instrument* at this binning
+    through *filter_name*, or ``None``."""
+    from galileo.library.models.masters import Masters
+
+    def name(value) -> str:
+        text = str(value or "").strip().casefold()
+        return "" if text == "none" else text
+
+    wanted = (_number(binning_x) or 1.0, _number(binning_y) or 1.0)
+    for master in Masters.get_masters_for_equipment(telescope, instrument):   # newest first
+        if master.master_type != "flat" or not Path(master.master_path).is_file():
+            continue
+        if name(master.filter_name) != name(filter_name):
+            continue
+        if (_number(master.binning_x) or 1.0, _number(master.binning_y) or 1.0) == wanted:
+            return master.master_path
+    return None
+
+
+_flat_cache: tuple | None = None
+
+
+def flat_for_frame(telescope, instrument, filter_name, binning_x, binning_y, shape) -> tuple:
+    """``(divisor or None, master's file name)``: the matching flat, normalised to a median of 1 as light
+    calibration does it (less the bias first, if the master was not already corrected)."""
+    global _flat_cache
+    try:
+        path = find_flat_master_path(telescope, instrument, filter_name, binning_x, binning_y)
+        if path is None:
+            return None, ""
+        key = (path, os.path.getmtime(path), tuple(shape[:2]))
+        with _cache_lock:
+            if _flat_cache is not None and _flat_cache[0] == key:
+                return _flat_cache[1], Path(path).name
+        from galileo.library.core.light_calibration import _flat_divisor
+        bias = _newest_bias_path(telescope, instrument, binning_x, binning_y)
+        divisor = _flat_divisor(tuple(shape[:2]), path, [], None, bias)[0].astype("float32")
+    except Exception:
+        logger.warning("Could not use a flat master", exc_info=True)
+        return None, ""
+    with _cache_lock:
+        _flat_cache = (key, divisor)
+    logger.info("Dividing by flat master %s (%s / %s, %s, bin %sx%s).", Path(path).name, telescope, instrument,
+                filter_name or "no filter", binning_x, binning_y)
+    return divisor, Path(path).name
+
+
+def _newest_bias_path(telescope, instrument, binning_x, binning_y) -> str | None:
+    from galileo.library.models.masters import Masters
+
+    wanted = (_number(binning_x) or 1.0, _number(binning_y) or 1.0)
+    for master in Masters.get_masters_for_equipment(telescope, instrument):
+        if (master.master_type == "bias" and Path(master.master_path).is_file()
+                and (_number(master.binning_x) or 1.0, _number(master.binning_y) or 1.0) == wanted):
+            return master.master_path
+    return None
+
+
+def rig_names(pier, camera=None, telescope: str | None = None) -> tuple:
+    """``(telescope, camera)`` names of *pier* as dark masters are filed under them: the optical tube
+    *telescope* (the Pier's first by default) and its primary camera. Unknown parts are ``None``."""
+    instrument = None
+    try:
+        from galileo.observatory import get_device_config, list_optical_tubes
+        if telescope is None:
+            tubes = list_optical_tubes(pier)
+            telescope = tubes[0].name if tubes else None
+        config = get_device_config(pier, "camera")
+        if config is not None:
+            instrument = config.device_name or config.sensor_name
+    except Exception:
+        logger.debug("Could not read the rig names for dark subtraction", exc_info=True)
+    return telescope, instrument or getattr(camera, "device_name", None)
+
+
+def dark_path_for(rig, exposure_s: float, binning=1, binning_y=None) -> str | None:
+    """The matching dark master's path for *rig* (``(telescope, camera)``), or ``None``."""
+    if not exposure_s:
+        return None
+    try:
+        return find_dark_master_path(rig[0], rig[1], float(exposure_s), binning, binning_y or binning)
+    except Exception:
+        logger.debug("Could not look for a dark master", exc_info=True)
+        return None
+
+
 def load_master_data(path: str):
     """The 2-D float32 image of a master FITS file (the last one loaded is kept)."""
     global _cache

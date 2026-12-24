@@ -39,19 +39,19 @@ The number of exposures taken across the sweep, centred on the current position 
 
 ## Backlash
 
-Mechanical slack in the focuser's gears. When this is above zero, every move during a run overshoots by this many steps and then returns, so the gears always take up the slack from the same side. Set it to the number of steps it takes for the image to start changing after reversing direction; 0 turns the compensation off.
+Mechanical slack in the focuser's gears. Galileo always arrives at a position moving outward: it goes this many steps below the target, then out to it. Set it to at least the number of steps it takes for the image to start changing after reversing direction. At 0, autofocus and filter offsets use twice the **Step size**, and manual moves go straight to the position.
 
 ## Auto Focus
 
-Starts a run with the settings shown: the focuser moves to the start of the sweep, takes an exposure at each point, fits the curve and moves to the best position. If no sensible minimum can be found (for example, clouds or no stars) the focuser returns to where it began and the reason is logged.
+Starts a run with the settings shown: the focuser moves to the start of the sweep, takes an exposure at each point, fits the curve and moves to the best position. Each exposure waits until the focuser has stopped and the settle time (Options › Focus) has passed. The sweep is shifted if needed to stay inside the focuser's travel; if the travel is too short for it, nothing moves and the reason is given. If no sensible minimum can be found (for example, clouds or no stars), or anything goes wrong during the run, the focuser returns to where it began and the reason is logged.
 
 ## Focuser stop
 
-Stops the run that was started from this screen. The focuser goes back to the position it had when the run began.
+Stops the run that was started from this screen, halting the focuser if it is moving, and then returns it to the position it had when the run began. An INDI focuser whose driver has no abort command finishes its current move first.
 
 ## Filter Offsets
 
-Opens the filter-offset tool. Different filters bring light to focus at slightly different positions. Here you measure each filter's best focus relative to a **Primary** filter once; afterwards, when a sequence changes filter, Galileo shifts the focuser by that filter's offset instead of running a full autofocus.
+Opens the filter-offset tool. Different filters bring light to focus at slightly different positions. Here you measure each filter's best focus relative to a **Primary** filter once; afterwards, when a sequence changes filter, Galileo shifts the focuser by that filter's offset instead of running a full autofocus. An offset is the filter's best position minus the Primary's, and all of them are recalculated when you measure a filter or choose another Primary. Nothing moves for a filter that has not been measured. If offsets saved by an earlier version could not be recalculated, this tool lists them for you to measure again.
 
 ## Camera
 
@@ -71,7 +71,7 @@ The camera offset used for the focus exposures. It starts at the camera's **Defa
 
 ## Subtract dark
 
-Subtracts the Library's dark master from the frame shown here, when one exists for this camera and optics at the same exposure and binning. It applies to frames taken after you tick it, and the status line says which master was used or why none was. Only the picture changes — the star measurements (HFR) always use the raw frame.
+Subtracts the Library's dark master from the frame shown here, when one exists for this camera and optics at the same exposure and binning. It applies to frames taken after you tick it, and the status line says which master was used or why none was. This box only changes the picture: the star measurements (HFR) subtract a matching dark master whenever there is one, ticked or not.
 
 ## Exp
 
@@ -87,7 +87,7 @@ The focuser position to move to, in steps. Type a value and press **Move**.
 
 ## Manual Focus move
 
-Moves the focuser to the position in the box beside it.
+Moves the focuser to the position in the box beside it. The status line shows **Moving** until the focuser has stopped; Move, Capture and Auto Focus are unavailable meanwhile.
 
 ## Set Emergency
 
@@ -119,11 +119,13 @@ The last frame measured, stretched so faint stars show. Stars used for measureme
 
 ## V-Curve
 
-A graph of star size against focuser position. Blue points are the measured HFR at each position; the orange line is the fitted V-curve; the green marker is the best-focus position the fit found. A clean, symmetric V with the green marker at the bottom means a trustworthy result. A flat or ragged curve means the sweep range, exposure or seeing needs adjusting. A reading with very few stars and a low HFR (more likely a hot pixel than a sharp focus) is left out of the fit, though its dot is still drawn, and the log says which; if too few readings remain the run fails, and a longer exposure or smaller step size usually cures it.
+A graph of star size against focuser position. Blue points are the measured HFR at each position; the orange line is the fitted V-curve; the green marker is the best-focus position the fit found. A clean, symmetric V with the green marker at the bottom means a trustworthy result. A flat or ragged curve means the sweep range, exposure or seeing needs adjusting. A frame whose stars cannot be measured has no HFR, so it gets no dot and takes no part in the fit. A reading with very few stars and a low HFR is also left out of the fit, though its dot is still drawn, and the log says which; if too few readings remain the run fails, and a longer exposure or smaller step size usually cures it.
 
 ## Statistics
 
-The star count, median HFR and equivalent FWHM (about 1.5 × HFR) for the frame on screen. HFR and FWHM are in pixels. **−1.00** means no stars were found.
+The number of stars detected, their HFR and the equivalent FWHM (2 × HFR) for the frame on screen. HFR and FWHM are in pixels. **--** means the frame has no value, and the status line says why (no stars, or too few usable ones).
+
+The HFR is the radius holding half of a star's light, taken as the median of up to 60 of the best stars. Stars that are saturated (at the camera's own maximum), cut off by the edge, overlapping or elongated are not used, hot pixels are removed, and a matching dark master from the Library is subtracted. At least 3 usable stars are needed. A colour camera is measured by combining each 2×2 colour cell into one pixel, so its values are comparable with a mono camera's; with stars only about two pixels wide they read high.
 
 ## Clear
 

@@ -23,15 +23,27 @@ Right-click menu: makes the session's files available in a folder you choose, as
 
 ## Calibrate
 
-Right-click menu: calibrates this session's light frames using the master bias, dark and flat frames that match it.
+Right-click menu: calibrates this session's light frames using the master bias, dark and flat frames that match it. It subtracts the dark, or the bias when there is no dark, then divides by the flat. The `cal_…` results take the place of the originals in the Library; the originals stay on disk, unchanged. Siril does the arithmetic when it is in use. If it cannot calibrate some frames, its reason is shown and you can choose **Try with the internal engine** for those.
 
 ## Stack
 
-Right-click menu: stacks the session's light frames and opens the result in your FITS viewer. If the session is not already calibrated, it is calibrated first.
+Right-click menu: stacks light frames into one image and opens it in your FITS viewer. Select one session, or several (several nights, say) of the same object and filter. Each session that is not already calibrated is calibrated first, with its own masters. Siril does the alignment and combining when it is in use; otherwise Galileo does.
 
-## Stack (photometric)
+The frames are matched to the sharpest frame's exposure and sky level, and colour frames are debayered into a colour image. A frame that cannot be aligned (cloud, say, with too few stars) or is a different size is left out, and you are told which. The stack needs free disk space beside the frames and in the work folder: allow about 7 times the size of the raw frames for mono and 15 times for colour.
 
-Right-click menu: makes a stack suitable for measuring star brightness — registered and averaged, with no sigma clipping, which would distort photometry — and opens it in your viewer.
+The stack is marked as a stack (`IMAGETYP = STACK`), so scanning the repository does not add it as a light frame.
+
+## Finishing recipe
+
+Steps to apply to the stack, on a copy of it: background removal, colour calibration and so on, as set up under Options > Processing. Needs Siril. To combine filters, select the sessions of one object through all of them and choose a recipe that combines.
+
+## Open stack in Siril
+
+Right-click menu: opens this session's newest stack in Siril's own window, to carry on by hand. Shown when Siril and its window program are found.
+
+## Method
+
+*Deep* removes satellite trails, aircraft and cosmic-ray hits: percentile clipping for 3 to 5 frames, winsorized sigma clipping from 6 (nothing is rejected with only 2), with noisier frames counting for less. Use it for pictures. *Photometric* is a plain average with no rejection, which keeps star brightness true for measuring. *Dual-band* is for a colour camera with a Ha and OIII filter: each calibrated raw frame is split, and you get two stacks, `…_Ha.fits` and `…_OIII.fits`. It needs Siril and frames that have not been debayered.
 
 ## Regenerate Thumbnail
 

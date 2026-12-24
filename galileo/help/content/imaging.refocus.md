@@ -13,7 +13,7 @@ Which device's temperature is watched: the camera sensor, the focuser or the wea
 
 ## HFR above
 
-The HFR (half-flux radius, in pixels) of the stars in **every** frame is measured as it arrives. When it climbs above this value (default 4) the sky has gone out of focus and a refocus runs. Frames with too few stars to measure (for example through cloud) are ignored, and after a refocus the next few frames cannot trigger another, so a run of bad frames does not cause repeated autofocus runs.
+The HFR (half-flux radius, in pixels) of the stars in **every** frame is measured as it arrives. When it climbs above this value (default 4) the sky has gone out of focus and a refocus runs. The HFR is measured the same way as on the Focus screen. Frames with no HFR, or fewer than 5 usable stars (for example through cloud), are ignored, and after a refocus the next few frames cannot trigger another, so a run of bad frames does not cause repeated autofocus runs.
 
 ## Every
 

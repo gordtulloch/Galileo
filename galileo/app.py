@@ -123,6 +123,8 @@ def main() -> None:
     except Exception:
         logger.exception("Could not start the safety watch")
 
+    _start_auto_stacking(window)
+
     startup_progress.set_reporter(None)
     if progress is not None:
         progress.finish()
@@ -140,6 +142,7 @@ def main() -> None:
         _schedule_splash_finish(splash, getattr(window, "_window", None), splash_started_at, window.reveal)
     else:
         set_notices_enabled(True)
+        _load_processing_engine()
 
     _schedule_registration_ping()
     _schedule_library_preload()
@@ -178,6 +181,36 @@ def main() -> None:
     sys.exit(exit_code)
 
 
+def _load_processing_engine() -> None:
+    """Load Siril in the background (PROC-080). Start-up never waits for it, and fails without it."""
+    try:
+        from galileo.processing import get_processing_service
+        get_processing_service().load()
+    except Exception:
+        logger.exception("Could not start loading the processing engine")
+    try:
+        from galileo.platesolve import advise_if_no_solver
+        advise_if_no_solver()
+    except Exception:
+        logger.exception("Could not check for a plate solver")
+
+
+def _start_auto_stacking(window) -> None:
+    """PROC-150: does nothing unless it is turned on under Options > Processing."""
+    try:
+        from galileo.processing.idle import AutoStacker
+        from galileo.ui.session_runner import get_session_controller
+
+        controller = get_session_controller(window)
+
+        def busy() -> bool:
+            return controller.is_running() or any(t.isRunning() for t in list(window._imaging_capture_threads.values()))
+
+        AutoStacker(busy).start()
+    except Exception:
+        logger.exception("Could not start automatic stacking")
+
+
 def _run_auto_calibration(args: list[str]) -> int:
     """Run the auto-calibration command in this process, writing to the pipe the UI reads."""
     # A windowed build starts with no sys.stdout/stderr even when the parent has redirected them.
@@ -205,6 +238,7 @@ def _schedule_splash_finish(splash, main_window, started_at: float, reveal=None)
         splash.finish(main_window)
         from galileo.notices import set_notices_enabled
         set_notices_enabled(True)               # NOTE-060: start-up is over; from here on events are announced
+        _load_processing_engine()
 
     QTimer.singleShot(delay_ms, finish)
 

@@ -568,7 +568,7 @@ def get_autofocus_params(pier: PierRecord | None) -> AutofocusParams:
     return AutofocusParams(
         step_size=record.step_size, num_points=record.num_points,
         exposure_s=record.exposure_s, backlash_compensation=record.backlash_compensation,
-        binning=record.binning,
+        binning=record.binning, settle_s=record.settle_s,
     )
 
 
@@ -578,7 +578,7 @@ def save_autofocus_params(pier: PierRecord, params: AutofocusParams) -> None:
     fields = {
         "step_size": params.step_size, "num_points": params.num_points,
         "exposure_s": params.exposure_s, "backlash_compensation": params.backlash_compensation,
-        "binning": params.binning,
+        "binning": params.binning, "settle_s": params.settle_s,
     }
     record = AutofocusSettingsRecord.get_or_none(AutofocusSettingsRecord.pier == pier)
     if record is None:
@@ -687,6 +687,8 @@ def save_filter_offset(pier: PierRecord, offset: FilterOffset) -> None:
         "is_primary": offset.is_primary, "measurement_1": m1, "measurement_2": m2,
         "measurement_3": m3, "measurement_4": m4, "offset_steps": offset.offset_steps,
     }
+    if offset.offset_steps is not None:
+        fields["stale_offset_steps"] = None             # measured again: nothing left to report
     record = FilterOffsetRecord.get_or_none(
         (FilterOffsetRecord.pier == pier) & (FilterOffsetRecord.filter_name == offset.filter_name)
     )
@@ -696,6 +698,31 @@ def save_filter_offset(pier: PierRecord, offset: FilterOffset) -> None:
     for key, value in fields.items():
         setattr(record, key, value)
     record.save()
+
+
+def restate_filter_offsets(pier: PierRecord | None) -> list[FilterOffset]:
+    """Recalculate every saved offset on *pier* from its measurements against the current Primary filter,
+    save the ones that changed, and return them all (FOC-060)."""
+    from galileo.autofocus import compute_filter_offsets
+    saved = get_filter_offsets(pier)
+    restated = compute_filter_offsets(saved)
+    for before, after in zip(saved, restated, strict=True):
+        if before.offset_steps != after.offset_steps:
+            save_filter_offset(pier, after)
+    return restated
+
+
+def get_stale_filter_offsets(pier: PierRecord | None) -> dict[str, int]:
+    """``{filter_name: old_offset}`` for offsets that were saved with the wrong sign and could not be
+    recalculated, having no measurements; they are not applied until the filter is measured again."""
+    if pier is None:
+        return {}
+    from galileo.library.models.filter_offset import FilterOffsetRecord
+    return {
+        record.filter_name: record.stale_offset_steps
+        for record in FilterOffsetRecord.select().where(
+            (FilterOffsetRecord.pier == pier) & FilterOffsetRecord.stale_offset_steps.is_null(False))
+    }
 
 
 def get_filter_offset_steps(pier: PierRecord | None) -> dict[str, int]:

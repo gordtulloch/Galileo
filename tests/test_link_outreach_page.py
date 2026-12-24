@@ -92,12 +92,12 @@ def test_tc_link_190_options_are_saved_validated_and_offer_the_piers(page, link_
     assert page["piers"].count() == 1 and page["piers"].item(0).text() == "Home / Pier A"
     page["ssid"].setText("Obs-Guest")
     page["subnets"].setText("8.8.8.0/24")
-    page["save"].click()
+    page["subnets"].editingFinished.emit()
     assert warned and "private" in warned[0]
     page["subnets"].setText("192.168.50.0/24, 10.9.0.0/16")
     page["piers"].item(0).setCheckState(Qt.CheckState.Checked)
+    page["subnets"].editingFinished.emit()
     page["cap"].setValue(7)
-    page["save"].click()
     saved = settings_store.get_namespace(OUTREACH_NS)
     assert saved["ssid"] == "Obs-Guest" and saved["subnets"] == ["192.168.50.0/24", "10.9.0.0/16"]
     assert saved["piers"] == ["1"] and saved["guest_cap"] == 7 and len(warned) == 1
@@ -123,8 +123,8 @@ def test_tc_link_190_the_owner_opens_extends_ends_and_sees_the_codes(page, link_
     settings_store.set_namespace(NAMESPACE, {"enabled": True, "port": 0, "bind_host": "127.0.0.1"})
     page["ssid"].setText("Obs-Guest")
     page["subnets"].setText("192.168.50.0/24")
+    page["subnets"].editingFinished.emit()
     page["piers"].item(0).setCheckState(Qt.CheckState.Checked)
-    page["save"].click()
     link_host.acquire("webconnect", ("view",))
     page["duration"].setValue(20)
     page["open"].click()

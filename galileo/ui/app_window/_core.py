@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from galileo.ui.processing_page import ProcessingSettingsPage
 from galileo.ui.qt_helpers import need
 import logging
 from collections.abc import Callable
@@ -396,6 +397,7 @@ class AppWindowCoreMixin:
             for item_id, label, _icon in OPTIONS_ITEMS
         }
         option_builders["general"] = self._build_general_settings_page
+        option_builders["processing"] = ProcessingSettingsPage
         option_builders["library"] = self._build_library_settings_page
         option_builders["star_atlas"] = self._build_star_atlas_settings_page
         option_builders["planning"] = self._build_planning_settings_page
@@ -1086,6 +1088,7 @@ class AppWindowCoreMixin:
 
     def _build_general_settings_page(self: AppWindowState) -> QWidget:
         """Options > General: settings for the application as a whole (UI-040)."""
+        from ._autosave import Debounce
         from PySide6.QtWidgets import (
             QFormLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget,
         )
@@ -1106,13 +1109,17 @@ class AppWindowCoreMixin:
         size_spin.setValue(fonts.size())
         size_spin.setToolTip("The size of Galileo's text (UI-040).")
         form.addRow("Font size", size_spin)
+        from galileo import annotate
+        annotation_spin = QSpinBox()
+        annotation_spin.setRange(annotate.MIN_LABEL_SIZE, annotate.MAX_LABEL_SIZE)
+        annotation_spin.setSuffix(" px")
+        annotation_spin.setValue(annotate.label_size())
+        annotation_spin.setToolTip("The size of the Annotate and Photometry labels on the Imaging screen (IMG-280).")
+        form.addRow("Annotation text size", annotation_spin)
+        annotation_spin.valueChanged.connect(annotate.set_label_size)
         reset_btn = QPushButton("Reset to default")
-        reset_btn.setToolTip("Put the default font size for this computer in the box. Press Submit to apply it.")
-        submit_btn = QPushButton("Submit")
-        submit_btn.setToolTip("Save the font size and redraw the screens with it.")
-        submit_btn.setEnabled(False)           # nothing to apply until the value differs from the one in use
+        reset_btn.setToolTip("Go back to the default font size for this computer.")
         buttons = QHBoxLayout()
-        buttons.addWidget(submit_btn)
         buttons.addWidget(reset_btn)
         form.addRow("", buttons)
         layout.addLayout(form)
@@ -1123,18 +1130,19 @@ class AppWindowCoreMixin:
         layout.addWidget(note)
         layout.addStretch(1)
 
-        # Restyling every screen is slow, so it waits for Submit rather than following each step of the box.
-        def _submit() -> None:
+        # Restyling every screen is slow, so it waits for the box to settle rather than following each step.
+        def _apply() -> None:
             value = size_spin.value()
+            if value == fonts.size():
+                return
             if value == fonts.default_size():
                 fonts.reset()                  # keep following the computer's default
             elif not fonts.set_size(value):
                 logger.warning("The font size could not be saved")
-            submit_btn.setEnabled(False)
             self._apply_font_size()
 
-        size_spin.valueChanged.connect(lambda value: submit_btn.setEnabled(value != fonts.size()))
-        submit_btn.clicked.connect(_submit)
+        size_spin.setKeyboardTracking(False)
+        size_spin.valueChanged.connect(Debounce(page, _apply).poke)
         reset_btn.clicked.connect(lambda: size_spin.setValue(fonts.default_size()))
         return page
 

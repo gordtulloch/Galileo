@@ -9,7 +9,7 @@ Turns the link on or off. Turning it off closes the listener and every open conn
 
 ## Port
 
-The network port the link listens on, 1024 to 65535. The default is 8765. Changing it restarts the listener when you press **Apply**; devices already paired find this computer again by its address.
+The network port the link listens on, 1024 to 65535. The default is 8765. Changing it restarts the listener; devices already paired find this computer again by its address.
 
 ## Pairing request lifetime
 
@@ -21,15 +21,11 @@ How many days Connect Link keeps its record of what each device did (requests, r
 
 ## Listen on
 
-The network address the link listens on and advertises. **Automatic** lets Windows, macOS or Linux pick, which can choose the wrong adapter when the computer has a VPN or virtual adapters (symptom: a phone cannot connect, and the status line above shows an address that is not your Wi-Fi or LAN address). Pick your real LAN address from the list, or type one. Listening on every interface (0.0.0.0) is not allowed. Changing it restarts the listener when you press **Apply**.
+The network address the link listens on and advertises. **Automatic** lets Windows, macOS or Linux pick, which can choose the wrong adapter when the computer has a VPN or virtual adapters (symptom: a phone cannot connect, and the status line above shows an address that is not your Wi-Fi or LAN address). Pick your real LAN address from the list, or type one. Listening on every interface (0.0.0.0) is not allowed. Changing it restarts the listener.
 
 ## Advertise on the network
 
-Lets other computers on your network find this one by name instead of by typing its address. Only the computer's name, port and role are announced, never a secret, and finding it does not let anyone pair with it. Changing this restarts the listener when you press **Apply**.
-
-## Apply
-
-Saves the settings above and restarts the listener if the port or advertising changed.
+Lets other computers on your network find this one by name instead of by typing its address. Only the computer's name, port and role are announced, never a secret, and finding it does not let anyone pair with it. Changing this restarts the listener.
 
 ## Certificate fingerprint
 

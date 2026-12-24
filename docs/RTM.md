@@ -56,6 +56,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `EXT-130` | P2 | SDD 4.8 `galileo.planning.sky_atlas`; SDD 4.16 `galileo.safety` | Test | `TC-EXT-130` |
 | `EXT-140` | P2 | SDD 4.23 `galileo.library` | Test | `TC-EXT-140` |
 | `EXT-150` | P2 | SDD 4.8 `galileo.planning.sky_atlas` | Test | `TC-EXT-150` |
+| `EXT-160` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-EXT-160` |
 
 ### `ARCH` — Protocol & Device Abstraction Layer
 
@@ -196,6 +197,9 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `IMG-230` | P2 | SDD 4.5 `galileo.ui.imaging` / `galileo.refocus` | Test | `TC-IMG-230` |
 | `IMG-240` | P2 | SDD 4.5 `galileo.ui.imaging` | Test | `TC-IMG-240` |
 | `IMG-250` | P2 | SDD 4.5 `galileo.ui.imaging` / `galileo.adapters.indi` / `galileo.imaging_settings` | Test | `TC-IMG-250` |
+| `IMG-260` | P2 | SDD 4.1 `galileo.bus`, imaging service | Test | `TC-IMG-260` |
+| `IMG-270` | P2 | SDD 4.5 `galileo.ui.imaging`, `galileo.annotate` | Test | `TC-IMG-270` |
+| `IMG-280` | P2 | SDD 4.5 `galileo.annotate`, Options > General | Test | `TC-IMG-280` |
 
 ### `SES` — Sessions (formerly `SEQ`/`SEQ-ADV`; SRS Sections 4.5/4.5a/4.6)
 
@@ -304,6 +308,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `SKYMAP-110` | P2 | SDD 4.9a `galileo.ui.star_atlas` | Test | `TC-SKYMAP-110` |
 | `SKYMAP-120` | P2 | SDD 4.9a `galileo.ui.star_atlas`, `galileo.planning.saved_targets` | Test | `TC-SKYMAP-120` |
 | `SKYMAP-130` | P2 | SDD 4.9a `galileo.ui.star_atlas` | Test | `TC-SKYMAP-130` |
+| `SKYMAP-150` | P2 | SDD 4.9a `galileo.ui.star_atlas`, `galileo.planning.sky_atlas` | Test | `TC-SKYMAP-150` |
+| `SKYMAP-140` | MVP | SDD 4.9a `galileo.core.slew_guard`, `galileo.notices` | Test | `TC-SKYMAP-140` |
 
 ### `SCHED` — Observatory Scheduler (KStars/EKOS-informed)
 
@@ -362,6 +368,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `FOC-110` | MVP | SDD 4.11 `galileo.autofocus`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-FOC-110` |
 | `FOC-120` | MVP | SDD 4.11 `galileo.autofocus`; SDD 4.29 `galileo.control_surface` | Test | `TC-FOC-120` |
 | `FOC-130` | MVP | SDD 4.11 `galileo.autofocus`; SDD 4.29 `control_surface.holds` | Test | `TC-FOC-130` |
+| `FOC-140` | MVP | SDD 4.11 `galileo.focuser_motion`, `galileo.adapters.indi` / `.alpaca` | Test | `TC-FOC-140` |
+| `FOC-150` | MVP | SDD 4.11 `galileo.star_measure` | Test | `TC-FOC-150` |
 
 ### `PLT` — Plate Solving
 
@@ -377,6 +385,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PLT-100` | P2 | SDD 4.12 `galileo.platesolve`; `galileo.ui.solve` | Test | `TC-PLT-100` |
 | `PLT-090` | — | Retired; moved to the `tetra3_solver` plugin as `T3S-050` | — | — |
 | `PLT-080` | P2 | SDD 4.12 `galileo.polaralign`; `galileo.ui.solve` | Test | `TC-PLT-080` |
+| `PLT-095` | P2 | SDD 4.12 `galileo.platesolve` | Test | `TC-PLT-095` |
 
 ### `MFLIP` — Meridian Flip
 
@@ -720,6 +729,29 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LIB-220` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-220` |
 | `LIB-230` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-230` |
 | `LIB-240` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-240` |
+| `LIB-250` | P2 | SDD 4.34 `galileo.processing` / 4.23 `galileo.library` | Test | `TC-LIB-250` |
+
+### `PROC` — Image Processing Engine
+
+| Req ID | Priority | SDD Component | Verification | Test Case |
+|---|---|---|---|---|
+| `PROC-010` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-010` |
+| `PROC-020` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-020` |
+| `PROC-030` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-030` |
+| `PROC-040` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-040` |
+| `PROC-050` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-050` |
+| `PROC-060` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-060` |
+| `PROC-070` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-070` |
+| `PROC-080` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-080` |
+| `PROC-090` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-090` |
+| `PROC-100` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-100` |
+| `PROC-110` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-110` |
+| `PROC-120` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-120` |
+| `PROC-130` | MVP | SDD 4.34 `galileo.processing` | Test | `TC-PROC-130` |
+| `PROC-140` | P2 | SDD 4.34 `galileo.processing` | Test | `TC-PROC-140` |
+| `PROC-150` | P3 | SDD 4.34 `galileo.processing` | Test | `TC-PROC-150` |
+| `PROC-160` | P2 | SDD 4.34 `galileo.processing` | Test | `TC-PROC-160` |
+| `PROC-170` | P2 | SDD 4.34 `galileo.processing` | Test | `TC-PROC-170` |
 
 ### `VST` / `VST-AN` — Moved
 
@@ -802,17 +834,17 @@ Kasa smart-plug/power-strip control and generic HTTP relay-board control are, li
 
 | Domain | Requirements | MVP | P2 | P3 |
 |---|---|---|---|---|
-| `EXT` | 14 | 9 | 4 | 1 |
+| `EXT` | 15 | 10 | 4 | 1 |
 | `ARCH` | 8 | 6 | 2 | 0 |
 | `EQP` | 41 | 19 | 22 | 0 |
 | `PROF` | 13 | 12 | 1 | 0 |
 | `OBS` | 9 | 0 | 9 | 0 |
-| `IMG` | 20 | 10 | 10 | 0 |
+| `IMG` | 21 | 10 | 11 | 0 |
 | `SES` (formerly `SEQ`/`SEQ-ADV`) | 30 | 17 | 10 | 3 |
 | `SKY` | 12 | 8 | 4 | 0 |
 | `WUT` | 10 | 8 | 1 | 1 |
 | `FRAME` | 9 | 4 | 5 | 0 |
-| `SKYMAP` | 9 | 3 | 6 | 0 |
+| `SKYMAP` | 10 | 3 | 7 | 0 |
 | `SCHED` | 10 | 8 | 2 | 0 |
 | `CAL` | 6 | 5 | 1 | 0 |
 | `FOC` | 13 | 10 | 3 | 0 |
@@ -835,7 +867,8 @@ Kasa smart-plug/power-strip control and generic HTTP relay-board control are, li
 | `UI` | 3 | 0 | 2 | 1 |
 | `LOG` | 5 | 4 | 1 | 0 |
 | `NOTE` | 6 | 5 | 1 | 0 |
-| `LIB` | 21 | 14 | 5 | 2 |
+| `LIB` | 22 | 14 | 6 | 2 |
+| `PROC` | 17 | 13 | 3 | 1 |
 | `NFR-PERF` | 3 | 3 | 0 | 0 |
 | `NFR-REL` | 4 | 3 | 1 | 0 |
 | `NFR-PORT` | 2 | 2 | 0 | 0 |
@@ -845,4 +878,4 @@ Kasa smart-plug/power-strip control and generic HTTP relay-board control are, li
 | `NFR-SEC` | 3 | 1 | 2 | 0 |
 | `NFR-OFFLINE` | 2 | 2 | 0 | 0 |
 | `NFR-INSTALL` | 3 | 3 | 0 | 0 |
-| **Total** | **441** | **302** | **121** | **18** |
+| **Total** | **460** | **316** | **125** | **19** |

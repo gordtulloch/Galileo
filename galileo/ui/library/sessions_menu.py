@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QTreeWidgetItem
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel, Masters
 from galileo.library.config import load_config as load_library_config
+from galileo.processing import get_processing_service
 
 logger = logging.getLogger(__name__)
 
@@ -188,19 +189,19 @@ class SessionsMenuMixin(_MixinBase):
                 actions["checkout"] = context_menu.addAction(f"📂 Check out ({len(light_sessions)} sessions)")
                 actions["checkout"].setToolTip("Create symbolic links for selected light sessions")
 
+        if light_sessions:
+            actions["stack"] = context_menu.addAction("📚 Stack" if len(light_sessions) == 1
+                                                      else f"📚 Stack ({len(light_sessions)} sessions)")
+            actions["stack"].setToolTip(
+                "Stack the light frames into one image and open it. Sessions that are not calibrated are calibrated first.")
+
         if len(light_sessions) == 1:
+            if get_processing_service().can_open_in_siril():
+                actions["open_siril"] = context_menu.addAction("🔭 Open stack in Siril")
+                actions["open_siril"].setToolTip("Open this session's newest stack in Siril")
+
             actions["calibrate"] = context_menu.addAction("⚙️ Calibrate")
             actions["calibrate"].setToolTip("Calibrate light frames in this session using available master frames")
-
-            actions["stack"] = context_menu.addAction("📚 Stack")
-            actions["stack"].setToolTip(
-                "Stack light frames and open the result in the external FITS viewer. If the session is not precalibrated, calibration runs automatically if needed."
-            )
-
-            actions["photometric_stack"] = context_menu.addAction("📚 Stack (photometric)")
-            actions["photometric_stack"].setToolTip(
-                "Create a photometry-safe stack (registered mean, no sigma clipping) and open the result in the external FITS viewer. If the session is not precalibrated, calibration runs automatically if needed."
-            )
 
             actions["regenerate_thumbnail"] = context_menu.addAction("🖼️ Regenerate Thumbnail")
             actions["regenerate_thumbnail"].setToolTip(
@@ -281,11 +282,10 @@ class SessionsMenuMixin(_MixinBase):
             logger.info(f"Calibrating session: {light_sessions[0].parent().text(0)} on {light_sessions[0].text(2)}")
             self.calibrate_session(light_sessions[0])
         elif action == actions.get("stack"):
-            logger.info(f"Stacking session: {light_sessions[0].parent().text(0)} on {light_sessions[0].text(2)}")
-            self.sample_stack_session(light_sessions[0])
-        elif action == actions.get("photometric_stack"):
-            logger.info(f"Photometric stacking session: {light_sessions[0].parent().text(0)} on {light_sessions[0].text(2)}")
-            self.photometric_stack_session(light_sessions[0])
+            logger.info(f"Stacking {len(light_sessions)} session(s) of {light_sessions[0].parent().text(0)}")
+            self.stack_sessions(light_sessions)
+        elif action == actions.get("open_siril"):
+            self._open_stack_in_siril(light_sessions[0])
         elif action == actions.get("regenerate_thumbnail"):
             self._regenerate_session_thumbnail(light_sessions[0])
         elif action == view_master_action:
@@ -299,6 +299,21 @@ class SessionsMenuMixin(_MixinBase):
                 logger.info(f"Copied {len(session_ids_for_clipboard)} session id(s) to clipboard")
             except Exception:
                 logger.exception("Failed to copy session id(s) to clipboard")
+
+    def _open_stack_in_siril(self, item) -> None:
+        """PROC-170: the session's newest stack, in Siril's own window."""
+        from pathlib import Path
+
+        session = FitsSessionModel.get_by_id(item.data(0, Qt.ItemDataRole.UserRole))
+        name = item.parent().text(0) if item.parent() else (session.fitsSessionObjectName or "")
+        folder = self._get_session_stack_output_dir(session)
+        stacks = list(Path(folder).glob("*stack*.fits")) if folder and os.path.isdir(folder) else []
+        if not stacks:
+            QMessageBox.information(self, "No Stack", f"There is no stack of {name} for this session yet.")
+            return
+        problem = get_processing_service().open_in_siril(str(max(stacks, key=os.path.getmtime)))
+        if problem:
+            QMessageBox.warning(self, "Open in Siril", problem)
 
     def _regenerate_session_thumbnail(self, item) -> None:
         """Recreate a light session's thumbnail from its most recent stack, reporting problems to the user."""

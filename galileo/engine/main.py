@@ -87,6 +87,13 @@ class Engine:
             from galileo.library.database import init_db
             init_db()
 
+            from galileo.processing import get_processing_service
+            get_processing_service().load()       # in the background (PROC-080)
+            from galileo.processing.idle import AutoStacker
+
+            AutoStacker(lambda: self.runner is not None and any(
+                self.runner.is_running(p) for p in self.devices.pier_ids())).start()
+
             from galileo.plugins import PluginManager
             self.plugin_manager = PluginManager()
             self.plugin_manager.initialize_from_disk()

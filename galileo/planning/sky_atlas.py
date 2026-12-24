@@ -104,6 +104,23 @@ _CATALOG_PATTERNS = {
 }
 
 
+#: Catalogs plugins add to the Star Atlas (SKYMAP-140): name -> loader of ``{name, ra_deg, dec_deg, mag, type,
+#: designation}`` dicts (J2000). A loader may take long (it runs on its own thread) and raises when it cannot load.
+_plugin_catalogs: dict = {}
+
+
+def register_atlas_catalog(name: str, loader) -> None:
+    _plugin_catalogs[name] = loader
+
+
+def unregister_atlas_catalog(name: str) -> None:
+    _plugin_catalogs.pop(name, None)
+
+
+def atlas_catalogs() -> dict:
+    return dict(_plugin_catalogs)
+
+
 def catalogs_of(obj: DeepSkyObject) -> set[str]:
     """Which of :data:`DSO_CATALOGS` *obj* belongs to."""
     names = [obj.primary_name, *obj.designations]

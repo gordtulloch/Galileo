@@ -389,7 +389,7 @@ def test_tc_lib_060_apply_calibration_to_lights(library):
 
     assert calibrate_light_frames(config, session_id=str(light_session.fitsSessionId)) is True
 
-    lights = list(fitsFile.select().where(fitsFile.fitsFileType == "LIGHT FRAME"))
+    lights = list(fitsFile.select().where(fitsFile.fitsFileType == "LIGHT FRAME", fitsFile.fitsFileSoftDelete == False))
     assert len(lights) == 3 and all(f.fitsFileCalibrated == 1 for f in lights)
 
 
@@ -1009,7 +1009,7 @@ def test_pier_selector_is_hidden_in_the_library_only(window):
 @pytest.mark.requirement("TC-LIB-010")
 @pytest.mark.priority("MVP")
 def test_library_settings_buttons_and_no_siril_cli(window, library, monkeypatch):
-    """Options > Library has Save (accent) and Reset to Defaults on the right, and no Siril CLI setting."""
+    """Options > Library saves as it is edited: only Reset to Defaults, on the right, and no Siril CLI setting."""
     from PySide6 import QtWidgets
     from galileo.library.config import load_config
     from galileo.ui.library.config_widget import ConfigWidget
@@ -1017,10 +1017,24 @@ def test_library_settings_buttons_and_no_siril_cli(window, library, monkeypatch)
     monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
     window._open_library_settings()
     widget = window._window.findChildren(ConfigWidget)[0]
-    assert widget.save_button.text() == "Save" and widget.save_button.objectName() == "AccentButton"
+    assert not [b for b in widget.findChildren(QtWidgets.QPushButton) if b.text() == "Save"]
     assert widget.reset_button.text() == "Reset to Defaults"
-    assert widget.save_button.geometry().left() > widget.reset_button.geometry().left()
-    assert widget.save_button.geometry().right() >= widget.width() - 40, "right-aligned"
+    assert widget.reset_button.geometry().right() >= widget.width() - 40, "right-aligned"
+    repo = f"{library.repo}-edited"
+    widget.repo_path.setText(repo)
+    widget.repo_path.editingFinished.emit()
+    assert load_config().get("DEFAULT", "repo") == repo + "/"
+    widget.compress_fits.click()
+    widget.compression_level.setValue(9)
+    assert load_config().get("DEFAULT", "compress_fits") == "True"
+    assert load_config().get("DEFAULT", "compression_level") == "9"
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.No)
+    widget.reset_button.click()
+    assert load_config().get("DEFAULT", "compression_level") == "9"
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes)
+    widget.reset_button.click()
+    assert load_config().get("DEFAULT", "compression_level") == "6"
+    assert load_config().get("DEFAULT", "repo") == ""
     assert not hasattr(widget, "siril_cli_path")
     labels = [label.text() for label in widget.findChildren(QtWidgets.QLabel)]
     assert "Siril CLI:" not in labels
@@ -1452,7 +1466,7 @@ def test_tc_lib_050_sigma_clipped_light_stack_keeps_its_edges(tmp_path):
     np = pytest.importorskip("numpy")
     fits = pytest.importorskip("astropy.io.fits")
     pytest.importorskip("astroalign")
-    from galileo.library.core.master_manager import MasterFrameManager
+    from galileo.processing import StackRequest, get_processing_service
 
     size = 200
     stars = [(30, 40), (70, 120), (120, 60), (100, 100), (40, 150), (150, 150), (55, 80), (170, 30), (90, 170), (160, 90)]
@@ -1469,12 +1483,12 @@ def test_tc_lib_050_sigma_clipped_light_stack_keeps_its_edges(tmp_path):
     out = tmp_path / "stack.fits"
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)              # e.g. "invalid value encountered in cast"
-        assert MasterFrameManager.__new__(MasterFrameManager)._create_master_sigma_clip(paths, str(out), "light")
+        assert get_processing_service().stack(StackRequest(files=paths, output_path=str(out)))
 
     with fits.open(out) as hdul:
         stacked, header = hdul[0].data.astype(float), hdul[0].header
     # The reference covers every pixel, so every pixel has data — the drifted edges included.
-    assert header["NODATA"] == 0
+    assert header["NCOMBINE"] == len(paths)
     assert stacked.min() > 450 and 480 < np.median(stacked[:, :8]) < 520 and 480 < np.median(stacked[-6:, :]) < 520
     # And the stars are registered, not smeared: the brightest is as bright as in the reference.
     assert stacked.max() == pytest.approx(float(fits.getdata(paths[0]).max()), rel=0.05)
@@ -1955,7 +1969,8 @@ def test_tc_lib_060_sessions_screen_calibrates_lights_with_masters(library, qt_a
     assert len(sources) >= 3
     header = fits.getheader(calibrated[0].fitsFileName)
     assert header["CALIBRAT"] is True and "CALDATE" in header
-    assert any("Bias corrected" in str(h) for h in header["HISTORY"])
+    applied = [str(h) for h in header["HISTORY"] if str(h).startswith("Applied ")]
+    assert any(h.startswith("Applied DARK:") for h in applied) and not any(h.startswith("Applied BIAS:") for h in applied)
     assert shown and shown[-1][:2] == ("information", "Calibration Complete")
 
 
@@ -2037,7 +2052,8 @@ def test_tc_lib_090_sessions_context_menu_offers_and_runs_actions(library, qt_ap
     assert calls == [("checkout", "M42"), ("checkout_many", 2), ("calibrate", "M42")]
     assert QApplication.clipboard().text() == "sess-1"
     single, multi, _, _ = offered
-    assert any("Calibrate" in t for t in single) and any("Stack (photometric)" in t for t in single)
+    assert any("Calibrate" in t for t in single) and any("Stack" in t for t in single)
+    assert any("Stack (2 sessions)" in t for t in multi)
     assert not any("Calibrate" in t for t in multi), "per-session actions are single-selection only"
 
     offered.clear()
@@ -2284,7 +2300,7 @@ def test_tc_lib_230_calibration_screen_shows_the_command_output(qt_app, monkeypa
     from galileo.ui.library.calibration_widget import CalibrationWidget
 
     widget = CalibrationWidget()
-    monkeypatch.setattr(widget, "command", lambda: (sys.executable, ["-m", "galileo.commands.auto_calibration", "--help"]))
+    monkeypatch.setattr(widget, "command", lambda **_kwargs: (sys.executable, ["-m", "galileo.commands.auto_calibration", "--help"]))
     widget.run()
     assert widget.stop_button.isEnabled() and not widget.run_button.isEnabled()
     deadline = time.monotonic() + 60
@@ -2402,9 +2418,8 @@ def test_tc_lib_180_master_flat_is_calibrated_with_the_flat_dark_before_stacking
     """LIB-180: a master flat is built from flats less the matching flat-dark master (else bias), marked FLATCORR,
     and light calibration then does not subtract the flat-dark a second time."""
     fits = pytest.importorskip("astropy.io.fits")
-    np = pytest.importorskip("numpy")
     from galileo.library.core.auto_calibration import create_master_frames, load_config
-    from galileo.library.core.light_calibration import _apply_flat_master
+    from galileo.library.core.light_calibration import _flat_divisor
     from galileo.library.models import Masters
 
     write_light_frames(library.incoming)
@@ -2419,14 +2434,13 @@ def test_tc_lib_180_master_flat_is_calibrated_with_the_flat_dark_before_stacking
     masters = {m.master_type: m for m in Masters.select()}
     with fits.open(masters["flat"].master_path) as hdul:
         header, flat = hdul[0].header, hdul[0].data.astype("float64")
-    with fits.open(masters["flatdark"].master_path) as hdul:
-        flat_dark = hdul[0].data.astype("float64")
     assert header["FLATCORR"] == "FLATDARK"
 
     steps: list[str] = []
-    result = _apply_flat_master(np.full(flat.shape, 1000.0), masters["flat"].master_path, steps, flat_dark)
-    assert not any(step.startswith("FLATDARK") for step in steps)      # not subtracted twice
-    assert result.shape == flat.shape
+    divisor, subtracted = _flat_divisor(flat.shape, masters["flat"].master_path, steps,
+                                        masters["flatdark"].master_path, masters["bias"].master_path)
+    assert subtracted is None                                          # not subtracted twice
+    assert divisor.shape == flat.shape
 
 
 @pytest.mark.requirement("TC-LIB-160")

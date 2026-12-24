@@ -137,6 +137,14 @@ class AlpacaCameraAdapter(AlpacaAdapter):
     async def warm_up(self) -> None:
         await self._put("cooleron", CoolerOn=False)
 
+    async def get_max_adu(self) -> int | None:
+        """The largest pixel value this camera reports (ASCOM ``MaxADU``), or ``None`` if it does not say."""
+        try:
+            return int(await self._get("maxadu")) or None
+        except Exception:
+            logger.debug("MaxADU not available from %s", self.base_url, exc_info=True)
+            return None
+
     async def get_bayer_pattern(self) -> str | None:
         """The Bayer pattern of the frames this camera delivers, from the standard ASCOM
         ``SensorType`` (2 = RGGB mosaic) and ``BayerOffsetX/Y``, or ``None`` for a mono sensor

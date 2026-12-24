@@ -45,6 +45,47 @@ class Annotation:
     x: float
     y: float
     radius: float
+    color: tuple = _OVERLAY_COLOR
+
+
+#: What labels variable and comparison stars for the Photometry button (IMG-270): a plugin's coroutine taking
+#: ``(solve, width, height)`` and returning ``(annotations, note)``.
+_photometry_source = None
+
+
+def register_photometry_source(source) -> None:
+    global _photometry_source
+    _photometry_source = source
+
+
+def unregister_photometry_source(source) -> None:
+    global _photometry_source
+    if _photometry_source == source:
+        _photometry_source = None
+
+
+def has_photometry_source() -> bool:
+    """Whether anything can label variable stars: the Photometry button is only shown when it can (IMG-270)."""
+    return _photometry_source is not None
+
+
+def without_covered(objects: list[Annotation], covering: list[Annotation]) -> list[Annotation]:
+    """*objects* minus those on a star *covering* already labels, so a comparison star shows its magnitude only."""
+    reach = 1.5 * MIN_RADIUS_PX          # the two catalogs' positions differ a little
+    return [o for o in objects if all(math.hypot(o.x - c.x, o.y - c.y) > reach for c in covering)]
+
+
+async def photometry_annotations(solve: SolveResult | None, width: int, height: int) -> tuple[list, str]:
+    """``(variable and comparison stars in the frame, note)`` from the registered source."""
+    if _photometry_source is None:
+        return [], "Photometry labels need the VSTarget plugin (Options > Plugins)."
+    if not (solve and solve.success and solve.ra_deg is not None and solve.scale_arcsec_px):
+        return [], _no_objects_note(solve)
+    try:
+        return await _photometry_source(solve, width, height)
+    except Exception as e:
+        logger.warning("The photometry labels could not be made", exc_info=True)
+        return [], f"Could not label variable stars: {e}"
 
 
 def _gnomonic_pixel(ra_deg: float, dec_deg: float, solve: SolveResult, width: int, height: int):
@@ -54,7 +95,8 @@ def _gnomonic_pixel(ra_deg: float, dec_deg: float, solve: SolveResult, width: in
     This is a first-order approximation: `SolveResult` carries only a centre, a rotation angle
     and a scalar pixel scale (see `galileo.platesolve._result_from_astap_ini`) — no CD matrix or
     distortion terms — so this places a label near the right spot, not a scientific re-measurement
-    of a position. Returns ``None`` for a position behind the tangent plane (>90° from centre).
+    of a position. A solution with a CD matrix uses that instead, which also gets a mirrored image right.
+    Returns ``None`` for a position behind the tangent plane (>90° from centre).
     """
     ra0, dec0 = math.radians(solve.ra_deg), math.radians(solve.dec_deg)
     ra, dec = math.radians(ra_deg), math.radians(dec_deg)
@@ -64,6 +106,14 @@ def _gnomonic_pixel(ra_deg: float, dec_deg: float, solve: SolveResult, width: in
         return None
     xi = math.cos(dec) * math.sin(d_ra) / denom
     eta = (math.cos(dec0) * math.sin(dec) - math.sin(dec0) * math.cos(dec) * math.cos(d_ra)) / denom
+    cd = getattr(solve, "cd", None)
+    if cd is not None:
+        a, b, c, d = cd
+        determinant = a * d - b * c
+        if determinant:
+            east, north = math.degrees(xi), math.degrees(eta)
+            return ((width - 1) / 2.0 + (d * east - b * north) / determinant,
+                    (height - 1) / 2.0 + (a * north - c * east) / determinant)
     xi_as, eta_as = math.degrees(xi) * 3600.0, math.degrees(eta) * 3600.0
     scale = solve.scale_arcsec_px or 1.0
     rot = math.radians(solve.rotation_deg or 0.0)
@@ -149,13 +199,31 @@ def find_annotations(solve: SolveResult | None, width: int, height: int,
     ]
 
 
-_LABEL_FONT_SIZE = 42   # 200% of the original 14px — small labels were hard to read on the preview
+# Label text height in preview pixels (the preview is then scaled to fit the screen), set on Options > General.
+DEFAULT_LABEL_SIZE, MIN_LABEL_SIZE, MAX_LABEL_SIZE = 38, 10, 96
 
 
-def _label_font():
+def label_size() -> int:
+    """The saved annotation text size (IMG-280), for Annotate and Photometry alike."""
+    from galileo.settings_store import get_setting
+
+    value = get_setting("ui", "annotation_text_size", DEFAULT_LABEL_SIZE)
+    try:
+        return min(MAX_LABEL_SIZE, max(MIN_LABEL_SIZE, int(value)))
+    except (TypeError, ValueError):
+        return DEFAULT_LABEL_SIZE
+
+
+def set_label_size(value: int) -> bool:
+    from galileo.settings_store import set_setting
+
+    return set_setting("ui", "annotation_text_size", int(value))
+
+
+def _label_font(size: int):
     from PIL import ImageFont
     try:
-        return ImageFont.load_default(size=_LABEL_FONT_SIZE)
+        return ImageFont.load_default(size=size)
     except TypeError:      # Pillow < 10.1 has no `size` argument to the built-in bitmap font
         return ImageFont.load_default()
 
@@ -174,21 +242,22 @@ def render_annotations(preview, objects: list[Annotation]):
         array = np.stack([array] * 3, axis=-1)
     img = Image.fromarray(array.astype(np.uint8), mode="RGB").convert("RGBA")
     draw = ImageDraw.Draw(img)
-    font = _label_font()
+    size = label_size()
+    font = _label_font(size)
     width, _height = img.size
     sin45 = math.sqrt(2) / 2.0   # leader runs up-and-right at 45°, not straight up
     for obj in objects:
         x, y, r = obj.x, obj.y, max(obj.radius, MIN_RADIUS_PX)
-        draw.ellipse((x - r, y - r, x + r, y + r), outline=_OVERLAY_COLOR, width=2)
-        min_leader = _LABEL_FONT_SIZE * (15 / 14)
+        draw.ellipse((x - r, y - r, x + r, y + r), outline=obj.color, width=2)
+        min_leader = size * (15 / 14)
         leader_len = max(r * 0.5, min_leader)
         start_x, start_y = x + r * sin45, y - r * sin45
         end_x, end_y = start_x + leader_len * sin45, start_y - leader_len * sin45
-        draw.line((start_x, start_y, end_x, end_y), fill=_OVERLAY_COLOR, width=2)
-        text_y = max(0.0, end_y - _LABEL_FONT_SIZE * (16 / 14) / 2.0)
-        max_char_w = _LABEL_FONT_SIZE * (7 / 14)
+        draw.line((start_x, start_y, end_x, end_y), fill=obj.color, width=2)
+        text_y = max(0.0, end_y - size * (16 / 14) / 2.0)
+        max_char_w = size * (7 / 14)
         text_x = min(max(0.0, end_x + 2.0), max(0.0, width - len(obj.name) * max_char_w))
-        draw.text((text_x, text_y), obj.name, font=font, fill=_OVERLAY_COLOR)
+        draw.text((text_x, text_y), obj.name, font=font, fill=obj.color)
     return np.array(img.convert("RGB"))
 
 

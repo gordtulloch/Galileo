@@ -88,8 +88,8 @@ async def test_tc_nfr_perf_020_ui_responsive_during_background_ops(monkeypatch):
     import asyncio
     import time
     import numpy as np
-    from galileo.autofocus import _measure_stars
     from galileo.core import compute
+    from galileo.star_measure import measure_stars
 
     monkeypatch.setenv(compute.WORKERS_ENV, "2")
     compute.shutdown_cpu_executor()
@@ -102,7 +102,7 @@ async def test_tc_nfr_perf_020_ui_responsive_during_background_ops(monkeypatch):
         for y, x in rng.integers(20, 3980, (1500, 2)):
             frame[y - 8:y + 9, x - 8:x + 9] += star
         frame = frame.astype(np.uint16)
-        await compute.run_cpu(_measure_stars, frame[:64, :64])     # start the workers first
+        await compute.run_cpu(measure_stars, frame[:64, :64])     # start the workers first
 
         gaps: list[float] = []
         done = asyncio.Event()
@@ -116,11 +116,11 @@ async def test_tc_nfr_perf_020_ui_responsive_during_background_ops(monkeypatch):
                 last = now
 
         beat = asyncio.create_task(heartbeat())
-        hfr, stars = await compute.run_cpu(_measure_stars, frame)
+        measured = await compute.run_cpu(measure_stars, frame)
         done.set()
         await beat
 
-        assert stars > 1000 and 1.0 < hfr < 5.0, "the worker measured the frame"
+        assert measured.stars_detected > 1000 and 1.0 < measured.hfr < 5.0, "the worker measured the frame"
         assert max(gaps) < 0.2, f"event loop stalled {max(gaps) * 1000:.0f} ms during star detection"
     finally:
         compute.shutdown_cpu_executor()
@@ -159,7 +159,7 @@ async def test_tc_nfr_perf_020_gil_holding_work_is_sent_to_the_pool(monkeypatch)
     await stacker.add_async(np.zeros((32, 32), dtype=np.float32))
     await stacker.add_async(np.zeros((32, 32), dtype=np.float32))
 
-    assert sent == ["_measure_stars", "_compute_regional_hfr", "_compute_stats", "register"]
+    assert sent == ["measure_stars", "_compute_regional_hfr", "_compute_stats", "register"]
 
 
 @pytest.mark.requirement("TC-NFR-PERF-020")
@@ -207,15 +207,15 @@ def test_tc_nfr_perf_020_library_batch_work_gives_the_same_results_in_the_pool(m
     from astropy.io import fits
     from galileo.core import compute
     from galileo.library.core.enhanced_quality import EnhancedQualityAnalyzer
-    from galileo.library.core.master_manager import MasterFrameManager
+    from galileo.processing import DEEP, PHOTOMETRIC, StackRequest
+    from galileo.processing.stacking import stack_internal
 
     paths = _star_frames(tmp_path, [(0, 0), (3, -4), (-2, 5)])
-    manager = MasterFrameManager.__new__(MasterFrameManager)     # stacking needs no library config
 
     def run_all(tag):
         quality = EnhancedQualityAnalyzer().analyze_image_quality(paths[0])
-        assert manager._create_light_stack_photometric_mean(paths, str(tmp_path / f"photo_{tag}.fits"))
-        assert manager._create_master_sigma_clip(paths, str(tmp_path / f"clip_{tag}.fits"), "light")
+        for mode, name in ((PHOTOMETRIC, "photo"), (DEEP, "clip")):
+            assert stack_internal(StackRequest(files=paths, output_path=str(tmp_path / f"{name}_{tag}.fits"), mode=mode))
         return (quality, fits.getdata(tmp_path / f"photo_{tag}.fits"), fits.getdata(tmp_path / f"clip_{tag}.fits"))
 
     in_process = run_all("thread")

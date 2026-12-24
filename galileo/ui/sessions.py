@@ -74,6 +74,7 @@ from galileo.ui.session_blocks import (
     PlateSolveBlock,
     RegionLockedError,
     SessionBlock,
+    StackBlock,
     TargetBlock,
     UnparkMountBlock,
     WarmCameraBlock,
@@ -538,7 +539,7 @@ _PALETTE_BLOCK_TYPES: tuple[type[SessionBlock], ...] = (
     AutofocusBlock, PlateSolveBlock, GuideStartBlock, GuideStopBlock,
     FlatCaptureBlock, ParkMountBlock, UnparkMountBlock,
     DomeOpenBlock, DomeCloseBlock, DomeSyncBlock, ForFilterBlock, ForObjectBlock,
-    DarkCaptureBlock,
+    DarkCaptureBlock, StackBlock,
 )
 # DitherBlock and MeridianFlipBlock are deliberately not offered in the palette (dither
 # and meridian flips are handled elsewhere) but stay in _BLOCK_CLASSES so sessions and

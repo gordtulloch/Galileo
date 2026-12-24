@@ -4,7 +4,7 @@
 """Persisted per-Pier autofocus parameters (Options > Focus, FOC-070).
 
 One row per Pier holds the autofocus-run defaults (step size, sample points,
-exposure time, backlash compensation, binning) the Focus screen's controls are seeded
+exposure time, backlash compensation, binning, settle time) the Focus screen's controls are seeded
 from, so they survive an application restart instead of always resetting to
 ``galileo.autofocus.AutofocusParams``' hardcoded class defaults.
 """
@@ -26,6 +26,7 @@ class AutofocusSettingsRecord(BaseModel):
     exposure_s = pw.FloatField(default=3.0)
     backlash_compensation = pw.IntegerField(default=0)
     binning = pw.IntegerField(default=1)
+    settle_s = pw.FloatField(default=1.0)
 
     class Meta:
         table_name = "autofocus_settings"

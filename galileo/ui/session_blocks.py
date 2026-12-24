@@ -232,6 +232,17 @@ class MeridianFlipBlock(SessionBlock):
 
 
 @dataclass(eq=False)
+class StackBlock(SessionBlock):
+    """PROC-160: stack the frames the session has taken so far, in the background."""
+    label: ClassVar[str] = "Stack"
+    recipe: str = ""          # a finishing recipe's name; "" = leave the stack as it is
+
+    @property
+    def display_text(self) -> str:
+        return f"{self.label}: {self.recipe}" if self.recipe else self.label
+
+
+@dataclass(eq=False)
 class DomeOpenBlock(SessionBlock):
     label: ClassVar[str] = "Dome Open"
 
@@ -307,7 +318,7 @@ BLOCK_CLASSES: dict[str, type] = {
         AutofocusBlock, PlateSolveBlock, GuideStartBlock, GuideStopBlock, DitherBlock,
         FlatCaptureBlock, ParkMountBlock, UnparkMountBlock, MeridianFlipBlock,
         DomeOpenBlock, DomeCloseBlock, DomeSyncBlock, NotificationBlock,
-        ForFilterBlock, ForObjectBlock, DarkCaptureBlock,
+        ForFilterBlock, ForObjectBlock, DarkCaptureBlock, StackBlock,
     )
 }
 

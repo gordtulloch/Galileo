@@ -6,6 +6,8 @@
 import asyncio
 import datetime as dt
 
+import math
+from dataclasses import replace
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1084,16 +1086,26 @@ def _lst_now():
 def _sky_solutions(vectors):
     """Plate-solver results (J2000) for cameras at the given horizon-frame positions, now."""
     from galileo.planning.star_atlas import horizontal_to_equatorial
-    from galileo.platesolve import SolveResult, mount_frame_to_j2000
-    from galileo.polaralign import vector_altaz
-    lst = _lst_now()
+    from galileo.platesolve import SolveResult
+    from galileo.polaralign import apparent_sidereal_deg, from_apparent_place, vector_altaz
+    when = dt_now()
+    lst = apparent_sidereal_deg(when, LONGITUDE)
     results = []
     for v in vectors:
         alt, az = vector_altaz(v)
-        ra, dec = horizontal_to_equatorial(alt, az, lst, LATITUDE)
-        ra, dec = mount_frame_to_j2000(ra, dec, None)
+        ra, dec = from_apparent_place(*horizontal_to_equatorial(alt, az, lst, LATITUDE), when)
         results.append(SolveResult(success=True, ra_deg=ra, dec_deg=dec, rotation_deg=0.0, scale_arcsec_px=3.0))
     return results
+
+
+def _positions(vectors):
+    """The solves of a measurement at these positions: three frames at each."""
+    return [result for result in _sky_solutions(vectors) for _ in range(3)]
+
+
+def dt_now():
+    import datetime as dt
+    return dt.datetime.now(dt.UTC)
 
 
 def _zenith_solution(off_deg=0.0):
@@ -1103,7 +1115,7 @@ def _zenith_solution(off_deg=0.0):
     return [SolveResult(success=True, ra_deg=ra, dec_deg=dec, rotation_deg=0.0, scale_arcsec_px=3.0)]
 
 
-def _polar_rig(tmp_path, results, on_progress, hour_angle_deg=-90.0, dec=70.0):
+def _polar_rig(tmp_path, results, on_progress, hour_angle_deg=-120.0, dec=70.0):
     """A PolarAlignWorkflow on a fake camera and mount (pointing at *hour_angle_deg*, dec 70), with a solver
     that returns *results* in turn."""
     import numpy as np
@@ -1141,8 +1153,8 @@ async def test_tc_plt_080_workflow_rotates_measures_then_follows_the_adjustment(
     """PLT-080: The workflow solves, turns the mount in RA between solves, reports the measured error, and then keeps
     reporting as the field moves, until stopped."""
     from galileo.polaralign import PolarAlignSettings
-    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 3)
-    results = _zenith_solution() + _sky_solutions(vectors) + _sky_solutions(vectors[2:])      # then a solve with nothing touched
+    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 4)
+    results = _zenith_solution() + _positions(vectors) + _sky_solutions(vectors[3:])      # then a solve with nothing touched
     seen: list = []
 
     def on_progress(progress):
@@ -1155,13 +1167,13 @@ async def test_tc_plt_080_workflow_rotates_measures_then_follows_the_adjustment(
                                             refraction=False, slew_from_zenith=True))
 
     assert slews[0][1] == pytest.approx(LATITUDE, abs=0.01)                      # the zenith first, wherever it began
-    assert [round((slews[0][0] - ra) % 360.0) for ra, _ in slews] == [0, 30, 60]       # measured there, then turned west by 30° twice
+    assert [round((slews[0][0] - ra) % 360.0) for ra, _ in slews] == [0, 30, 60, 90]       # measured there, then turned west by 30° twice
     assert all(dec == pytest.approx(LATITUDE, abs=0.01) for _, dec in slews)            # never off the zenith's declination
     measured = [p.error for p in seen if p.error is not None]
     assert len(measured) >= 2 and workflow.stopped
     assert measured[0].altitude_arcsec == pytest.approx(0.2 * 3600, abs=60)
     assert measured[1].total_arcsec == pytest.approx(measured[0].total_arcsec, abs=15)
-    assert [p.step for p in seen if p.phase == "measuring" and "taking a frame and solving it" in p.message] == [1, 2, 3]
+    assert [p.step for p in seen if p.phase == "measuring" and "taking and solving frame 1 of 3" in p.message] == [1, 2, 3, 4]
 
 
 @pytest.mark.requirement("TC-PLT-080")
@@ -1172,8 +1184,8 @@ async def test_tc_plt_080_workflow_starts_from_the_zenith_wherever_the_scope_is(
     the pole) the mount first slews to the zenith, measures there, and then turns in RA for the other frames."""
     from galileo.planning.star_atlas import julian_date, local_sidereal_deg
     from galileo.polaralign import PolarAlignSettings
-    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 3)
-    results = _zenith_solution() + _sky_solutions(vectors) + _sky_solutions(vectors[2:])
+    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 4)
+    results = _zenith_solution() + _positions(vectors) + _sky_solutions(vectors[3:])
     seen: list = []
 
     def on_progress(progress):
@@ -1184,12 +1196,12 @@ async def test_tc_plt_080_workflow_starts_from_the_zenith_wherever_the_scope_is(
     workflow, slews, _ = _polar_rig(tmp_path, results, on_progress, hour_angle_deg=hour_angle_deg, dec=dec)
     await workflow.align(PolarAlignSettings(exposure_s=0.1, settle_s=0.0, step_deg=30.0, direction="west",
                                             refraction=False, slew_from_zenith=True))
-    assert len(slews) == 3
+    assert len(slews) == 4
     assert slews[0][1] == pytest.approx(LATITUDE, abs=0.01)                      # zenith: Dec = latitude, on the meridian
     lst = local_sidereal_deg(julian_date(dt.datetime.now(dt.UTC)), LONGITUDE)
     assert slews[0][0] == pytest.approx(lst, abs=0.5)
     assert all(d == pytest.approx(LATITUDE, abs=0.01) for _, d in slews)             # no move to a higher declination
-    assert [round((slews[0][0] - ra) % 360.0) for ra, _ in slews] == [0, 30, 60]     # measured there, then two RA turns
+    assert [round((slews[0][0] - ra) % 360.0) for ra, _ in slews] == [0, 30, 60, 90]     # measured there, then three RA turns
     hour_angles = [((lst - ra + 180.0) % 360.0) - 180.0 for ra, _ in slews[1:]]
     assert all(h < 0 for h in hour_angles) or all(h > 0 for h in hour_angles)        # the swing never crosses the meridian
     assert any("zenith" in p.message for p in seen)
@@ -1202,9 +1214,9 @@ async def test_tc_plt_080_unsynced_mount_is_synced_to_the_zenith_solve_and_sent_
     """PLT-080: A mount that is not really at the zenith when it says it is (never synced) is synced to the solution
     and slewed to the zenith again before the measuring starts."""
     from galileo.polaralign import PolarAlignSettings
-    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 3)
-    results = (_zenith_solution(off_deg=-12.0) + _zenith_solution() + _sky_solutions(vectors)
-               + _sky_solutions(vectors[2:]))
+    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 4)
+    results = (_zenith_solution(off_deg=-12.0) + _zenith_solution() + _positions(vectors)
+               + _sky_solutions(vectors[3:]))
     seen: list = []
 
     def on_progress(progress):
@@ -1219,7 +1231,7 @@ async def test_tc_plt_080_unsynced_mount_is_synced_to_the_zenith_solve_and_sent_
     assert workflow.mount.sync_to_coordinates.await_count == 1
     synced_dec = workflow.mount.sync_to_coordinates.await_args.args[1]
     assert synced_dec == pytest.approx(LATITUDE - 12.0, abs=0.05)
-    assert len(slews) == 4 and slews[0][1] == pytest.approx(LATITUDE, abs=0.01) == pytest.approx(slews[1][1], abs=0.01)
+    assert len(slews) == 5 and slews[0][1] == pytest.approx(LATITUDE, abs=0.01) == pytest.approx(slews[1][1], abs=0.01)
     assert any("from the zenith" in p.message for p in seen) and workflow.error is not None
 
 
@@ -1231,7 +1243,7 @@ async def test_tc_plt_080_default_run_measures_where_the_mount_points_and_turns_
     from galileo.polaralign import PolarAlignSettings
     defaults = PolarAlignSettings()
     assert defaults.slew_from_zenith is False and defaults.step_deg == 30.0 and defaults.settle_s >= 5.0
-    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 3)
+    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 4)
     seen: list = []
 
     def on_progress(progress):
@@ -1240,14 +1252,14 @@ async def test_tc_plt_080_default_run_measures_where_the_mount_points_and_turns_
             workflow.stop()
 
     from galileo.platesolve import SolveResult, mount_frame_to_j2000
-    start_ra = (_lst_now() + 90.0) % 360.0                              # the rig's mount: hour angle -90°, Dec 70°
+    start_ra = (_lst_now() + 120.0) % 360.0                             # the rig's mount: hour angle -120°, Dec 70°
     ra, dec = mount_frame_to_j2000(start_ra, 70.0, "JNOW")
     here = [SolveResult(success=True, ra_deg=ra, dec_deg=dec, rotation_deg=0.0, scale_arcsec_px=3.0)]
-    results = here + _sky_solutions(vectors) + _sky_solutions(vectors[2:])      # the check solve, then the three
-    workflow, slews, _ = _polar_rig(tmp_path, results, on_progress, hour_angle_deg=-90.0, dec=70.0)
+    results = here + _positions(vectors) + _sky_solutions(vectors[3:])      # the check solve, then the three
+    workflow, slews, _ = _polar_rig(tmp_path, results, on_progress, hour_angle_deg=-120.0, dec=70.0)
     await workflow.align(PolarAlignSettings(exposure_s=0.1, settle_s=0.0, direction="west", refraction=False))
-    assert len(slews) == 2 and all(dec == pytest.approx(70.0, abs=0.01) for _, dec in slews)   # the first needs none
-    assert [round((start_ra - ra) % 360.0) for ra, _ in slews] == [30, 60]
+    assert len(slews) == 3 and all(dec == pytest.approx(70.0, abs=0.01) for _, dec in slews)   # the first needs none
+    assert [round((start_ra - ra) % 360.0) for ra, _ in slews] == [30, 60, 90]
     assert not any("zenith" in p.message for p in seen)
 
 
@@ -1292,8 +1304,8 @@ async def test_tc_plt_080_workflow_stops_when_a_solve_fails(tmp_path):
 def _adjusting_run(tmp_path, adjusting_results, stop_when):
     """A zenith-start run whose solves after the three measuring ones are *adjusting_results*; stops when
     *stop_when(progress so far)* is true."""
-    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 3)
-    results = _zenith_solution() + _sky_solutions(vectors) + adjusting_results(vectors)
+    vectors = _swing(_axis_off_pole(0.2, 0.3), 35.0, 30.0, 4)
+    results = _zenith_solution() + _positions(vectors) + adjusting_results(vectors)
     seen: list = []
 
     def on_progress(progress):
@@ -1321,7 +1333,7 @@ async def test_tc_plt_080_failed_adjusting_solves_are_marked_stale_and_retried(t
     monkeypatch.setattr(polaralign, "_ADJUST_RETRY_PAUSE_S", 0.0)
     failed = SolveResult(success=False, failure_reason="No stars.")
     workflow, seen = _adjusting_run(
-        tmp_path, lambda vectors: [failed] * 10 + _sky_solutions(vectors[2:]),       # 5 attempts: each retries blind
+        tmp_path, lambda vectors: [failed] * 10 + _sky_solutions(vectors[3:]),       # 5 attempts: each retries blind
         lambda so_far: so_far[-1].reading >= 2)
     await workflow.align(_zenith_settings())
     stale = [p for p in seen if p.stale]
@@ -1350,7 +1362,7 @@ async def test_tc_plt_080_adjusting_gives_up_with_a_reason_after_a_long_run_of_f
 async def test_tc_plt_080_adjusting_ends_if_the_mount_is_not_tracking(tmp_path):
     """PLT-080: A mount that reports it is not tracking would drift, which would read as a turn of the knobs, so no
     reading is made from it and the run ends saying so."""
-    workflow, seen = _adjusting_run(tmp_path, lambda vectors: _sky_solutions(vectors[2:]), lambda so_far: False)
+    workflow, seen = _adjusting_run(tmp_path, lambda vectors: _sky_solutions(vectors[3:]), lambda so_far: False)
     where_it_is = workflow.mount.get_status.side_effect
 
     async def not_tracking():
@@ -1358,6 +1370,121 @@ async def test_tc_plt_080_adjusting_ends_if_the_mount_is_not_tracking(tmp_path):
     workflow.mount.get_status = AsyncMock(side_effect=not_tracking)
     await workflow.align(_zenith_settings())
     assert "not tracking" in workflow.end_reason and seen[-1].stale and seen[-1].reading == 1
+
+
+def _verify_run(tmp_path, first_axis, adjusting, on_reading=None, stop_after=None):
+    """A zenith-start run about *first_axis* whose solves while adjusting are *adjusting(positions)*."""
+    positions = _swing(first_axis, 35.0, 30.0, 4)
+    results = _zenith_solution() + _positions(positions) + adjusting(positions)
+    seen: list = []
+
+    def on_progress(progress):
+        seen.append(progress)
+        if on_reading:
+            on_reading(workflow, progress)
+        if stop_after(seen):
+            workflow.stop()
+
+    workflow, slews, _ = _polar_rig(tmp_path, results, on_progress)
+    return workflow, seen, slews
+
+
+def _readings(seen):
+    return [p for p in seen if p.phase == "adjusting" and p.error is not None and not p.stale]
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+async def test_tc_plt_080_complete_stays_until_the_adjusters_are_moved(tmp_path):
+    """PLT-080: A measurement within the target stays complete while later frames show nothing was turned, and stops
+    being complete once one does, even if the field later returns."""
+    from galileo.polaralign import _rotate_y
+
+    def adjusting(positions):
+        still = positions[3:]
+        return _sky_solutions(still * 2 + [_rotate_y(still[0], 0.05)] + still)
+
+    workflow, seen, _ = _verify_run(tmp_path, _axis_off_pole(0.004, 0.004), adjusting,
+                                    stop_after=lambda so_far: len(_readings(so_far)) >= 5)
+    await workflow.align(_zenith_settings())
+    readings = _readings(seen)
+    assert [r.error.aligned for r in readings[:5]] == [True, True, True, False, False]
+    assert "complete" in readings[1].message and readings[1].error.total_arcsec == readings[0].error.total_arcsec
+    assert all(r.measured_total_arcsec == readings[0].error.total_arcsec for r in readings)
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+async def test_tc_plt_080_verify_measures_again_and_replaces_the_axis(tmp_path):
+    """PLT-080: Verify measures four positions afresh, turning back the way the run came, and its result replaces
+    the axis; while it runs the phase is measuring, marked as verifying, and nothing is complete."""
+    better = _swing(_axis_off_pole(0.004, 0.004), 35.0, 30.0, 4)[::-1]
+
+    asked: list = []
+
+    def ask(workflow, progress):
+        if progress.reading == 2 and progress.can_verify and not asked:      # after one live reading
+            asked.append(workflow.request_verify())
+
+    workflow, seen, slews = _verify_run(
+        tmp_path, _axis_off_pole(0.2, 0.3),
+        lambda p: _sky_solutions(p[3:]) + _positions(better) + _sky_solutions(better[3:]), on_reading=ask,
+        stop_after=lambda so_far: len(so_far) > 1 and so_far[-2].message.endswith("Verified."))
+    await workflow.align(_zenith_settings())
+    verifying = [p for p in seen if p.measuring_for == "verify"]
+    assert verifying and all(p.phase == "measuring" and not p.can_verify for p in verifying)
+    assert not any(p.error.aligned for p in verifying if p.error is not None)
+    assert [p.step for p in verifying if "frame 1 of 3" in p.message] == [1, 2, 3, 4]
+    assert len(slews) == 7                                     # to the zenith, three turns, then three back
+    assert workflow.error.aligned and workflow.error.total_arcsec < 60
+    assert seen[-1].measuring_for == "start" and seen[-1].verify_reason == ""
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+async def test_tc_plt_080_a_failed_verify_keeps_the_axis_and_follows_on(tmp_path):
+    """PLT-080: A Verify that cannot measure leaves the earlier result, says why, and goes on adjusting."""
+    from galileo.platesolve import SolveResult
+    failed = SolveResult(success=False, failure_reason="No stars.")
+
+    def ask(workflow, progress):
+        if progress.can_verify and not any("Verify did not work" in p.message for p in seen_so_far):
+            workflow.request_verify()
+        seen_so_far.append(progress)
+
+    seen_so_far: list = []
+    workflow, seen, _ = _verify_run(
+        tmp_path, _axis_off_pole(0.2, 0.3), lambda p: [failed] * 6 + _sky_solutions(p[3:] * 2), on_reading=ask,
+        stop_after=lambda so_far: so_far[-1].reading >= 2 and not so_far[-1].stale)
+    await workflow.align(_zenith_settings())
+    refused = next(p for p in seen if "Verify did not work" in p.message)
+    assert "did not solve" in refused.message
+    assert workflow.error.total_arcsec == pytest.approx(refused.error.total_arcsec, abs=2)
+    assert not seen[-1].stale and seen[-1].reading > 1
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+def test_tc_plt_080_verify_is_recommended_when_only_the_live_estimate_says_so():
+    """PLT-080: Verify is recommended once a live estimate is within the larger of target and uncertainty; a
+    distance below the uncertainty is shown as that, with no arrow."""
+    from dataclasses import replace
+    from galileo.platesolve import PlateSolver
+    from galileo.polaralign import PolarAlignWorkflow, PolarError, pole_vector
+    pole = tuple(float(v) for v in pole_vector(LATITUDE))
+    live = PolarError(axis=pole, total_arcsec=40.0, altitude_arcsec=40.0, azimuth_arcsec=0.0,
+                      azimuth_rotation_arcsec=0.0, uncertainty_arcsec=20.0)
+    workflow = PolarAlignWorkflow(PlateSolver(backend="astap", executable="unused"), latitude=LATITUDE, longitude=LONGITUDE)
+    workflow.error = live
+    assert "within the target" in workflow._verify_reason("adjusting") and workflow._verify_reason("measuring") == ""
+    workflow.error = replace(live, total_arcsec=90.0, uncertainty_arcsec=120.0)
+    assert "resolve" in workflow._verify_reason("adjusting")
+    for quiet in (replace(live, total_arcsec=500.0), replace(live, measured=True)):
+        workflow.error = quiet
+        assert workflow._verify_reason("adjusting") == ""
+    up_down = replace(live, total_arcsec=100.0, altitude_arcsec=100.0, uncertainty_arcsec=180.0).guides()[1]
+    assert up_down.within_error and up_down.direction == "down" and "within measurement error" in up_down.text()
+    assert "↓" not in up_down.text()
 
 
 @pytest.mark.requirement("TC-PLT-080")
@@ -1415,24 +1542,38 @@ def test_tc_plt_080_guides_give_arrows_as_seen_facing_the_pole(latitude, east, h
     error = PolarError(axis=pole, total_arcsec=850.0, altitude_arcsec=high, azimuth_arcsec=east,
                        azimuth_rotation_arcsec=east)
     assert [g.direction for g in error.guides()] == [sideways, vertical]
-    assert not error.aligned and error.guides()[0].text().endswith(f"move {sideways} 0.2°")
+    assert not error.aligned and error.guides()[0].text().endswith(f"move {sideways} 10.0′")
 
 
 @pytest.mark.requirement("TC-PLT-080")
 @pytest.mark.priority("P2")
-def test_tc_plt_080_aligned_within_two_arcminutes_and_setup_names_the_latitude():
-    """PLT-080: An adjuster showing 0.1° or less is ticked, both ticked is complete; the set-up checklist is for the site."""
+def test_tc_plt_080_distances_keep_small_errors_visible():
+    """PLT-080: An adjuster's distance is in arcseconds, arcminutes or degrees, so a small error never reads zero."""
+    from galileo.polaralign import format_distance
+    assert [format_distance(x) for x in (0, 45, -45, 59.4, 59.6, 744, 3596, 3599, 4320)] == [
+        "0″", "45″", "45″", "59″", "1.0′", "12.4′", "59.9′", "1.0°", "1.2°"]
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+def test_tc_plt_080_ticks_and_completion_follow_the_target_accuracy():
+    """PLT-080: An adjuster is ticked within target ÷ √2 and alignment is complete only for a measured total within the
+    target, never for a live estimate; the set-up checklist is for the site."""
     from galileo.polaralign import PolarError, pole_vector, setup_steps
     pole = tuple(float(v) for v in pole_vector(51.0))
-    near = PolarError(axis=pole, total_arcsec=130.0, altitude_arcsec=-119.0, azimuth_arcsec=60.0,
-                      azimuth_rotation_arcsec=95.0)
+
+    def error(altitude, azimuth, *, target=60.0, measured=True):
+        return PolarError(axis=pole, total_arcsec=(altitude ** 2 + azimuth ** 2) ** 0.5, altitude_arcsec=altitude,
+                          azimuth_arcsec=azimuth, azimuth_rotation_arcsec=azimuth, target_arcsec=target,
+                          measured=measured)
+    near = error(-42.0, 42.0)
     assert near.aligned and all(g.arrow == "✓" and g.direction is None for g in near.guides())
-    # The tick follows the figure shown to one decimal place: 0.14° reads 0.1° (ticked), 0.16° reads 0.2° (not).
-    edge = PolarError(axis=pole, total_arcsec=800.0, altitude_arcsec=0.14 * 3600, azimuth_arcsec=0.16 * 3600,
-                      azimuth_rotation_arcsec=900.0)
-    sideways, vertical = edge.guides()
-    assert vertical.done and vertical.amount == "0.1°"
-    assert not sideways.done and sideways.amount == "0.2°" and not edge.aligned
+    assert not error(-42.0, 42.0, measured=False).aligned
+    # Each within the whole target, but together beyond it: neither is ticked and both say which way to go.
+    both = error(55.0, 55.0)
+    assert not both.aligned and [g.done for g in both.guides()] == [False, False]
+    assert all(g.direction and g.amount == "55″" for g in both.guides())
+    assert error(55.0, 55.0, target=120.0).aligned
     assert "49.9°" in setup_steps(49.9)[1] and "north" in setup_steps(49.9)[2]
     assert "34.0°" in setup_steps(-34.0)[1] and "south" in setup_steps(-34.0)[2]
 
@@ -1590,3 +1731,82 @@ def test_tc_plt_060_astap_options_persisted_per_pier(tmp_path):
         assert get_solver_settings(pier)[1].extra_args == "-s 500"
     finally:
         db.close()
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+def test_tc_plt_080_apparent_place_round_trips_and_moves_positions_by_the_aberration():
+    """PLT-080: Solved J2000 positions are taken to apparent place (precession, nutation, aberration) and back."""
+    from galileo.platesolve import j2000_to_mount_frame
+    from galileo.platesolve_solvers import angular_offset_arcsec
+    from galileo.polaralign import apparent_place, from_apparent_place
+    when = dt_now()
+    for ra, dec in ((10.0, 20.0), (200.0, -45.0), (300.0, 85.0)):
+        seen = apparent_place(ra, dec, when)
+        back = from_apparent_place(*seen, when)
+        assert math.hypot(*angular_offset_arcsec(*back, ra, dec)) < 0.1
+        # Beyond precession alone: aberration (up to 20") and nutation (up to about 17").
+        extra = math.hypot(*angular_offset_arcsec(*seen, *j2000_to_mount_frame(ra, dec, None, when)))
+        assert 1.0 < extra < 45.0
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+def test_tc_plt_080_uncertainty_matches_the_spread_and_a_jumped_position_is_noticed():
+    """PLT-080: The uncertainty given with a measurement matches how much the axis really scatters, and a position
+    that moved off the circle is reported rather than fitted over."""
+    import numpy as np
+    from galileo.polaralign import assess_axis, fit_rotation_axis, polar_error
+    rng = np.random.default_rng(5)
+    truth = _axis_off_pole(0.2, 0.3)
+    exact = _swing(truth, 35.0, 30.0, 4)
+    noise = 10.0
+
+    def noisy(v):
+        moved = v + rng.normal(0.0, math.radians(noise / math.sqrt(3) / 3600.0), 3)
+        return moved / np.linalg.norm(moved)
+
+    runs = [[noisy(v) for v in exact] for _ in range(300)]
+    errors = [math.acos(min(1.0, float(fit_rotation_axis(run, LATITUDE) @ truth))) for run in runs]
+    actual = math.degrees(math.sqrt(float(np.mean(np.square(errors))))) * 3600.0
+    given = [assess_axis(run, [3] * 4, noise, LATITUDE) for run in runs]
+    assert 0.8 < float(np.median([m.uncertainty_arcsec for m in given])) / actual < 1.5
+    assert sum(m.disturbed for m in given) < 0.05 * len(given)
+
+    assert not assess_axis(exact, [3] * 4, 2.0, LATITUDE).disturbed
+    jumped = list(exact)
+    radial = truth - jumped[1] * float(truth @ jumped[1])
+    jumped[1] = jumped[1] + math.radians(60.0 / 3600.0) * radial / np.linalg.norm(radial)
+    jumped[1] = jumped[1] / np.linalg.norm(jumped[1])
+    moved = assess_axis(jumped, [3] * 4, 2.0, LATITUDE)
+    assert moved.disturbed and moved.uncertainty_arcsec > 60.0
+    error = replace(polar_error(truth, LATITUDE, 3600.0, measured=True), disturbed=True)
+    assert not error.aligned
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+def test_tc_plt_080_steady_drift_between_frames_is_not_counted_as_noise():
+    """PLT-080: A field creeping steadily while tracking is taken out of the scatter of a position's frames."""
+    from galileo.polaralign import mean_position, scatter_of
+    frames = [(100.0 + i * 0.001, 40.0 + i * 0.002, 10.0 * i) for i in range(3)]
+    squares, freedom = scatter_of(frames)
+    assert squares == pytest.approx(0.0, abs=1e-6) and freedom == 2
+    ra, dec, seconds = mean_position(frames)
+    assert (ra, dec, seconds) == (pytest.approx(100.001), pytest.approx(40.002, abs=1e-6), 10.0)
+
+
+@pytest.mark.requirement("TC-PLT-080")
+@pytest.mark.priority("P2")
+async def test_tc_plt_080_the_turn_is_narrowed_to_stay_clear_of_the_meridian(tmp_path):
+    """PLT-080: When the full turn would cross the meridian, a narrower one is used and said; when none fits, the
+    run is refused before the mount moves."""
+    from galileo.polaralign import PolarAlignSettings
+    settings = PolarAlignSettings(step_deg=30.0, direction="west")
+    workflow, _, _ = _polar_rig(tmp_path, [], lambda p: None)
+    lst = _lst_now()
+    assert workflow._choose_step(settings, -1.0, (lst + 120.0) % 360.0, 70.0, False) == (30.0, "")
+    step, warning = workflow._choose_step(settings, -1.0, (lst + 70.0) % 360.0, 70.0, False)
+    assert step == 20.0 and "60° instead of 90°" in warning and "meridian" in warning
+    step, why = workflow._choose_step(settings, -1.0, (lst + 20.0) % 360.0, 70.0, False)
+    assert step is None and "meridian" in why

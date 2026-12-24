@@ -86,6 +86,12 @@ class FrameCapturedEvent(Event):
     ``galileo.current_object.pier_key``) and ``service`` (the ``ImagingService`` holding it). Lets the
     Imaging screen follow frames taken by a running session, which uses its own service."""
 
+class FrameTakenEvent(Event):
+    """The camera delivered a frame (IMG-260): every one, whether taken from the Imaging screen or by a session,
+    before it is saved. Payload: ``frame`` (the raw array, not to be changed), ``metadata`` (header values keyed as
+    for ``galileo.metadata``, ``bayer_pattern`` among them for a colour camera) and ``max_adu`` (the camera's largest
+    pixel value, or ``None``). Published on the capturing thread: a subscriber must return at once."""
+
 class FrameDisplayReadyEvent(Event):
     """The preview of a captured frame has been drawn in the background (NFR-PERF-040), some time after its
     :class:`FrameCapturedEvent`. Payload: ``service`` (the ``ImagingService`` whose preview changed)."""
@@ -100,7 +106,8 @@ class FocusExposureStartedEvent(Event):
 
 class FocusFrameEvent(Event):
     """One autofocus exposure was measured. Payload: ``position``, ``frame``
-    (the raw array), ``hfr``, ``fwhm``, ``star_count`` and ``confirm`` (True
+    (the raw array), ``hfr``, ``fwhm`` and ``uncertainty`` (each ``None`` when the frame could not be
+    measured, with ``reason``), ``star_count`` (detected), ``stars_used`` and ``confirm`` (True
     for the post-move confirmation exposure taken at the computed best
     position, False for a sweep sample)."""
 
@@ -130,6 +137,10 @@ class EventBus:
         """Remove *handler* for *event_type*; silently ignores unknown handlers."""
         with contextlib.suppress(ValueError):
             self._handlers[event_type].remove(handler)
+
+    def has_subscribers(self, event_type: type) -> bool:
+        """Whether anyone listens for *event_type*, for a publisher whose event costs something to build."""
+        return bool(self._handlers.get(event_type))
 
     def publish(self, event: Event) -> None:
         """Publish *event* to all registered handlers for its type."""

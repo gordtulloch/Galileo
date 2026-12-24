@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 
@@ -15,8 +16,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel
 from galileo.library.config import load_config as load_library_config
 from galileo.library.core import master_actions
 from galileo.library.models import Masters
+from galileo.processing import get_processing_service
+from galileo.ui import processing_page
 from galileo.ui.library._worker import run_in_worker
 from galileo.ui import fonts
+from galileo.ui.processing_page import EngineStatusLabel
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +61,7 @@ class MastersWidget(QWidget):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet(f"font-size: {fonts.px(16)}px; font-weight: bold; margin: 10px;")
         layout.addWidget(title)
+        layout.addWidget(EngineStatusLabel())
 
         top = QHBoxLayout()
         top.addWidget(QLabel("Type"))
@@ -204,15 +209,21 @@ class MastersWidget(QWidget):
             text += f"\n\n{catalogued - len(present)} of the catalogued frames are no longer on disk."
         if not self._confirm("Recreate master", text):
             return
-        master_id = master.id
+        self._start_recreate(master.id)
+
+    def _start_recreate(self, master_id: int, *, internal: bool = False) -> None:
         self._set_busy(True)
         self.status_label.setText("Recreating...")
 
         def progress(value, total, message) -> None:
             self._progress.emit(int(value * 100 / total) if total else 0, message)
 
-        run_in_worker(self, lambda: master_actions.recreate_master(master_id, progress),
-                      lambda _result: self._recreated(master_id), self._recreate_failed)
+        def job():
+            with get_processing_service().internal_only() if internal else contextlib.nullcontext():
+                return master_actions.recreate_master(master_id, progress)
+
+        run_in_worker(self, job, lambda _result: self._recreated(master_id),
+                      lambda error: self._recreate_failed(error, master_id))
 
     def _show_progress(self, percent: int, message: str) -> None:
         if self._busy:
@@ -226,11 +237,15 @@ class MastersWidget(QWidget):
         self.status_label.setText("Master recreated")
         self.masters_changed.emit()
 
-    def _recreate_failed(self, error: Exception) -> None:
+    def _recreate_failed(self, error: Exception, master_id: int) -> None:
         self._set_busy(False)
         self.refresh()
         self.status_label.setText("Recreation failed")
-        QMessageBox.warning(self, "Recreate master", str(error))
+        reason = get_processing_service().take_failure()
+        if not reason:
+            QMessageBox.warning(self, "Recreate master", str(error))
+        elif processing_page.offer_internal_engine(self, reason):
+            self._start_recreate(master_id, internal=True)
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy

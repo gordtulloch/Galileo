@@ -76,6 +76,13 @@ class StarAtlasInputMixin(_MixinBase):
             j = int(np.argmin(d))
             if d[j] < best_d:
                 best, best_d = makers[key](int(idx[j])), float(d[j])
+        for key, (idx, xs, ys) in sets.items():
+            if not key.startswith("layer:") or len(idx) == 0:
+                continue
+            d = np.hypot(xs - x, ys - y)
+            j = int(np.argmin(d))
+            if d[j] < best_d:
+                best, best_d = self._layer_object(key[6:], int(idx[j])), float(d[j])
         return best
 
     def mousePressEvent(self, event) -> None:

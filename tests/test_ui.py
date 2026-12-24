@@ -164,3 +164,44 @@ def test_tc_ui_030_accent_color_customization():
 
     mgr.set_accent_color("#FF6347")  # Tomato
     assert mgr.accent_color == "#FF6347"
+
+
+@pytest.mark.requirement("TC-UI-010")
+@pytest.mark.priority("P2")
+def test_tc_ui_010_library_screen_built_outside_the_window_shows_the_background():
+    """UI-010: a Library screen, built before it is inside the window, still takes the window's theme —
+    it must not keep a solid grey background over the background picture."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from galileo.ui.library.pages import _LazyPage
+    from galileo.ui.theme import BackgroundStack, Theme, ThemeManager
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    previous = app.styleSheet()
+    try:
+        manager = ThemeManager()
+        app.setStyleSheet(manager.stylesheet())
+        screen = QtWidgets.QWidget()           # parentless and already styled, as the real screens are
+        screen.ensurePolished()
+        screen.grab()
+
+        class Screens:
+            def widget(self, item_id):
+                return screen
+
+        stack = BackgroundStack(manager)
+        stack.setObjectName("PrimaryStack")
+        page = _LazyPage(Screens(), "sessions")
+        stack.addWidget(page)
+        stack.resize(400, 300)
+        page.fill()
+        shot = stack.grab().toImage()
+
+        solid = manager.palette()["bg"]
+        samples = {shot.pixelColor(x, y).name() for x in range(50, 350, 25) for y in range(50, 250, 25)}
+        assert manager.current_theme == Theme.DARK
+        assert samples != {solid}, "the screen is painted solid over the background picture"
+    finally:
+        app.setStyleSheet(previous)

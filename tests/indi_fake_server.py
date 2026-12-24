@@ -156,6 +156,7 @@ class FakeIndiServer:
         self.received: list[tuple[str, str, str, dict[str, str]]] = []
         self.blob_enabled: set[str] = set()
         self.exposure_delay = 0.15
+        self.focus_position = 5000
         self.refusals: dict[str, str] = {}   # property name -> driver message sent with an Alert reply
         self._clients: list[socket.socket] = []
         self._lock = threading.Lock()
@@ -262,6 +263,9 @@ class FakeIndiServer:
             body = "".join(f'<{one} name={quoteattr(k)}>{v}</{one}>' for k, v in values.items())
             self._send(sock, f'<set{kind}Vector device={quoteattr(dev)} name={quoteattr(name)} state="{state}">{body}</set{kind}Vector>')
 
+        if name == "ABS_FOCUS_POSITION" and name not in self.refusals:
+            self.focus_position = int(float(values["FOCUS_ABSOLUTE_POSITION"]))
+
         if name in self.refusals:
             self._send(sock, f'<message device={quoteattr(dev)} message={quoteattr(self.refusals[name])}/>')
             send("Alert")
@@ -270,6 +274,16 @@ class FakeIndiServer:
             threading.Timer(0.2, send, args=("Ok",)).start()
         else:
             send("Ok")
+            if name == "REL_FOCUS_POSITION":
+                self._follow_relative_move(sock, dev, values)
+
+    def _follow_relative_move(self, sock: socket.socket, dev: str, values: dict[str, str]) -> None:
+        """A driver with an absolute position updates it after a relative move."""
+        inward = self._latest(dev, "FOCUS_MOTION").get("FOCUS_INWARD", "On") == "On"
+        steps = int(float(values["FOCUS_RELATIVE_POSITION"]))
+        self.focus_position += -steps if inward else steps
+        self._send(sock, f'<setNumberVector device={quoteattr(dev)} name="ABS_FOCUS_POSITION" state="Ok">'
+                         f'<oneNumber name="FOCUS_ABSOLUTE_POSITION">{self.focus_position}</oneNumber></setNumberVector>')
 
     def _latest(self, dev: str, name: str) -> dict[str, str]:
         """The values of the last command a client sent for ``dev``/``name``."""

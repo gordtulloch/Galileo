@@ -104,7 +104,10 @@ def test_tc_link_250_settings_are_validated_and_applied_from_the_page(page, link
     ui["expiry"].setValue(120)
     ui["retention"].setValue(30)
     ui["advertise"].setChecked(False)
-    ui["apply"].click()
+    from PySide6.QtCore import QTimer
+    debounce = next(t for t in ui["port"].window().findChildren(QTimer) if t.isSingleShot() and t.isActive())
+    debounce.stop()
+    debounce.timeout.emit()
     s = link_host.settings()
     assert (s.port, s.pairing_expiry_s, s.audit_retention_days, s.advertise) == (9100, 120, 30, False)
     assert link_host.service.pairing.expiry_s == 120 and not warned

@@ -1,7 +1,7 @@
 <!-- order: 97 -->
 # Library settings
 
-Settings for the Library: where your images are kept, compression, cloud backup, calibration and downloading from smart telescopes. They are grouped on tabs: **General**, **Cloud Sync**, **Calibration** and **Smart Telescopes**. Press **Save** to keep your changes; **Reset to Defaults** puts the standard values back (without saving).
+Settings for the Library: where your images are kept, compression, cloud backup, calibration and downloading from smart telescopes. They are grouped on tabs: **General**, **Cloud Sync**, **Calibration** and **Smart Telescopes**. Each change is saved as you make it; **Reset to Defaults** puts the standard values back.
 
 ## General Settings
 
@@ -33,7 +33,7 @@ When ticked, any change Galileo makes to a frame's header information is also wr
 
 ## Reset to Defaults
 
-Puts every setting on every tab back to its standard value. Nothing is saved until you press **Save**.
+Puts every setting on every tab back to its standard value and saves, after asking you to confirm. This clears the folders and the saved SFTP password.
 
 ## FITS Compression
 

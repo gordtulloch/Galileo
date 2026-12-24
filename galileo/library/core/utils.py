@@ -416,6 +416,27 @@ def mapFitsHeader(hdr: Any, file_path: str) -> bool:
         return False
 
 
+def is_calibrated(record) -> bool:
+    """Whether the cataloged light *record* really is calibrated.
+
+    Earlier versions could flag an original as calibrated while writing the result to another file, so a flag with a
+    calibration date and no original file is believed only if the file itself records a calibration. A flag set at
+    ingest (a precalibrated source) has no calibration date, and a ``cal_`` record names its original.
+    """
+    if record.fitsFileCalibrated != 1:
+        return False
+    if record.fitsFileCalibrationDate is None or record.fitsFileOriginalFile:
+        return True
+    from astropy.io import fits
+
+    try:
+        with fits.open(record.fitsFileName) as hdul:
+            return any(key in hdu.header for hdu in hdul for key in ("CALIBRAT", "CALMETOD", "DARKMAST"))
+    except Exception:
+        logger.debug("Could not read %s to check it was calibrated", record.fitsFileName, exc_info=True)
+        return True
+
+
 def session_light_frames(session, *, calibrated_only: bool) -> list:
     """The session's live light frames (only the calibrated ones when *calibrated_only*)."""
     from galileo.library.models import fitsFile as FitsFileModel
@@ -425,9 +446,8 @@ def session_light_frames(session, *, calibrated_only: bool) -> list:
         & (FitsFileModel.fitsFileSoftDelete == False)
         & (FitsFileModel.fitsFileType.in_(["LIGHT", "LIGHT FRAME"]))
     )
-    if calibrated_only:
-        condition = condition & (FitsFileModel.fitsFileCalibrated == 1)
-    return list(FitsFileModel.select().where(condition))
+    frames = list(FitsFileModel.select().where(condition))
+    return [f for f in frames if is_calibrated(f)] if calibrated_only else frames
 
 
 def best_hfr_reference_path(frames) -> str | None:

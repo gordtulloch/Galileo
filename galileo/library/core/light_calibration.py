@@ -4,26 +4,17 @@
 """
 Light Frame Calibration Module for AstroFiler
 
-This module handles the calibration of light frames using master calibration frames.
-It applies bias, dark, and flat corrections to produce calibrated light frames
-suitable for stacking and further processing.
+Applies master calibration frames to light frames (LIB-060). One implementation serves the Sessions screen and the
+command line.
 
-Key Features:
-- Fast, reliable numpy-based calibration
-- Comprehensive calibration pipeline (bias-corrected dark, flat)
-- Proper bias handling: subtracts bias from dark masters before applying
-- Force recalibrate option for already-calibrated frames
-- Robust error handling and validation
-- Detailed FITS header metadata
-- Progress callbacks for GUI integration
-- Professional astronomy-standard processing
-- Consistent cal_ prefix naming convention
+    Calibrated = (Light - Dark) / (Flat / median(Flat))
 
-Calibration Formula:
-    Calibrated = (Light - (Dark - Bias)) / NormalizedFlat
+A dark master holds the bias as well as the thermal signal, so the bias is subtracted only when there is no dark,
+never both. A flat that was not calibrated before stacking (no ``FLATCORR``) first has its flat-dark, or else the
+bias, subtracted. The output is float32 ADU and keeps negative values: nothing is shifted or clipped.
 
-Note: Dark masters contain uncorrected bias signal, so bias is subtracted
-from the dark master before applying it to light frames.
+``calibrate_light_frame`` is called through ``galileo.processing`` only; the rest of this module chooses masters and
+keeps the catalog, whichever engine does the arithmetic.
 """
 
 import os
@@ -31,52 +22,37 @@ import logging
 import hashlib
 import numpy as np
 from datetime import UTC, datetime
+import time
+import uuid
 from collections.abc import Callable
+from functools import partial
 from astropy.io import fits
+from galileo.processing.types import EngineError, ProcessingJobFailed
+
 from ..models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 from ..models.masters import Masters
-from .utils import fits_image_data as _fits_image_data, session_to_calibration_criteria
+from .utils import (
+    fits_image_data as _fits_image_data,
+    is_calibrated,
+    normalize_file_path,
+    session_to_calibration_criteria,
+)
 
 logger = logging.getLogger(__name__)
 
 def calibrate_light_frame(light_path: str, dark_master: str | None = None,
                          flat_master: str | None = None, bias_master: str | None = None,
                          flat_dark_master: str | None = None,
-                         output_path: str | None = None, progress_callback: Callable | None = None) -> dict:
+                         output_path: str | None = None, progress_callback: Callable | None = None,
+                         compute: Callable | None = None, method: str = "Numpy") -> dict:
     """
     Calibrate a single light frame using master calibration frames.
 
-    This function applies the standard astronomical calibration pipeline:
-    1. Bias correction of dark master (Dark - Bias) to remove bias signal from dark
-    2. Dark subtraction (Light - BiasCorrectDark) to remove thermal noise
-    3. Flat field correction with full-frame median normalization
+    Returns ``{"success": True, "output_path": ..., ...}`` or ``{"error": reason}``. A master that cannot be applied
+    (a different size, say) is left out and not recorded in the header; if none can be applied it is an error.
 
-    The calibration formula is: (Light - (Dark - Bias)) / (Flat / median(Flat))
-
-    IMPORTANT: Dark masters created by Galileo contain uncorrected bias signal
-    because bias is not subtracted during dark master creation. This function
-    corrects for that by subtracting bias from the dark master before applying it.
-
-    Args:
-        light_path (str): Path to the light frame FITS file
-        dark_master (str, optional): Path to master dark frame
-        flat_master (str, optional): Path to master flat frame
-        bias_master (str, optional): Path to master bias frame (REQUIRED for proper dark correction)
-        output_path (str, optional): Path for calibrated output file (auto-generated if not provided)
-        progress_callback (callable, optional): Callback for progress updates
-
-    Returns:
-        dict: Calibration result with success status, output path, and metadata
-
-    Example:
-        >>> result = calibrate_light_frame(
-        ...     light_path='light_001.fits',
-        ...     dark_master='master_dark_300s.fits',
-        ...     flat_master='master_flat_V.fits',
-        ...     bias_master='master_bias.fits'  # Required for proper calibration!
-        ... )
-        >>> if result.get('success'):
-        ...     print(f"Calibrated frame saved: {result['output_path']}")
+    ``compute(light, subtrahend, divisor)`` does the pixel arithmetic, so a processing engine can do it; choosing
+    what to apply and writing the file are the same whichever does.
     """
     report = progress_callback or (lambda _message: None)
     try:
@@ -103,41 +79,40 @@ def calibrate_light_frame(light_path: str, dark_master: str | None = None,
         if light_data.size == 0:
             return {"error": "No image data found in light frame"}
 
-        # Get light frame exposure time for dark scaling
-        light_exptime = float(light_header.get('EXPTIME', light_header.get('EXPOSURE', 1.0)))
-
-        calibrated_data = light_data.copy()
+        subtrahend = divisor = None
         calibration_steps: list[str] = []
+        used: dict[str, str | None] = {"bias": None, "dark": None, "flat": None, "flat_dark": None}
 
-        # STEP 1: dark subtraction (or bias, if there is no dark). The dark master carries uncorrected bias
-        # signal, so the bias is removed from it first: Light - (Dark - Bias) = Light - Dark + Bias.
-        if dark_master and os.path.exists(dark_master):
-            report("Applying dark correction...")
+        def attempt(what: str, apply):
+            report(f"Applying {what} correction...")
             try:
-                calibrated_data = _apply_dark_master(calibrated_data, dark_master, bias_master, light_exptime,
-                                                     calibration_steps)
+                return apply()
             except Exception as e:
-                logger.exception("Failed to apply dark correction")
-                report(f"Warning: Failed to apply dark correction: {e}")
+                logger.exception("Failed to apply %s correction", what)
+                report(f"Warning: Failed to apply {what} correction: {e}")
+                return None
 
-        elif bias_master and os.path.exists(bias_master):
-            # If we have bias but no dark, subtract bias from light
-            report("Applying bias correction...")
-            try:
-                calibrated_data = _apply_bias_master(calibrated_data, bias_master, calibration_steps)
-            except Exception as e:
-                logger.exception("Failed to apply bias correction")
-                report(f"Warning: Failed to apply bias correction: {e}")
+        # STEP 1: the dark, which holds the bias too; only without a dark, the bias.
+        for kind, path, label in (("dark", dark_master, "DARK"), ("bias", bias_master, "BIAS")):
+            if path and os.path.exists(path):
+                master = attempt(kind, partial(_read_subtrahend, light_data.shape, path, label, calibration_steps))
+                if master is not None:
+                    subtrahend, used[kind] = master, path
+                    break
 
         # STEP 2: flat-field correction (normalised by the full-frame median)
         if flat_master and os.path.exists(flat_master):
-            report("Applying flat correction...")
-            try:
-                calibrated_data = _apply_flat_master(calibrated_data, flat_master, calibration_steps,
-                                                     _prepare_flat_dark(flat_dark_master, bias_master, report))
-            except Exception as e:
-                logger.exception("Failed to apply flat correction")
-                report(f"Warning: Failed to apply flat correction: {e}")
+            flat = attempt("flat", partial(_flat_divisor, light_data.shape, flat_master, calibration_steps,
+                                           flat_dark_master, bias_master))
+            if flat is not None:
+                divisor, used["flat"] = flat[0], flat_master
+                if flat[1]:
+                    used[flat[1][0]] = flat[1][1]
+
+        if not calibration_steps:
+            return {"error": "None of the calibration masters could be applied to this frame"}
+
+        calibrated_data = (compute or _numpy_arithmetic)(light_data, subtrahend, divisor)
 
         if not output_path:
             base_dir = os.path.dirname(light_path)
@@ -149,14 +124,14 @@ def calibrate_light_frame(light_path: str, dark_master: str | None = None,
         _update_calibrated_frame_header(
             light_header,
             calibration_steps,
-            bias_master,
-            dark_master,
-            flat_master,
-            flat_dark_master,
+            used["bias"],
+            used["dark"],
+            used["flat"],
+            used["flat_dark"],
             calibrated_data,
             light_path
         )
-        light_header['CALMETOD'] = 'Numpy'
+        light_header['CALMETOD'] = method
 
         report("Saving calibrated frame...")
 
@@ -169,7 +144,7 @@ def calibrate_light_frame(light_path: str, dark_master: str | None = None,
             "output_path": output_path,
             "input_path": light_path,
             "calibration_steps": calibration_steps,
-            "method": "Numpy",
+            "method": method,
             "noise_level": stats["std"],
             "mean_level": stats["mean"],
             "dynamic_range": stats["range"],
@@ -177,6 +152,8 @@ def calibrate_light_frame(light_path: str, dark_master: str | None = None,
             "data_max": stats["max"]
         }
 
+    except EngineError:
+        raise                        # the processing service applies its fallback rules
     except Exception as e:
         logger.exception("Failed to calibrate light frame")
         return {"error": f"Failed to calibrate light frame: {e!s}"}
@@ -191,162 +168,168 @@ def _read_master_array(path: str) -> tuple[np.ndarray, fits.Header]:
         return data.astype(np.float64), header.copy()
 
 
-def _apply_dark_master(calibrated: np.ndarray, dark_master: str, bias_master: str | None,
-                       light_exptime: float, steps: list[str]) -> np.ndarray:
-    """Subtract the (bias-corrected) dark master from *calibrated*, recording what was done in *steps*."""
-    dark_data, dark_header = _read_master_array(dark_master)
-
-    if dark_data.shape != calibrated.shape:
-        raise ValueError(f"Dark frame shape {dark_data.shape} doesn't match light frame {calibrated.shape}")
-
-    dark_exptime = float(dark_header.get('EXPTIME', dark_header.get('EXPOSURE', light_exptime)))
-
-    # No dark scaling: the closest-matching dark (same exposure) is chosen upstream instead.
-    dark_scaled = dark_data
-
-    # Dark masters contain bias signal that must be removed before applying them.
-    name = os.path.basename(dark_master)
-    if bias_master and os.path.exists(bias_master):
-        try:
-            bias_data, _ = _read_master_array(bias_master)
-            if bias_data.shape != dark_scaled.shape:
-                logger.warning(f"Bias shape {bias_data.shape} doesn't match dark {dark_scaled.shape}, skipping bias correction")
-            else:
-                dark_scaled = dark_scaled - bias_data
-                steps.append(f"DARK: {name} ({dark_exptime}s) - BIAS corrected")
-                logger.info(f"Bias-corrected dark frame: bias mean={np.mean(bias_data):.2f} ADU removed")
-        except Exception as e:
-            logger.warning(f"Failed to load bias for dark correction: {e}, using uncorrected dark")
-            steps.append(f"DARK: {name} ({dark_exptime}s) - NO BIAS CORRECTION")
-    else:
-        logger.warning("No bias master available - dark correction will leave residual bias signal")
-        steps.append(f"DARK: {name} ({dark_exptime}s) - NO BIAS CORRECTION")
-
-    logger.info(f"Using dark frame: {dark_exptime}s (light exposure: {light_exptime}s)")
-
-    calibrated = calibrated - dark_scaled
-    logger.debug(f"Applied dark correction, data range: [{np.min(calibrated):.2f}, {np.max(calibrated):.2f}]")
-    return calibrated
+def _numpy_arithmetic(light: np.ndarray, subtrahend: np.ndarray | None, divisor: np.ndarray | None) -> np.ndarray:
+    data = light if subtrahend is None else light - subtrahend
+    return data if divisor is None else data / divisor
 
 
-def _apply_bias_master(calibrated: np.ndarray, bias_master: str, steps: list[str]) -> np.ndarray:
-    """Subtract the bias master from *calibrated* (used when there is no dark)."""
-    bias_data, _ = _read_master_array(bias_master)
-    if bias_data.shape != calibrated.shape:
-        raise ValueError(f"Bias frame shape {bias_data.shape} doesn't match light frame {calibrated.shape}")
-
-    calibrated = calibrated - bias_data
-    steps.append(f"BIAS: {os.path.basename(bias_master)}")
-    logger.debug(f"Applied bias correction, data range: [{np.min(calibrated):.2f}, {np.max(calibrated):.2f}]")
-    return calibrated
+def _read_subtrahend(shape: tuple, path: str, label: str, steps: list[str]) -> np.ndarray:
+    """The master at *path*, to be subtracted from a light of *shape*, recording it in *steps*."""
+    master, _ = _read_master_array(path)
+    if master.shape != shape:
+        raise ValueError(f"{label.title()} frame shape {master.shape} doesn't match light frame {shape}")
+    steps.append(f"{label}: {os.path.basename(path)}")
+    return master
 
 
 # Normalised flat pixels below this are clamped, so a dead/vignetted pixel cannot blow the light up.
 _FLAT_CLAMP_THRESHOLD = 0.1
 
 
-def _prepare_flat_dark(flat_dark_master: str | None, bias_master: str | None, report: Callable) -> np.ndarray | None:
-    """The flat-dark master less the bias (``None`` if there is no usable flat-dark).
-
-    Flats are short exposures, so a matching flat-dark removes their thermal signal and bias pedestal exactly.
-    """
-    if not (flat_dark_master and os.path.exists(flat_dark_master)):
-        return None
-    try:
-        flat_dark, _ = _read_master_array(flat_dark_master)
-        if bias_master and os.path.exists(bias_master):
-            try:
-                bias_data, _ = _read_master_array(bias_master)
-                if bias_data.shape == flat_dark.shape:
-                    flat_dark = flat_dark - bias_data
-                else:
-                    logger.warning(
-                        f"Bias shape {bias_data.shape} doesn't match flat-dark {flat_dark.shape}, "
-                        "skipping bias correction"
-                    )
-            except Exception as e:
-                logger.warning(f"Failed to load bias for flat-dark correction: {e}")
-        return flat_dark
-    except Exception as e:
-        logger.exception("Failed to prepare flat-dark correction")
-        report(f"Warning: Failed to prepare flat-dark correction: {e}")
-        return None
+def _flat_pedestal(flat: np.ndarray, flat_dark_master: str | None, bias_master: str | None) -> tuple | None:
+    """``(kind, path, data)`` of what to take off an uncalibrated flat: the flat-dark, else the bias."""
+    for kind, path in (("flat_dark", flat_dark_master), ("bias", bias_master)):
+        if not (path and os.path.exists(path)):
+            continue
+        try:
+            data, _ = _read_master_array(path)
+        except Exception:
+            logger.warning("Could not read %s", path, exc_info=True)
+            continue
+        if data.shape == flat.shape:
+            return kind, path, data
+        logger.warning("%s is %s but the flat is %s; not subtracted from the flat", path, data.shape, flat.shape)
+    return None
 
 
-def _apply_flat_master(calibrated: np.ndarray, flat_master: str, steps: list[str],
-                       flat_dark: np.ndarray | None = None) -> np.ndarray:
-    """Divide *calibrated* by the flat master normalised by its full-frame median.
-
-    When *flat_dark* is given (already bias-corrected) it is subtracted from the flat first.
-    """
+def _flat_divisor(shape: tuple, flat_master: str, steps: list[str], flat_dark_master: str | None,
+                  bias_master: str | None) -> tuple[np.ndarray, tuple[str, str] | None]:
+    """The flat normalised by its full-frame median, to divide a light of *shape* by, and the ``(kind, path)`` of
+    the master that had to be subtracted from the flat first, if any."""
     flat_data, flat_header = _read_master_array(flat_master)
-    if flat_data.shape != calibrated.shape:
-        raise ValueError(f"Flat frame shape {flat_data.shape} doesn't match light frame {calibrated.shape}")
-    if flat_dark is not None and flat_header.get("FLATCORR"):
-        # The master flat was made from flats already less their flat-dark (or bias); subtracting again
-        # would over-correct it.
-        logger.info("Flat master %s is already calibrated (%s); not subtracting the flat-dark again",
-                    os.path.basename(flat_master), flat_header["FLATCORR"])
-        flat_dark = None
+    if flat_data.shape != shape:
+        raise ValueError(f"Flat frame shape {flat_data.shape} doesn't match light frame {shape}")
 
-    flat_note = ""
-    if flat_dark is not None:
-        if flat_dark.shape == flat_data.shape:
-            flat_data = flat_data - flat_dark
-            steps.append("FLATDARK: flat-dark - BIAS corrected")
-            flat_note = ", flat-dark subtracted"
-        else:
-            logger.warning("Flat-dark shape doesn't match flat shape, skipping flat-dark subtraction")
+    pedestal = None
+    note = ""
+    # A master with FLATCORR was made from flats already less their flat-dark or bias.
+    if not flat_header.get("FLATCORR"):
+        found = _flat_pedestal(flat_data, flat_dark_master, bias_master)
+        if found:
+            kind, path, correction = found
+            flat_data = flat_data - correction
+            pedestal = (kind, path)
+            note = f", {kind.replace('_', '-')} subtracted"
 
-    flat_median = np.median(flat_data)
-    if flat_median <= 0:
+    median = np.median(flat_data)
+    if median <= 0:
         raise ValueError("Flat frame median is zero or negative")
-
-    flat_normalized = flat_data / flat_median
-    mask = flat_normalized < _FLAT_CLAMP_THRESHOLD
-    if np.any(mask):
-        logger.warning(f"Flat frame has {np.sum(mask)} pixels below threshold, clamping to {_FLAT_CLAMP_THRESHOLD}")
-        flat_normalized = np.clip(flat_normalized, _FLAT_CLAMP_THRESHOLD, None)
-
-    calibrated = calibrated / flat_normalized
-    steps.append(f"FLAT: {os.path.basename(flat_master)} (median: {flat_median:.1f}{flat_note})")
-    logger.debug(f"Applied flat correction, data range: [{np.min(calibrated):.2f}, {np.max(calibrated):.2f}]")
-    return calibrated
+    normalized = flat_data / median
+    low = normalized < _FLAT_CLAMP_THRESHOLD
+    if np.any(low):
+        logger.warning("Flat frame has %d pixels below threshold, clamping to %s", np.sum(low), _FLAT_CLAMP_THRESHOLD)
+        normalized = np.clip(normalized, _FLAT_CLAMP_THRESHOLD, None)
+    steps.append(f"FLAT: {os.path.basename(flat_master)} (median: {median:.4g}{note})")
+    return normalized, pedestal
 
 
 def _write_calibrated_frame(calibrated: np.ndarray, header: fits.Header, output_path: str) -> dict[str, float]:
-    """Write *calibrated* as float32 FITS (shifted positive if it has negative values); returns its statistics.
-
-    The statistics are of the data *before* the positive shift, as the caller has always reported them.
-    """
+    """Write *calibrated* as float32 FITS, negative values included; returns its statistics."""
     data_min = float(np.min(calibrated))
     data_max = float(np.max(calibrated))
-    data_range = data_max - data_min
-    data_mean = float(np.mean(calibrated))
-    data_std = float(np.std(calibrated))
+    stats = {"min": data_min, "max": data_max, "range": data_max - data_min,
+             "mean": float(np.mean(calibrated)), "std": float(np.std(calibrated))}
+    logger.info("Calibrated data statistics: min=%.2f, max=%.2f, mean=%.2f", data_min, data_max, stats["mean"])
 
-    logger.info(f"Calibrated data statistics: min={data_min:.2f}, max={data_max:.2f}, mean={data_mean:.2f}, range={data_range:.2f}")
+    header.remove("BZERO", ignore_missing=True)
+    header.remove("BSCALE", ignore_missing=True)
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    fits.PrimaryHDU(data=calibrated.astype(np.float32), header=header).writeto(output_path, overwrite=True)
+    return stats
 
-    # Many FITS viewers (like ASIFitsView) don't handle negative values well, so shift them positive.
-    bzero_offset = 0.0
-    if data_min < 0:
-        bzero_offset = abs(data_min) + 100  # Add 100 ADU safety margin
-        calibrated = calibrated + bzero_offset
-        logger.info(f"Applied BZERO offset of {bzero_offset:.2f} to shift negative values positive")
 
-    # float32 preserves the dynamic range while halving the file size
-    output_data = calibrated.astype(np.float32)
+def _file_md5(path: str) -> str | None:
+    try:
+        with open(path, "rb") as f:
+            return hashlib.md5(f.read(), usedforsecurity=False).hexdigest()
+    except OSError:
+        logger.warning("Failed to hash %s", path, exc_info=True)
+        return None
 
-    header['BITPIX'] = -32
-    header['BZERO'] = bzero_offset
-    header['BSCALE'] = 1.0
-    if bzero_offset > 0:
-        header['HISTORY'] = f'Applied BZERO offset of {bzero_offset:.2f} for viewer compatibility'
 
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    fits.PrimaryHDU(data=output_data, header=header).writeto(output_path, overwrite=True)
+def _save_with_retries(operation) -> None:
+    """Run a catalog write in one transaction, retrying while the database is locked."""
+    database = FitsFileModel._meta.database
+    for attempt in range(5):
+        try:
+            with database.atomic():
+                operation()
+            return
+        except Exception as e:
+            if "database is locked" not in str(e).lower() or attempt == 4:
+                raise
+            time.sleep(0.1 * (attempt + 1))
 
-    return {"min": data_min, "max": data_max, "range": data_range, "mean": data_mean, "std": data_std}
+
+def _catalogue_calibrated(record, output_path: str) -> None:
+    """Catalog the calibrated file at *output_path* as its own record and soft-delete *record*, its source. When
+    *record* is itself a calibrated frame that was redone, it is updated in place."""
+    name = normalize_file_path(output_path)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    digest = _file_md5(output_path)
+
+    def write() -> None:
+        existing = FitsFileModel.get_or_none((FitsFileModel.fitsFileName == name)
+                                             & (FitsFileModel.fitsFileSoftDelete == False))
+        if existing is not None:
+            existing.fitsFileCalibrated, existing.fitsFileCalibrationDate = 1, now
+            existing.fitsFileHash = digest
+            existing.save()
+        else:
+            fields = {f: getattr(record, f) for f in (
+                "fitsFileDate", "fitsFileType", "fitsFileStacked", "fitsFileObject", "fitsFileExpTime",
+                "fitsFileXBinning", "fitsFileYBinning", "fitsFileCCDTemp", "fitsFileTelescop", "fitsFileInstrument",
+                "fitsFileGain", "fitsFileOffset", "fitsFileFilter", "fitsFileSession")}
+            FitsFileModel.create(
+                **fields, fitsFileId=str(uuid.uuid4()), fitsFileName=name, fitsFileCalibrated=1,
+                fitsFileHash=digest, fitsFileSoftDelete=False, fitsFileCalibrationDate=now,
+                fitsFileOriginalFile=normalize_file_path(record.fitsFileName),
+                fitsFileOriginalCloudURL=record.fitsFileCloudURL)
+        if record.fitsFileName != name:
+            # An earlier version could flag the original without changing it; it is not calibrated.
+            record.fitsFileCalibrated, record.fitsFileCalibrationDate = 0, None
+            record.fitsFileSoftDelete = True
+            record.save()
+
+    _save_with_retries(write)
+
+
+def calibrate_catalogued_light(record, masters: dict[str, str | None],
+                               progress_callback: Callable | None = None) -> dict:
+    """Calibrate the cataloged light *record* with *masters* and catalog the result.
+
+    A frame that is already a calibrated copy is redone from its original, never calibrated a second time.
+    """
+    from galileo.processing import CalibrationRequest, get_processing_service
+
+    source = record.fitsFileName
+    if not source:
+        return {"error": "The catalog entry has no file"}
+    output = os.path.join(os.path.dirname(source), f"cal_{os.path.basename(source)}")
+    if record.fitsFileOriginalFile and is_calibrated(record):
+        if not os.path.exists(record.fitsFileOriginalFile):
+            return {"error": "The original frame is no longer on disk, so it cannot be calibrated again"}
+        source, output = record.fitsFileOriginalFile, record.fitsFileName
+
+    try:
+        result = get_processing_service().calibrate_light(CalibrationRequest(
+            light_path=source, output_path=output, dark_master=masters.get("dark"), flat_master=masters.get("flat"),
+            bias_master=masters.get("bias"), flat_dark_master=masters.get("flat_dark")), progress_callback)
+    except ProcessingJobFailed as e:
+        return {"error": str(e)}             # one frame's failure must not end the session
+    if result.get("success"):
+        _catalogue_calibrated(record, result["output_path"])
+    return result
 
 
 def calibrate_session_lights(session_id: str, progress_callback: Callable | None = None,
@@ -380,67 +363,37 @@ def calibrate_session_lights(session_id: str, progress_callback: Callable | None
         # Get light frames from session
         light_files = FitsFileModel.select().where(
             (FitsFileModel.fitsFileSession == session_id) &
+            (FitsFileModel.fitsFileSoftDelete == False) &
             (~FitsFileModel.fitsFileType.contains('BIAS')) &
             (~FitsFileModel.fitsFileType.contains('DARK')) &
             (~FitsFileModel.fitsFileType.contains('FLAT'))
         )
 
-        if not light_files.exists():
+        lights = list(light_files)
+        if not lights:
             return {"error": "No light frames found in session"}
 
-        total_lights = light_files.count()
+        total_lights = len(lights)
         calibrated_count = 0
         skipped_count = 0
         error_count = 0
         results = []
 
-        for i, light_file in enumerate(light_files, 1):
+        for i, light_file in enumerate(lights, 1):
             if progress_callback:
                 progress_callback(f"Processing light frame {i}/{total_lights}: {os.path.basename(light_file.fitsFileName or '')}")
 
             # Check if already calibrated (unless forcing recalibration)
-            if not force_recalibrate and light_file.fitsFileCalibrated == 1:
+            if not force_recalibrate and is_calibrated(light_file):
                 if progress_callback:
                     progress_callback(f"Skipping already calibrated: {os.path.basename(light_file.fitsFileName or '')}")
                 skipped_count += 1
                 continue
 
-            # Calibrate the light frame
-            result = calibrate_light_frame(
-                light_path=light_file.fitsFileName,
-                dark_master=master_frames['dark'],
-                flat_master=master_frames['flat'],
-                bias_master=master_frames['bias'],
-                flat_dark_master=master_frames.get('flat_dark'),
-                progress_callback=progress_callback
-            )
+            result = calibrate_catalogued_light(light_file, master_frames, progress_callback)
 
             if result.get('success'):
                 calibrated_count += 1
-
-                # Update database record with retry logic for locked database
-                max_retries = 5
-                retry_delay = 0.1  # seconds
-                db_updated = False
-                for attempt in range(max_retries):
-                    try:
-                        light_file.fitsFileCalibrated = 1
-                        light_file.fitsFileCalibrationDate = datetime.now(UTC).replace(tzinfo=None)
-                        light_file.save()
-                        db_updated = True
-                        break  # Success, exit retry loop
-                    except Exception as e:
-                        if 'database is locked' in str(e).lower() and attempt < max_retries - 1:
-                            import time
-                            time.sleep(retry_delay * (attempt + 1))  # Exponential backoff
-                            logger.debug(f"Database locked, retrying ({attempt + 1}/{max_retries})...")
-                        else:
-                            logger.exception(f"Failed to update database for calibrated file {light_file.fitsFileName} after {max_retries} retries")
-                            break
-
-                if not db_updated:
-                    raise RuntimeError(f"Database update failed for {light_file.fitsFileName} after {max_retries} retry attempts")
-
                 results.append({
                     "light_file": os.path.basename(light_file.fitsFileName or ''),
                     "output_file": os.path.basename(result['output_path']),
@@ -486,7 +439,7 @@ def get_session_master_frames(session_id: str) -> dict[str, str | None]:
     try:
         session = FitsSessionModel.get(FitsSessionModel.fitsSessionId == session_id)
 
-        masters = {"dark": None, "flat": None, "flat_dark": None, "bias": None}
+        masters: dict[str, str | None] = {"dark": None, "flat": None, "flat_dark": None, "bias": None}
 
         # Get session characteristics for matching
         criteria = session.get_calibration_criteria()
@@ -498,7 +451,8 @@ def get_session_master_frames(session_id: str) -> dict[str, str | None]:
                 (Masters.telescope == criteria.get('telescope')) &
                 (Masters.instrument == criteria.get('instrument')) &
                 (Masters.binning_x == criteria.get('binning_x')) &
-                (Masters.binning_y == criteria.get('binning_y'))
+                (Masters.binning_y == criteria.get('binning_y')) &
+                (Masters.soft_delete == False)
             )
 
             # Additional criteria for specific master types
@@ -577,7 +531,7 @@ def _update_calibrated_frame_header(header, calibration_steps: list[str], bias_m
     header['CALIBRAT'] = (True, 'Frame has been calibrated')
     header['CALDATE'] = (datetime.now(UTC).replace(tzinfo=None).isoformat(), 'Calibration processing date/time')
     header['CALSOFTW'] = ('Galileo', 'Calibration software name')
-    header['CALVER'] = ('1.2.0', 'Calibration software version')
+    header['CALVER'] = ('1.3.0', 'Calibration software version')
 
     # Processing history
     header['HISTORY'] = f'Calibrated by Galileo on {datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")}'
@@ -708,7 +662,8 @@ def get_calibration_statistics() -> dict:
         # Get all light frames (non-calibration frames)
         calibration_types = ['BIAS', 'DARK', 'FLAT', 'FLATDARK', 'DARKFLAT']
         all_lights = FitsFileModel.select().where(
-            ~FitsFileModel.fitsFileType.in_(calibration_types)
+            (~FitsFileModel.fitsFileType.in_(calibration_types)) &
+            (FitsFileModel.fitsFileSoftDelete == False)
         )
 
         total_lights = all_lights.count()
@@ -716,6 +671,7 @@ def get_calibration_statistics() -> dict:
         # Count calibrated frames
         calibrated_lights = FitsFileModel.select().where(
             (~FitsFileModel.fitsFileType.in_(calibration_types)) &
+            (FitsFileModel.fitsFileSoftDelete == False) &
             (FitsFileModel.fitsFileCalibrated == 1)
         )
 

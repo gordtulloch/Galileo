@@ -35,7 +35,7 @@ class AppWindowStarAtlasPageMixin:
             QCheckBox, QDateTimeEdit, QDoubleSpinBox, QFormLayout, QHBoxLayout,
             QLabel, QLineEdit, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget,
         )
-        from galileo.planning.sky_atlas import DSO_CATALOGS
+        from galileo.planning.sky_atlas import DSO_CATALOGS, atlas_catalogs
         from galileo.ui.star_atlas import (
             StarAtlasView, format_dec, format_ra, load_display_prefs, save_display_prefs,
         )
@@ -128,13 +128,18 @@ class AppWindowStarAtlasPageMixin:
                 if w is not None:
                     w.deleteLater()
             counts = view.dso_catalog_counts()
-            for cat in DSO_CATALOGS:
+            for cat in (*DSO_CATALOGS, *atlas_catalogs()):
                 if cat not in view.dso_catalogs:
                     continue
                 row = QWidget()
                 row_layout = QHBoxLayout(row)
                 row_layout.setContentsMargins(0, 0, 0, 0)
-                row_layout.addWidget(QLabel(f"{cat} ({counts[cat]:,})" if counts else cat))
+                problem = view.layer_problems().get(cat, "")
+                text = (f"{cat} (not loaded)" if problem else f"{cat} ({counts[cat]:,})" if cat in counts
+                        else f"{cat} (loading…)" if counts else cat)
+                label = QLabel(text)
+                label.setToolTip(problem)
+                row_layout.addWidget(label)
                 remove = QToolButton()
                 remove.setText("×")
                 remove.setToolTip(f"Remove {cat} from the map")
@@ -143,7 +148,7 @@ class AppWindowStarAtlasPageMixin:
                 row_layout.addWidget(remove)
                 row_layout.addStretch(1)
                 catalog_rows.addWidget(row)
-            add_catalog_btn.setEnabled(any(c not in view.dso_catalogs for c in DSO_CATALOGS))
+            add_catalog_btn.setEnabled(any(c not in view.dso_catalogs for c in (*DSO_CATALOGS, *atlas_catalogs())))
 
         def set_catalogs(chosen) -> None:
             view.set_dso_catalogs(chosen)
@@ -175,13 +180,20 @@ class AppWindowStarAtlasPageMixin:
 
         def show_catalog_menu() -> None:
             menu = QMenu(add_catalog_btn)
-            for cat in DSO_CATALOGS:
+            for cat in (*DSO_CATALOGS, *atlas_catalogs()):
                 if cat not in view.dso_catalogs:
                     menu.addAction(cat, lambda c=cat: set_catalogs(view.dso_catalogs | {c}))
             menu.exec(add_catalog_btn.mapToGlobal(add_catalog_btn.rect().bottomLeft()))
 
         add_catalog_btn.clicked.connect(show_catalog_menu)
         refresh_catalog_rows()
+
+        def layer_loaded(name: str, _count: int, problem: str) -> None:
+            refresh_catalog_rows()
+            if problem:
+                status.setText(f"{name} could not be loaded: {problem}")
+
+        view.layerLoaded.connect(layer_loaded)
 
         content = QWidget()
         content_layout = QVBoxLayout(content)
@@ -263,7 +275,10 @@ class AppWindowStarAtlasPageMixin:
             matches = view.find_matches(query)
             if not matches:
                 view.set_found([])
-                self._window.statusBar().showMessage(f"Nothing called {query!r} in the loaded catalogs.", 6000)
+                message = f"Nothing called {query!r} in the loaded catalogs."
+                for name, why in view.layer_problems().items():
+                    message += f" {name} is not loaded: {why}."
+                self._window.statusBar().showMessage(message, 12000 if view.layer_problems() else 6000)
                 return
             # Every candidate is plotted as an object, so the right one can be seen and clicked to designate it;
             # the best match is selected and centred to begin with.

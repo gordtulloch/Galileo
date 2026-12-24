@@ -435,11 +435,17 @@ def _local_save_folder_in_tmp(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_focus_settle(monkeypatch):
+    """Autofocus pauses after each focuser move (FOC-070); simulated focusers have nothing to settle."""
+    monkeypatch.setattr("galileo.autofocus.DEFAULT_SETTLE_S", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def _cpu_work_in_threads(monkeypatch):
     """Run ``galileo.core.compute.run_cpu`` work in a thread, not the worker pool.
 
     Many tests monkeypatch the functions that production code sends to the pool (e.g.
-    ``autofocus._measure_stars``). A worker process would never see the patch, and a
+    ``autofocus.measure_stars``). A worker process would never see the patch, and a
     lambda can't be pickled anyway. The tests in ``test_nfr.py`` that exercise the real
     pool set ``GALILEO_CPU_WORKERS`` themselves."""
     from galileo.core.compute import WORKERS_ENV
@@ -612,3 +618,14 @@ def _isolate_star_atlas_catalogs(tmp_path_factory):
     sky_survey_mod._cache_root = lambda: cache_dir / "sky_survey"
     sky_survey_mod._unpatched_fetch_tile = sky_survey_mod._fetch_tile
     sky_survey_mod._fetch_tile = lambda order, npix: None
+
+
+@pytest.fixture(autouse=True)
+def _no_installed_siril(request, monkeypatch):
+    """Tests never start a Siril that happens to be installed; ``integration`` tests find the real one."""
+    if request.node.get_closest_marker("integration"):
+        return
+    from galileo.processing.siril import engine
+
+    real = engine.find_siril_cli
+    monkeypatch.setattr(engine, "find_siril_cli", lambda configured="": real(configured) if configured else None)

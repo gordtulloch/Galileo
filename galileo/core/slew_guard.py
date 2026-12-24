@@ -18,6 +18,7 @@ import logging
 from typing import Any
 
 from galileo.exceptions import MountLimitError, SlewObstructedError
+from galileo.notices import WARNING, post_notice
 
 logger = logging.getLogger(__name__)
 
@@ -41,28 +42,36 @@ class SlewGuard:
 
     def check_altaz(self, altitude_deg: float, azimuth_deg: float) -> None:
         """Raise :class:`SlewObstructedError` if that direction is obstructed and the guard is on,
-        or :class:`MountLimitError` if it breaks the mount's limits."""
+        or :class:`MountLimitError` if it breaks the mount's limits. A target below the horizon posts
+        an on-screen notice whether or not it is refused."""
+        if altitude_deg < 0.0:
+            notify_below_horizon(altitude_deg, azimuth_deg)
         self._check_limits(altitude_deg, azimuth_deg)
         if not self.enabled or self.horizon is None:
             return
         if self.horizon.is_obstructed(altitude_deg, azimuth_deg % 360.0):
             logger.warning("Slew refused: Alt %.2f° Az %.2f° is obstructed", altitude_deg, azimuth_deg)
+            if altitude_deg >= 0.0:      # below 0° has been announced already
+                post_notice("slew.obstructed", "Slew target is obstructed",
+                            f"Alt {altitude_deg:.1f}°  Az {azimuth_deg % 360.0:.1f}° is behind your horizon. "
+                            "The slew was not sent.", WARNING)
             raise SlewObstructedError()
 
     def check_radec(self, ra_deg: float, dec_deg: float, when: _dt.datetime | None = None) -> None:
         """As :meth:`check_altaz`, for coordinates of date (what the mount adapters are
         handed) as seen from the site now, or at *when* (UTC)."""
         need_limits = self.limits is not None and (self.limits.alt_limits_enabled or self.limits.ha_limits_enabled)
-        if not need_limits and (not self.enabled or self.horizon is None):
-            return
         if self.latitude is None or self.longitude is None:
-            logger.warning("Horizon/limit check skipped: the Observatory has no latitude/longitude set")
+            if need_limits or (self.enabled and self.horizon is not None):
+                logger.warning("Horizon/limit check skipped: the Observatory has no latitude/longitude set")
             return
         from galileo.planning import star_atlas as sa
         when = when or _dt.datetime.now(_dt.UTC)
         lst = sa.local_sidereal_deg(sa.julian_date(when), self.longitude)
         alt, az = sa.equatorial_to_horizontal(ra_deg, dec_deg, lst, self.latitude)
         if need_limits:
+            if alt < 0.0:                # the limits may refuse before check_altaz gets to say so
+                notify_below_horizon(float(alt), float(az))
             self._raise_if_limited(float(alt), ((lst - ra_deg) / 15.0 + 12.0) % 24.0 - 12.0)
         self.check_altaz(float(alt), float(az))
 
@@ -82,6 +91,15 @@ class SlewGuard:
             message = "Unable to slew there: " + "; ".join(found)
             logger.warning("Slew refused: %s", message)
             raise MountLimitError(message)
+
+
+def notify_below_horizon(altitude_deg: float, azimuth_deg: float | None = None) -> None:
+    """Post the on-screen notice for a requested slew whose target is below the horizon."""
+    where = f"Alt {altitude_deg:.1f}°"
+    if azimuth_deg is not None:
+        where += f"  Az {azimuth_deg % 360.0:.1f}°"
+    logger.warning("Slew requested below the horizon: %s", where)
+    post_notice("slew.below_horizon", "Slew target is below the horizon", where, WARNING)
 
 
 _guards: dict[Any, SlewGuard] = {}

@@ -3073,14 +3073,21 @@ def test_dark_availability_is_shown_and_ticks_subtract_dark(window, monkeypatch)
     exposure, box, label = ui["exposure"], ui["subtract_dark"], ui["dark_available"]
 
     exposure.setValue(7.0)
-    assert label.text() == "Dark available" and box.isChecked()
+    assert label.text() == "Dark available, no flat" and box.isChecked()
     exposure.setValue(8.0)
-    assert label.text() == "No dark available" and not box.isChecked()
+    assert label.text() == "No dark or flat available" and not box.isChecked()
     exposure.setValue(7.0)
     box.click()                                        # the user overrides
     exposure.setValue(8.0)
     exposure.setValue(7.0)
     assert not box.isChecked()                         # remembered for that setup
+
+    monkeypatch.setattr(dark_master, "find_flat_master_path", lambda *a, **k: "/x/Master-Flat.fits")
+    exposure.setValue(8.0)
+    assert label.text() == "Flat available, no dark" and not box.isChecked()      # a flat alone is not applied
+    assert "Master-Flat.fits" in label.toolTip()
+    exposure.setValue(7.0)
+    assert label.text() == "Dark and flat available"
 
 
 async def test_dark_subtract_reaches_stack_and_solver_but_not_saved_subs(monkeypatch, tmp_path):
@@ -3140,7 +3147,9 @@ async def test_tc_img_230_series_runs_autofocus_between_exposures(imaging_servic
     from galileo.refocus import RefocusMonitor, RefocusSettings
     imaging_service._camera.get_image_array = AsyncMock(return_value=np.full((8, 8), 100, dtype=np.uint16))
     imaging_service.auto_save_to_library = False
-    monkeypatch.setattr("galileo.autofocus._measure_stars", lambda frame: (5.0, 40))
+    from galileo.star_measure import StarMeasurement
+    monkeypatch.setattr("galileo.star_measure.measure_stars",
+                        lambda frame, **_: StarMeasurement(5.0, 0.2, 40, 40))
     reasons = []
 
     async def runner(reason):
@@ -3266,3 +3275,126 @@ def test_tc_img_110_half_size_preview_keeps_the_frame_size_in_the_view():
     view.zoom(0.1)
     assert not view.needs_full_resolution(), "zoomed far out"
     assert app is not None
+
+
+@pytest.mark.requirement("TC-IMG-260")
+@pytest.mark.priority("P2")
+async def test_tc_img_260_every_frame_taken_is_announced(mock_indi_camera):
+    """IMG-260: an Imaging-screen capture (no Pier) announces its pixels and header values."""
+    import numpy as np
+
+    from galileo.bus import FrameTakenEvent, get_bus
+    from galileo.ui.imaging import ImagingService
+
+    frame = np.full((8, 8), 7, np.uint16)
+    mock_indi_camera.start_exposure = AsyncMock()
+    mock_indi_camera.get_image_array = AsyncMock(return_value=frame)
+    service = ImagingService(camera=mock_indi_camera)
+    service.object_name = "R Leo"
+    seen: list = []
+    get_bus().subscribe(FrameTakenEvent, seen.append)
+    try:
+        await service.capture_and_preview(3.0, "V", analyse=False)
+    finally:
+        get_bus().unsubscribe(FrameTakenEvent, seen.append)
+
+    (event,) = seen
+    meta = event.payload["metadata"] if hasattr(event, "payload") else event.metadata
+    assert meta["object"] == "R Leo" and meta["filter"] == "V" and meta["exposure_s"] == 3.0
+
+
+@pytest.mark.requirement("TC-IMG-270")
+@pytest.mark.priority("P2")
+async def test_tc_img_270_photometry_labels_come_from_the_plugin_and_share_one_solve(mock_indi_camera):
+    """IMG-270: with a source, its stars are drawn; without one, the user is told; one solve serves both buttons."""
+    import numpy as np
+
+    from galileo import annotate
+    from galileo.platesolve import SolveResult
+    from galileo.ui.imaging import ImagingService
+
+    service = ImagingService(camera=mock_indi_camera)
+    mock_indi_camera.start_exposure = AsyncMock()
+    mock_indi_camera.get_image_array = AsyncMock(return_value=np.full((200, 200), 100, np.uint16))
+    await service.capture_and_preview(1.0)
+    solver = MagicMock()
+    solver.solve = AsyncMock(return_value=SolveResult(True, ra_deg=10.0, dec_deg=20.0, scale_arcsec_px=1.0))
+
+    service.set_overlays(annotate=False, photometry=True)
+    await service.annotate_current_frame(solver)
+    assert service.save_preview is None and "VSTarget" in service.annotate_note
+
+    async def source(solve, width, height):
+        return [annotate.Annotation("R Leo", 100, 100, 15, (255, 0, 0, 255))], "1 variable."
+
+    annotate.register_photometry_source(source)
+    try:
+        await service.annotate_current_frame(solver)
+    finally:
+        annotate.unregister_photometry_source(source)
+    assert service.display_preview.shape == (200, 200, 3) and "1 variable." in service.annotate_note
+    assert (service.display_preview[:, :, 0] != service.display_preview[:, :, 1]).any()      # drawn in its colour
+    assert solver.solve.await_count == 1
+
+
+@pytest.mark.requirement("TC-IMG-270")
+@pytest.mark.priority("P2")
+def test_tc_img_270_photometry_button_only_with_a_source(window):
+    """IMG-270: the button is there only while a plugin can label the stars."""
+    from PySide6.QtGui import QShowEvent
+    from PySide6.QtWidgets import QApplication
+
+    from galileo import annotate
+
+    async def source(solve, width, height):
+        return [], ""
+
+    ui = window._imaging_ui
+    assert ui["photometry_button"].isHidden() and not ui["annotate_button"].isHidden()
+    annotate.register_photometry_source(source)
+    try:
+        QApplication.sendEvent(ui["page"], QShowEvent())           # as when the user goes back to Imaging
+        assert not ui["photometry_button"].isHidden()
+    finally:
+        annotate.unregister_photometry_source(source)
+    QApplication.sendEvent(ui["page"], QShowEvent())
+    assert ui["photometry_button"].isHidden()
+
+
+@pytest.mark.requirement("TC-IMG-280")
+@pytest.mark.priority("P2")
+def test_tc_img_280_annotation_text_size_is_a_setting(tmp_path):
+    """IMG-280: the saved size is used for the labels, within its limits."""
+    import numpy as np
+
+    from galileo import annotate
+    from galileo.library.database import db, init_db
+
+    init_db(tmp_path / "label_size.db")
+    try:
+        assert annotate.label_size() == annotate.DEFAULT_LABEL_SIZE
+        star = [annotate.Annotation("R Leo", 100, 200, 15, (255, 0, 0, 255))]
+        blank = np.zeros((400, 600), np.uint8)
+
+        def drawn() -> int:
+            return int((annotate.render_annotations(blank, star)[:, :, 0] > 0).sum())
+
+        annotate.set_label_size(20)
+        small = drawn()
+        annotate.set_label_size(60)
+        assert annotate.label_size() == 60 and drawn() > small
+        annotate.set_label_size(5000)
+        assert annotate.label_size() == annotate.MAX_LABEL_SIZE
+    finally:
+        db.close()
+
+
+@pytest.mark.requirement("TC-IMG-270")
+@pytest.mark.priority("P2")
+def test_tc_img_270_a_labelled_comparison_star_has_no_second_name():
+    """IMG-270: Annotate's name is dropped from a star Photometry labels; other stars keep theirs."""
+    from galileo import annotate
+
+    named = [annotate.Annotation("Gaia 2000", 103, 98, 15), annotate.Annotation("Vega", 300, 300, 15)]
+    comparison = [annotate.Annotation("11.53", 100, 100, 15)]
+    assert [o.name for o in annotate.without_covered(named, comparison)] == ["Vega"]

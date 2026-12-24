@@ -541,14 +541,17 @@ async def test_tc_eqp_foc_010_absolute_relative_moves_and_limits(server):
     await focuser.connect()
     try:
         assert (focuser.position, focuser.max_step, focuser.max_increment) == (5000, 60000, 2000)
-        await focuser.move_to(5200)
-        await sent(server, FOCUSER, "ABS_FOCUS_POSITION", {"FOCUS_ABSOLUTE_POSITION": "5200"})
+        moving = asyncio.create_task(focuser.move_to(5200))
 
         async def _moving():
             s = await focuser.get_status()
             return s if s["is_moving"] else None
 
-        status = await eventually(_moving)  # the fake reports Busy briefly, like a real move
+        await eventually(_moving)          # the fake reports Busy briefly, like a real move
+        await moving                       # which move_to waits out
+        await sent(server, FOCUSER, "ABS_FOCUS_POSITION", {"FOCUS_ABSOLUTE_POSITION": "5200"})
+        status = await focuser.get_status()
+        assert not status["is_moving"]
         assert status["temperature"] == 8.25 and status["position"] == 5200
 
         await focuser.move_by(-150)

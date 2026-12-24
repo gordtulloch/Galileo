@@ -43,14 +43,14 @@ Two things motivate this project:
 |---|---|
 | **Equipment** | Connect cameras, mounts, filter wheels, focusers, rotators, switches, flat panels, weather, domes and safety monitors over INDI or Alpaca. |
 | **Observatories & Piers** | Several Piers per Observatory, each running its own capture, focus, solve and sessions at the same time, under shared weather and safety monitoring. |
-| **Imaging** | Live preview with histogram and statistics, single and multi-frame capture, live stacking, mosaics, and Flats and Darks assistants. Frames are saved as FITS and filed into the Library. |
+| **Imaging** | Live preview with histogram and statistics, single and multi-frame capture, live stacking (calibrated, in colour, aligned by Siril when installed), mosaics, and Flats and Darks assistants. Frames are saved as FITS and filed into the Library. |
 | **Guiding** | Control and monitor PHD2. |
 | **Focus** | Autofocus with a live V-curve, and manual focus. |
 | **Solve** | Plate solving (ASTAP built in; tetra3, astrometry.net and Skyshot as plugins), slew-and-centre, and polar alignment. |
 | **Star Atlas** | Planetarium with deep-sky catalogs, planets, comets, asteroids, satellites, constellations, horizon obstructions and live telescope position. |
 | **Planning** | What's Up Tonight recommendations, target search, block-based Sessions, and a multi-night Schedule with Autoschedule and weather-gated execution. |
 | **Framing Assistant** | Field-of-view, rotation and mosaic planning on a survey image. |
-| **Library** | Built-in AstroFiler: image catalog, calibration and master frames, deduplication, cloud backup and command-line tools. |
+| **Library** | Built-in AstroFiler: image catalog, calibration and master frames, deduplication, cloud backup and command-line tools. An installed [Siril](https://siril.org) (recommended, 1.2.0 or later) builds masters, calibrates and stacks; Galileo's own functions do without it. With Siril there are also finishing recipes and dual-band (Ha/OIII) stacking. Stacks can be queued from a session block or made automatically when idle. |
 | **Dashboard** | Per-Pier activity timeline. |
 | **Plugins** | Install from a ZIP or the marketplace: VSTarget (variable stars), Kasa Switch, Generic Relay, WandererBox (Wanderer Astro power boxes), AllSkyCam. INDI Server (install and run a local INDI server on Linux and macOS) is newly written and not yet released. |
 | **Safety & diagnostics** | Protective stop on unsafe weather (stops activity, parks every mount, closes the roof; tested with simulators only), dome slaving, crash/hang watchdog, crash reporting and logging. |

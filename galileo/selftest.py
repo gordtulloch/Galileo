@@ -101,6 +101,23 @@ def _check_cpu_pool() -> None:
         raise RuntimeError(f"pool worker detected {found} sources in a one-star image, expected 1")
 
 
+def _processing_engine() -> str:
+    """Which processing engine this install would use. A missing Siril is normal, not a failure."""
+    from galileo.processing.settings import ProcessingSettings
+    from galileo.processing.siril.engine import SirilEngine
+    from galileo.processing.siril.process import SirilError
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
+        siril = SirilEngine(ProcessingSettings(work_folder=work))
+        try:
+            siril.load()
+        except SirilError as e:
+            return f"internal (Siril not used: {e})"
+        finally:
+            siril.shutdown()
+        return f"internal; Siril {siril.version} loads from {siril.path}"
+
+
 _CHECKS = (
     ("imports", _check_imports),
     ("data files", _check_data_files),
@@ -123,6 +140,10 @@ def run(report_file: str | None = None) -> int:
         except Exception:
             failures += 1
             lines.append(f"FAIL  {name}\n" + "".join(traceback.format_exc()).rstrip())
+    try:
+        lines.append(f"INFO  processing engine: {_processing_engine()}")
+    except Exception as exc:
+        lines.append(f"INFO  processing engine: internal (could not check Siril: {exc})")
     lines.append("SELFTEST OK" if not failures else f"SELFTEST FAILED ({failures} check(s))")
     text = "\n".join(lines) + "\n"
     if sys.stdout is not None:

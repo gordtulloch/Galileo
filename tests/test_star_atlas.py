@@ -15,6 +15,7 @@ are not built.
 from __future__ import annotations
 
 import datetime as dt
+import time
 import os
 
 import numpy as np
@@ -483,10 +484,10 @@ def test_options_has_a_settings_placeholder_for_each_primary_section(window):
     appended after the primary sections — they aren't primary sidebar sections."""
     from PySide6 import QtWidgets
     from galileo.ui.app_window import OPTIONS_ITEMS, PRIMARY_SECTIONS
-    assert OPTIONS_ITEMS[0][:2] == ("general", "General")
-    section_items = OPTIONS_ITEMS[1:len(PRIMARY_SECTIONS) + 1]
+    assert [i[:2] for i in OPTIONS_ITEMS[:2]] == [("general", "General"), ("processing", "Processing")]
+    section_items = OPTIONS_ITEMS[2:len(PRIMARY_SECTIONS) + 2]
     assert [i[:2] for i in section_items] == [s[:2] for s in PRIMARY_SECTIONS]
-    assert OPTIONS_ITEMS[len(PRIMARY_SECTIONS) + 1:] == [
+    assert OPTIONS_ITEMS[len(PRIMARY_SECTIONS) + 2:] == [
         ("notifications", "Notifications", "notifications"), ("connect_link", "Connect Link", "connect_link"),
         ("connect_link_outreach", "Outreach", "connect_link"), ("plugins", "Plugins", "plugins")]
 
@@ -494,7 +495,7 @@ def test_options_has_a_settings_placeholder_for_each_primary_section(window):
         [" ".join(b.text().split()) for b in c.findChildren(QtWidgets.QToolButton)]
         for c in window._nav_columns if c.objectName() == "SecondarySidebar"
     ]
-    expected = ["General"] + [s[1] for s in PRIMARY_SECTIONS] + ["Notifications", "Connect Link", "Outreach", "Plugins"]
+    expected = ["General"] + ["Processing"] + [s[1] for s in PRIMARY_SECTIONS] + ["Notifications", "Connect Link", "Outreach", "Plugins"]
     # An installed plugin may add its own entry after the core ones.
     assert any(menu[:len(expected)] == expected for menu in menus)
 
@@ -624,7 +625,7 @@ def test_star_atlas_page_catalog_list_adds_and_removes_catalogs(window):
     """SKYMAP-010: the Star Atlas panel has a Catalogs label with a "+" button; a listed catalog can be removed again."""
     from galileo.ui.star_atlas import StarAtlasView
     view = window._window.findChildren(StarAtlasView)[0]
-    buttons = window._window.findChildren(QtWidgets.QToolButton)
+    buttons = window._window.findChildren(QtWidgets.QAbstractButton)
     add = next(b for b in buttons if b.text() == "+" and b.toolTip().startswith("Add a deep-sky catalog"))
     assert add.isEnabled() and view.dso_catalogs == {"Messier"}
     remove = next(b for b in buttons if b.text() == "×" and b.toolTip() == "Remove Messier from the map")
@@ -641,7 +642,7 @@ def test_star_atlas_remembers_toggles_and_catalogs_between_runs(window):
     assert load_display_prefs() == {}                     # nothing is written until the user changes something
     grid = next(b for b in window._window.findChildren(QtWidgets.QCheckBox) if b.text() == "Coordinate grid")
     grid.setChecked(False)
-    add = next(b for b in window._window.findChildren(QtWidgets.QToolButton)
+    add = next(b for b in window._window.findChildren(QtWidgets.QPushButton)
                if b.text() == "+" and b.toolTip().startswith("Add a deep-sky catalog"))
     remove = next(b for b in window._window.findChildren(QtWidgets.QToolButton)
                   if b.text() == "×" and b.toolTip() == "Remove Messier from the map")
@@ -898,6 +899,54 @@ def test_star_atlas_goto_refusals_are_logged(window, caplog):
     assert "no mount is connected" in caplog.text and "below the horizon" in caplog.text
 
 
+@pytest.fixture
+def notices():
+    """The event notices posted during the test (the bubbles the window shows)."""
+    from galileo import notices as n
+    from galileo.bus import get_bus
+    seen: list = []
+
+    def handler(event) -> None:
+        seen.append(event.payload)
+
+    was_enabled = n.notices_enabled()
+    n.set_notices_enabled(True)
+    n._recent.clear()
+    get_bus().subscribe(n.NoticeEvent, handler)
+    yield seen
+    get_bus().unsubscribe(n.NoticeEvent, handler)
+    n.set_notices_enabled(was_enabled)
+
+
+@pytest.mark.requirement("TC-SKYMAP-140")
+@pytest.mark.priority("MVP")
+def test_tc_skymap_140_goto_below_horizon_raises_a_notice(window, notices):
+    """SKYMAP-140: a Goto to an object below the horizon shows a notice; a Sync, which is not a slew, does not."""
+    vega = {"name": "Vega", "ra_deg": 279.2347, "dec_deg": 38.7837, "alt": -5.0}
+    window._device_pages["mount"]["adapter"] = _FakeMount("JNOW")
+    assert window._mount_to_object("sync", vega) is False
+    assert notices == []
+    assert window._mount_to_object("goto", vega) is False
+    assert [(p["kind"], p["severity"]) for p in notices] == [("slew.below_horizon", "warning")]
+    assert "Vega" in notices[0]["message"]
+
+
+@pytest.mark.requirement("TC-SKYMAP-140")
+@pytest.mark.priority("MVP")
+def test_tc_skymap_140_slew_guard_notifies_below_horizon(horizon_env, notices):
+    """SKYMAP-140: every route to a slew passes the guard, which posts a notice for a target below the horizon
+    even with obstruction blocking off, and none for a target above it."""
+    guard = horizon_env
+    guard.enabled, guard.horizon, guard.latitude, guard.longitude = False, None, 40.0, 0.0
+    when = dt.datetime(2024, 6, 1, 3, 0)
+    lst = sa.local_sidereal_deg(sa.julian_date(when), 0.0)
+    guard.check_radec(lst, 40.0, when)                                # zenith
+    assert notices == []
+    guard.check_radec(lst, -60.0, when)                               # 10° below, on the meridian: sent, but announced
+    guard.check_altaz(-3.0, 90.0)
+    assert [p["kind"] for p in notices] == ["slew.below_horizon"] * 2
+
+
 # --- horizon obstructions (SKYMAP-070, SKYMAP-080) -------------------------------
 
 @pytest.fixture
@@ -1149,7 +1198,7 @@ def test_options_star_atlas_edits_horizon_points_directly(horizon_env, window):
     def button(text):
         return next(b for b in window._options_page.findChildren(QPushButton) if b.text() == text)
 
-    add_btn, remove_btn, save_btn = button("Add Point"), button("Remove Selected"), button("Save Changes")
+    add_btn, remove_btn = button("Add Point"), button("Remove Selected")
     assert not remove_btn.isEnabled()  # nothing to remove yet
 
     # Add two points and edit their values directly.
@@ -1161,33 +1210,28 @@ def test_options_star_atlas_edits_horizon_points_directly(horizon_env, window):
     table.item(1, 1).setText("8")
     assert table.rowCount() == 2 and remove_btn.isEnabled()
 
-    save_btn.click()
-    # Saved sorted by azimuth, regardless of entry order — and saving refreshes the table
-    # from the database, so its rows are now in that same azimuth order too: (10, 8), (45, 12).
+    # Each edit saved itself, sorted by azimuth; the rows stay where the user is editing them.
     assert list_horizon_points(window._current_observatory) == [(10.0, 8.0), (45.0, 12.0)]
-    assert table.item(0, 0).text() == "10" and table.item(1, 0).text() == "45"
+    assert table.item(0, 0).text() == "45" and table.item(1, 0).text() == "10"
 
     # An out-of-range value is rejected — nothing is saved, the table is left as typed.
-    table.item(1, 1).setText("999")  # row 1 is (45, 12); this makes it (45, 999)
     warned: list = []
     import unittest.mock as mock
     with mock.patch.object(QMessageBox, "warning", lambda *a, **k: warned.append(a[-1])):
-        save_btn.click()
+        table.item(0, 1).setText("999")  # row 0 is (45, 12); this makes it (45, 999)
     assert warned
     assert list_horizon_points(window._current_observatory) == [(10.0, 8.0), (45.0, 12.0)]  # unchanged
 
-    # Restore it, then remove row 0 (10, 8) and save again, leaving only (45, 12).
-    table.item(1, 1).setText("12")
-    table.selectRow(0)
+    # Restore it, then remove row 1 (10, 8), leaving only (45, 12).
+    table.item(0, 1).setText("12")
+    table.selectRow(1)
     remove_btn.click()
     assert table.rowCount() == 1
-    save_btn.click()
     assert list_horizon_points(window._current_observatory) == [(45.0, 12.0)]
 
-    # Removing the one remaining row and saving clears the horizon entirely.
+    # Removing the one remaining row clears the horizon entirely.
     table.selectRow(0)
     remove_btn.click()
-    save_btn.click()
     assert list_horizon_points(window._current_observatory) == []
     assert not remove_btn.isEnabled()  # table is empty again
 
@@ -1522,3 +1566,81 @@ def test_tc_ui_010_tall_side_panels_scroll_instead_of_growing_the_window(window)
     window taller than a 1080p screen."""
     for section in ("star_atlas", "solve"):
         assert window._primary_pages[section].minimumSizeHint().height() < 860, section
+
+
+@pytest.fixture
+def atlas_catalog():
+    """A catalog as a plugin would add it: one bright variable where Vega is, and a switch to make it fail."""
+    from galileo.planning import sky_atlas as sky
+
+    state = {"fail": False}
+
+    def load():
+        if state["fail"]:
+            raise OSError("no network")
+        return [{"name": "T Tst", "ra_deg": 279.3, "dec_deg": 38.8, "mag": 6.0, "type": "Variable star (M)"}]
+
+    sky.register_atlas_catalog("Test variables", load)
+    yield state
+    sky.unregister_atlas_catalog("Test variables")
+
+
+def _until(condition):
+    app = QtWidgets.QApplication.instance()
+    end = time.monotonic() + 5.0
+    while not condition():
+        assert time.monotonic() < end
+        app.processEvents()
+        time.sleep(0.01)
+
+
+@pytest.mark.requirement("TC-SKYMAP-150")
+@pytest.mark.priority("P2")
+def test_tc_skymap_150_a_plugin_catalog_loads_when_chosen_and_is_usable(view, atlas_catalog):
+    """SKYMAP-150: a plugin's catalog is loaded when chosen, then drawn, searchable and selectable."""
+    loaded: list = []
+    view.layerLoaded.connect(lambda *a: loaded.append(a))
+    assert not view._layers
+    view.set_dso_catalogs({"Test variables"})
+    _until(lambda: loaded)
+    assert loaded == [("Test variables", 1, "")]
+    assert view.dso_catalog_counts()["Test variables"] == 1
+    view.center_on_altaz(80.0, 180.0)
+    assert view.find_object("t tst")["type"] == "Variable star (M)"
+    assert [o["name"] for o in view.find_matches("t tst")] == ["T Tst"]
+    assert not view.grab().isNull()
+    view.set_dso_catalogs(set())
+    assert view.find_object("t tst") is None
+
+
+@pytest.mark.requirement("TC-SKYMAP-150")
+@pytest.mark.priority("P2")
+def test_tc_skymap_150_a_catalog_that_cannot_load_says_why_and_can_be_retried(view, atlas_catalog):
+    """SKYMAP-150: a failed load is reported, and adding the catalog again tries again."""
+    loaded: list = []
+    view.layerLoaded.connect(lambda *a: loaded.append(a))
+    atlas_catalog["fail"] = True
+    view.set_dso_catalogs({"Test variables"})
+    _until(lambda: loaded)
+    assert loaded[-1] == ("Test variables", 0, "no network")
+    assert view.layer_problems() == {"Test variables": "no network"}
+    atlas_catalog["fail"] = False
+    view.set_dso_catalogs(set())
+    view.set_dso_catalogs({"Test variables"})
+    _until(lambda: len(loaded) == 2)
+    assert loaded[-1][1] == 1
+
+
+@pytest.mark.requirement("TC-SKYMAP-150")
+@pytest.mark.priority("P2")
+def test_tc_skymap_150_a_failed_catalog_is_tried_again_when_the_atlas_is_shown(view, atlas_catalog):
+    """SKYMAP-150: coming back to the Star Atlas retries a catalog that did not load."""
+    loaded: list = []
+    view.layerLoaded.connect(lambda *a: loaded.append(a))
+    atlas_catalog["fail"] = True
+    view.set_dso_catalogs({"Test variables"})
+    _until(lambda: loaded)
+    atlas_catalog["fail"] = False
+    view.show()
+    _until(lambda: view.dso_catalog_counts().get("Test variables") == 1)
+    assert view.layer_problems() == {}

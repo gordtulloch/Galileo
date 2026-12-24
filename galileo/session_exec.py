@@ -383,6 +383,7 @@ class SessionExecutor:
         self.errors: list[str] = []
         self.frames_captured = 0
         self._frames_total = 0
+        self._captured_ids: list = []          # Library ids of the frames this run has filed, for a Stack block
         self._block_total = 0
         self._current_block: Any = None
         self._current_index = 0
@@ -833,6 +834,7 @@ class SessionExecutor:
             self._record(f"Frame failed: {exc}", error=True)
             return False
         self.frames_captured += 1
+        self._captured_ids += getattr(svc, "library_ids", None) or []
         if frame_type.lower().startswith("light"):
             await self._record_history(svc)
         self._emit(f"Frame {self.frames_captured} of {self._frames_total}")
@@ -846,9 +848,10 @@ class SessionExecutor:
         if history is None or frame is None:
             return
         try:
-            from galileo.autofocus import _measure_stars
             from galileo.core.compute import run_cpu
-            hfr, stars = await run_cpu(_measure_stars, frame)
+            from galileo.star_measure import measure_stars
+            options = getattr(svc, "measure_options", None)
+            measured = await run_cpu(measure_stars, frame, **(options() if callable(options) else {}))
             rms_ra = rms_dec = 0.0
             if self.context.guider is not None:
                 try:
@@ -858,7 +861,7 @@ class SessionExecutor:
                     logger.debug("Guide RMS unavailable for the session history", exc_info=True)
             self._start_history()
             history.record_frame(datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
-                                 hfr, stars, rms_ra, rms_dec)
+                                 measured.hfr, measured.stars_detected, rms_ra, rms_dec)
         except Exception:
             logger.exception("Could not record the frame in the session history")
 
@@ -1000,6 +1003,7 @@ class SessionExecutor:
             raise
         finally:
             self.frames_captured += max(0, svc.series_done - before)
+            self._captured_ids += getattr(svc, "library_ids", None) or []
             self._emit()
         if self._stop.is_set():
             raise _Stopped
@@ -1058,6 +1062,16 @@ class SessionExecutor:
         if self._stop.is_set():
             raise _Stopped
         self._record(f"Flats done — {got} frame(s).")
+
+    async def _do_StackBlock(self, block: Any) -> None:
+        """PROC-160: queue the frames filed so far to be stacked, and carry straight on."""
+        if not self._captured_ids:
+            self._record("Stack: this run has filed no frames in the Library yet, so there is nothing to stack.")
+            return
+        from galileo.processing.batch import StackJob, get_stack_queue
+
+        get_stack_queue().submit(StackJob(file_ids=tuple(self._captured_ids), recipe=block.recipe))
+        self._record(f"Stack queued for {len(self._captured_ids)} frame(s).")
 
     async def _do_ParkMountBlock(self, block: Any) -> None:
         await self._need("mount").park()

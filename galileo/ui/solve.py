@@ -51,7 +51,8 @@ from galileo.platesolve import (
     mount_frame_to_j2000,
     nearest_object_name,
 )
-from galileo.polaralign import POLAR_SETTLE_S, PolarAlignProgress, PolarAlignSettings, PolarAlignWorkflow, format_angle, setup_steps
+from galileo.polaralign import POLAR_SETTLE_S, PolarAlignProgress, PolarAlignSettings, PolarAlignWorkflow, format_angle, format_distance, setup_steps
+from galileo.polaralign_settings import load_target_arcsec, save_target_arcsec
 from galileo.ui.dark_label import show_dark_availability
 from galileo.ui.solve_library_picker import LibraryFrameDialog
 from galileo.ui.solve_widgets import (  # noqa: F401  (re-exported: these used to live in this module)
@@ -191,6 +192,7 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         self._select_saved_backend()
         self.refresh_filters()
         self.show_polar_stage()
+        self.refresh_polar_target()
 
         self.solve_started.connect(self._on_solve_started)
         self.solve_finished.connect(self._on_solve_finished)
@@ -233,6 +235,7 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         self.refresh_target()
         if not self._running.get(self._pier_key()):
             self.show_polar_stage()                  # the site or the Pier may have changed
+            self.refresh_polar_target()
         self.refresh_filters()
         self.refresh_view()
         self.refresh_dark_available()
@@ -676,6 +679,9 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         self.polar_start_btn.setEnabled(not running)
         self.stop_btn.setEnabled(running)
         self.polar_end_btn.setEnabled(running)
+        if not running:
+            self.polar_verify_btn.setEnabled(False)
+            self.polar_verify_note.setVisible(False)
         self.busy.setVisible(running)
         if not running:
             self._exposures.pop(key, None)
@@ -883,7 +889,8 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
             scale_hint_arcsec_px=self._scale_hint(),
             step_deg=float(self.polar_step_spin.value()), direction=self.polar_direction.currentData(),
             refraction=self.polar_refraction.isChecked(),
-            slew_from_zenith=self.polar_from_zenith.isChecked())
+            slew_from_zenith=self.polar_from_zenith.isChecked(),
+            target_arcsec=float(self.polar_target_spin.value()))
 
         def make(solver, **kwargs):
             return PolarAlignWorkflow(solver, latitude=site[0], longitude=site[1],
@@ -900,8 +907,22 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         self.polar_azimuth.clear()
         self.polar_target_hint.clear()
         self.polar_target.set_offset(None)
+        self.polar_target.set_ring(settings.target_arcsec / 60.0)
         self.show_polar_stage("measuring")
         self._begin(lambda workflow: workflow.align(settings), make_workflow=make)
+
+    def refresh_polar_target(self) -> None:
+        """Show the target accuracy saved for the Pier on screen."""
+        value = load_target_arcsec(self._pier_key())
+        self.polar_target_spin.blockSignals(True)
+        self.polar_target_spin.setValue(round(value))
+        self.polar_target_spin.blockSignals(False)
+        self.polar_target.set_ring(value / 60.0)
+
+    def _on_polar_target_changed(self, value: int) -> None:
+        save_target_arcsec(self._pier_key(), value)
+        if not self._running.get(self._pier_key()):
+            self.polar_target.set_ring(value / 60.0)
 
     def show_polar_stage(self, phase: str | None = None) -> None:
         """Which of the three steps the run is on, with the set-up checklist while it has not started."""
@@ -924,6 +945,9 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
             self.polar_status.setText(progress.message)
         self.polar_warning.setText("\n".join(progress.warnings))
         self.polar_warning.setVisible(bool(progress.warnings))
+        self.polar_verify_btn.setEnabled(progress.can_verify)
+        self.polar_verify_note.setText(f"Verify recommended: {progress.verify_reason}")
+        self.polar_verify_note.setVisible(bool(progress.verify_reason))
         if progress.reading:
             self._polar_last = progress
             self._polar_age_timer.start()
@@ -933,15 +957,16 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
             return
         quality, color = (("Good", "#31c24a") if error.total_arcsec < _POLAR_GOOD_ARCSEC
                           else ("Fair", "#e0c030") if error.total_arcsec < _POLAR_FAIR_ARCSEC else ("Poor", "#d63a3a"))
-        self.polar_total.setText(f"{format_angle(error.total_arcsec)}  {quality}")
+        spread = "" if error.uncertainty_arcsec is None else f" ± {format_distance(error.uncertainty_arcsec)}"
+        self.polar_total.setText(f"{format_angle(error.total_arcsec)}{spread}  {quality}")
         self.polar_total.setStyleSheet(f"color: {color};")
         for label, guide in zip((self.polar_azimuth, self.polar_altitude), error.guides(), strict=True):
             label.setText(guide.text())
             label.setStyleSheet(f"color: {'#31c24a' if guide.done else '#e0c030'};")
         self.polar_target.set_offset(progress.target_offset)
         if error.aligned and not progress.stale:
-            self.polar_status.setText("✓ Polar alignment complete. Tighten the mount, check both stay ticked, "
-                                      "then press End Alignment.")
+            self.polar_status.setText("✓ Polar alignment complete. Tighten the mount, then press Verify to check it "
+                                      "held, or End Alignment.")
         self.polar_target_hint.setText(
             "Turn the altitude and azimuth adjusters to bring the X (the pole) into the circle (where the axis points)."
             if progress.target_offset is not None else
@@ -975,6 +1000,14 @@ class SolvePage(SolveResultsMixin, SolveBuildMixin, QWidget):
         self.auto_centre_check.setChecked(False)
         for workflow in list(self._workflows.values()):
             workflow.stop()
+
+    def verify_polar_alignment(self) -> None:
+        """The Verify button: measure the axis afresh within the run."""
+        workflow = self._workflows.get(self._pier_key())
+        if workflow is not None and workflow.request_verify():
+            self.polar_verify_btn.setEnabled(False)
+            self.polar_verify_note.setVisible(False)
+            self.polar_status.setText("Verifying after this frame. Do not touch the adjusters.")
 
     def end_polar_alignment(self) -> None:
         """The Polar Alignment tab's End Alignment button: aborts the run, same as Stop."""

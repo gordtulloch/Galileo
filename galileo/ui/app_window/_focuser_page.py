@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import logging
 
 from ._autosave import install_autosave
+from ._threads import _CallThread
 from ._common import _new_form_layout, _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.focuser_settings import (
     MODE_ABSOLUTE, MODE_PULSE, MODES, PULSE_MIDDLE, PULSE_RANGE_MAX, FocuserSettings,
@@ -510,11 +511,30 @@ class AppWindowFocuserPageMixin:
                 _connect_clicked(panel)
             _sync_panel_button(panel)
 
-        def _move_reported(panel: dict, target: int) -> bool:
-            outcome = _ops(panel).move_to(target)
-            if outcome.kind == FAILED:
-                self._window.statusBar().showMessage(outcome.message, 6000)
-            return outcome.ok
+        def _move_in_background(panel: dict, target: int) -> None:
+            """Move *panel*'s focuser to *target* on a worker thread: the move lasts until the focuser stops."""
+            if panel.get("moving") is not None:
+                self._window.statusBar().showMessage("The focuser is still moving.", 4000)
+                return
+            adapter = panel.get("adapter")
+            thread = _CallThread(lambda: FocuserOps(lambda: adapter).move_to(target), self._window)
+
+            def moved(outcome) -> None:
+                panel["moving"] = None
+                if panel not in panels:
+                    return
+                panel["move_btn"].setEnabled(True)
+                if outcome.kind == FAILED:
+                    self._window.statusBar().showMessage(outcome.message, 6000)
+                _show_emergency(panel)
+                if outcome.ok:
+                    _refresh_panel_status(panel)
+
+            thread.done.connect(moved, Qt.ConnectionType.QueuedConnection)
+            panel["moving"] = thread
+            panel["move_btn"].setEnabled(False)
+            panel["emergency_btn"].setEnabled(False)
+            thread.start()
 
         def _move_clicked(panel: dict) -> None:
             if panel.get("adapter") is None:
@@ -522,8 +542,7 @@ class AppWindowFocuserPageMixin:
                 return
             target = panel["target_position"].value()
             logger.info("Focuser %s: move requested to position %s", panel["title_label"].text(), target)
-            if _move_reported(panel, target):
-                _refresh_panel_status(panel)
+            _move_in_background(panel, target)
 
         def _show_emergency(panel: dict) -> None:
             from galileo.observatory import get_emergency_focus
@@ -546,8 +565,7 @@ class AppWindowFocuserPageMixin:
                 return
             panel["target_position"].setValue(position)
             logger.info("Focuser %s: moving to emergency focus position %s", panel["title_label"].text(), position)
-            if _move_reported(panel, position):
-                _refresh_panel_status(panel)
+            _move_in_background(panel, position)
 
         def _emergency_set_clicked(panel: dict) -> None:
             from galileo.observatory import set_emergency_focus

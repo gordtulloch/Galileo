@@ -27,8 +27,9 @@ from galileo.bus import (
     FocusStartedEvent,
     get_bus,
 )
+from galileo.star_measure import StarMeasurement
 
-NO_STATS = "Stars: 0  HFR: -1.00  FWHM: --"
+NO_STATS = "Stars: 0  HFR: --  FWHM: --"
 
 
 @pytest.fixture
@@ -240,11 +241,14 @@ class _FakeCamera:
 def rig(window, monkeypatch):
     """A fake camera and focuser wired into the window, and a V-curve centred on 5020."""
     from galileo import autofocus
+    from galileo.ui.focus import FocusPage
+    monkeypatch.setattr(FocusPage, "_settle_s", lambda self: 0.0)       # nothing to settle in a fake focuser
     focuser = _FakeFocuser()
     camera = _FakeCamera(focuser)
     window._camera_backends["primary camera"] = camera
     window._device_pages["focuser"]["get_adapter"] = lambda: focuser
-    monkeypatch.setattr(autofocus, "_measure_stars", lambda frame: (1.0 + ((float(frame[0, 0]) - 5020) / 300) ** 2, 11))
+    monkeypatch.setattr(autofocus, "measure_stars", lambda frame, **_: StarMeasurement(
+        1.0 + ((float(frame[0, 0]) - 5020) / 300) ** 2, 0.1, 11, 11))
     return camera, focuser
 
 
@@ -366,6 +370,7 @@ def test_tc_foc_090_manual_move_moves_the_focuser(window, page, rig):
     _camera, focuser = rig
     page.manual_position_spin.setValue(5123)
     page.manual_move_btn.click()
+    assert _pump(window, lambda: page.status_label.text() == "Moved to position 5123.")
     assert focuser.position == 5123
     assert page.status_label.text() == "Moved to position 5123."
     assert page.position_label.text() == "5123"
@@ -393,7 +398,7 @@ def test_tc_foc_090_emergency_focus_is_saved_per_focuser_and_returned_to(window,
     assert page.emergency_go_btn.isEnabled()
     focuser.position = 9000
     page.emergency_go_btn.click()
-    assert focuser.position == 5400
+    assert _pump(window, lambda: focuser.position == 5400 and page.manual_move_btn.isEnabled())
     other = create_pier(create_observatory("Obs emergency 2"), "Pier emergency 2")
     window._current_pier = other
     page.reload()
@@ -540,7 +545,7 @@ def test_tc_foc_090_manual_capture_takes_one_exposure_and_updates_hfr(window, pa
 
     assert _pump(window, lambda: page.capture_btn.isEnabled())
     assert camera.exposures == [2.5]
-    assert page.stats_label.text() == "Stars: 11  HFR: 1.00  FWHM: 1.50"
+    assert page.stats_label.text() == "Stars: 11  HFR: 1.00  FWHM: 2.00"
     assert page.position_label.text() == "5020"
     assert _drawn(page)
     assert page.status_label.text() == "Manual focus — position 5020, HFR 1.00."
@@ -645,8 +650,8 @@ def test_tc_foc_070_options_focus_page_persists_per_pier(window, page):
 
 @pytest.mark.requirement("TC-FOC-070")
 @pytest.mark.priority("MVP")
-def test_tc_foc_070_options_focus_save_button_persists_and_reloads_the_live_screen(window, page):
-    """FOC-070: editing Options > Focus's fields and pressing Save updates the DB and
+def test_tc_foc_070_options_focus_change_persists_and_reloads_the_live_screen(window, page):
+    """FOC-070: editing Options > Focus's fields updates the DB and
     immediately re-seeds the live Focus screen's controls, without waiting for a Pier switch."""
     from galileo.observatory import create_observatory, create_pier, get_autofocus_params
 
@@ -654,13 +659,10 @@ def test_tc_foc_070_options_focus_save_button_persists_and_reloads_the_live_scre
     window._current_pier = pier
     window._focus_settings_refresh()
 
-    from PySide6.QtWidgets import QPushButton, QSpinBox
+    from PySide6.QtWidgets import QSpinBox
     step_spin = next(w for w in window._options_page.findChildren(QSpinBox)
                      if w.toolTip().startswith("Focuser steps between"))
-    settings_page = step_spin.parentWidget()
     step_spin.setValue(555)
-    save_btn = next(b for b in settings_page.findChildren(QPushButton) if b.text() == "Save")
-    save_btn.click()
 
     assert get_autofocus_params(pier).step_size == 555
     assert page.step_spin.value() == 555
@@ -737,3 +739,76 @@ def test_tc_foc_070_switching_to_a_pier_with_no_saved_settings_does_not_write_de
     window._on_pier_changed()          # reload a second time for good measure
 
     assert AutofocusSettingsRecord.get_or_none(AutofocusSettingsRecord.pier == pier) is None
+
+
+@pytest.mark.requirement("TC-FOC-140")
+@pytest.mark.priority("MVP")
+def test_tc_foc_140_focuser_page_move_does_not_block_the_window(window):
+    """FOC-140: the Focuser page's Move returns at once, stays unavailable while the focuser moves, and reports
+    when it has stopped."""
+    import threading
+
+    release = threading.Event()
+
+    class Slow(_FakeFocuser):
+        async def move_to(self, position: int) -> None:
+            release.wait(5)
+            self.position = position
+
+        async def get_status(self):
+            return {"position": self.position, "is_moving": False}
+
+        async def get_driver_info(self):
+            return {}
+
+    focuser = Slow()
+    window._connect_device_adapter = lambda *a, **k: focuser
+    focuser_page = window._build_focuser_page()
+    for combo in focuser_page.findChildren(QtWidgets.QComboBox):
+        if not combo.currentText().strip():
+            combo.addItem("Sim Focuser")
+            combo.setCurrentIndex(combo.count() - 1)
+    buttons = {b.text(): b for b in focuser_page.findChildren(QtWidgets.QPushButton)
+               if b.property("helpKey") != "emergency focus"}
+    buttons["Connect"].click()
+    assert not window.boxes, window.boxes
+    move = buttons["Move"]
+    move.click()                                    # returns while the focuser is still on its way
+    assert focuser.position == 5000 and not move.isEnabled()
+    release.set()
+    assert _pump(window, lambda: move.isEnabled())
+    assert focuser.position != 0
+
+
+@pytest.mark.requirement("TC-FOC-060")
+@pytest.mark.priority("P2")
+def test_tc_foc_060_a_filter_change_focus_move_holds_off_capture_until_it_ends(window, monkeypatch):
+    """FOC-060 / FOC-140: the offset move after a filter change runs in the background and is registered as the
+    Pier's filter change in progress, which the Imaging page's Capture waits for."""
+    import threading
+
+    from galileo import autofocus, observatory
+    from galileo.current_object import pier_key
+    from galileo.ui.app_window._common import apply_filter_focus_offset
+
+    release = threading.Event()
+
+    class Slow(_FakeFocuser):
+        async def move_to(self, position: int) -> None:
+            release.wait(5)
+            self.position = position
+
+    focuser = Slow()
+    pier = observatory.create_pier(observatory.create_observatory("Foc offsets"), "Pier offsets")
+    window._current_pier = pier
+    window._device_pages["focuser"]["get_adapter"] = lambda: focuser
+    monkeypatch.setattr(observatory, "use_filter_offsets", lambda p: True)
+    monkeypatch.setattr(observatory, "get_filter_offset_steps", lambda p: {"L": 0, "Ha": 100})
+    monkeypatch.setattr(autofocus, "DEFAULT_SETTLE_S", 0.0)
+    monkeypatch.setattr(observatory, "get_autofocus_params", lambda p: autofocus.AutofocusParams(settle_s=0.0))
+
+    apply_filter_focus_offset(window, "L", "Ha")
+    assert window._imaging_filter_threads.get(pier_key(pier)) is not None and focuser.position == 5000
+    release.set()
+    assert _pump(window, lambda: window._imaging_filter_threads.get(pier_key(pier)) is None)
+    assert focuser.position == 5100

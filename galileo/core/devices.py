@@ -555,10 +555,6 @@ class FilterWheelController(DeviceController):
 class FocuserController(DeviceController):
     """Controls a focuser (EQP-FOC-010 … EQP-FOC-030)."""
 
-    def __init__(self, backend: DeviceBackend, event_bus=None, backlash_steps: int = 0) -> None:
-        super().__init__(backend, event_bus)
-        self.backlash_steps = backlash_steps
-
     def get_position(self) -> int:
         return int(cast(_FocuserBackend, self._backend).position)
 
@@ -594,13 +590,8 @@ class FocuserController(DeviceController):
         return clamped
 
     async def move_to(self, position: int) -> None:
-        position = self._clamp_position(position)
-        backend = cast(_FocuserBackend, self._backend)
-        if self.backlash_steps > 0:
-            # Overshoot then return to apply backlash compensation
-            overshoot = self._clamp_position(position - self.backlash_steps)
-            await backend.move_to(overshoot)
-        await backend.move_to(position)
+        # Backlash is not compensated here: galileo.focuser_motion.approach is the one place it is.
+        await cast(_FocuserBackend, self._backend).move_to(self._clamp_position(position))
 
     async def move_by(self, steps: int) -> None:
         current = self.get_position()

@@ -41,6 +41,9 @@ _LINES_COLOR = QColor(110, 190, 170, 200)
 _CONSTELLATION_LABEL_COLOR = QColor(190, 140, 215, 200)
 
 
+_LAYER_COLOR = QColor(255, 130, 80)     # plugins' catalogs
+MOST_LAYER_LABELS = 150
+MOST_LAYER_RINGS = 1000
 _DSO_COLOR = QColor(120, 200, 150)
 _FOUND_COLOR = QColor(255, 235, 90)       # what Find matched
 _SAVED_COLOR = QColor(255, 170, 90)       # a saved target
@@ -114,6 +117,7 @@ class StarAtlasPaintMixin(_MixinBase):
         sets = self._sets(vp)
         self._draw_dsos(p, vp, sets["dsos"])
         self._draw_stars(p, sets["stars"])
+        self._draw_layers(p, sets)
         self._draw_bodies(p, sets["bodies"])
         self._draw_minor_bodies(p, sets["minor"])
         if self.show_ground:
@@ -218,6 +222,19 @@ class StarAtlasPaintMixin(_MixinBase):
         for m, x, y in zip(mags.tolist(), xs.tolist(), ys.tolist(), strict=True):
             r = self._star_radius(m)
             p.drawEllipse(QPointF(x, y), r, r)
+
+    def _draw_layers(self, p: QPainter, sets) -> None:
+        """Plugins' catalogs (SKYMAP-140): a ringed dot each, as variable stars are drawn on charts."""
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for key, (_idx, xs, ys) in sets.items():
+            if key.startswith("layer:") and len(xs) > MOST_LAYER_RINGS:     # thousands: plain dots, drawn at once
+                p.setPen(QPen(_LAYER_COLOR, 2))
+                p.drawPoints([QPointF(x, y) for x, y in zip(xs.tolist(), ys.tolist(), strict=True)])
+            elif key.startswith("layer:"):
+                p.setPen(QPen(_LAYER_COLOR, 1))
+                for x, y in zip(xs.tolist(), ys.tolist(), strict=True):
+                    p.drawEllipse(QPointF(x, y), 4.5, 4.5)
+                    p.drawPoint(QPointF(x, y))
 
     def _draw_dsos(self, p: QPainter, vp, dso_set) -> None:
         idx, xs, ys = dso_set
@@ -377,6 +394,13 @@ class StarAtlasPaintMixin(_MixinBase):
         for i, x, y in zip(idx.tolist(), xs.tolist(), ys.tolist(), strict=True):
             if self._dsos[i].primary_name.lower() not in marked:
                 p.drawText(QPointF(x + 7, y - 4), self._dsos[i].primary_name)
+        p.setPen(_LAYER_COLOR)
+        for key, (idx, xs, ys) in sets.items():
+            # Thousands of names would bury the chart: label a layer only when few of it are in view.
+            if key.startswith("layer:") and len(idx) <= MOST_LAYER_LABELS:
+                objects = self._layers[key[6:]]["objects"]
+                for i, x, y in zip(idx.tolist(), xs.tolist(), ys.tolist(), strict=True):
+                    p.drawText(QPointF(x + 7, y - 4), objects[i]["name"])
         p.setPen(_BODY_COLOR)
         idx, xs, ys = sets["bodies"]
         for i, x, y in zip(idx.tolist(), xs.tolist(), ys.tolist(), strict=True):

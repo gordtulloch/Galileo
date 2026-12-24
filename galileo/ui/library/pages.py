@@ -100,6 +100,18 @@ class LibraryScreens:
         logger.debug("Library screens built")
 
 
+def _restyle(screen: QWidget) -> None:
+    """Apply the application stylesheet to *screen* again, now that it is inside the main window.
+
+    The screens are built parentless, so Qt styles them with the solid theme background and keeps it
+    after they are adopted, hiding the background picture (theme.py's transparency rules only match
+    inside the content area).
+    """
+    for widget in (screen, *screen.findChildren(QWidget)):
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+
+
 class _LazyPage(QWidget):
     """An empty page that adopts its real screen the first time it is shown."""
 
@@ -115,7 +127,9 @@ class _LazyPage(QWidget):
         """Adopt the real screen now (also what the first show does)."""
         if not self._filled:
             self._filled = True
-            need(self.layout()).addWidget(self._screens.widget(self._item_id))
+            screen = self._screens.widget(self._item_id)
+            need(self.layout()).addWidget(screen)
+            _restyle(screen)
             from galileo.ui.help import add_title_buttons
             add_title_buttons(self)  # the screen did not exist yet when this page was tagged
 

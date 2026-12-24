@@ -80,6 +80,8 @@ from datetime import datetime
 
 
 from galileo.commands._common import get_log_path, load_config
+from galileo.processing import get_processing_service
+from galileo.processing.types import SIRIL_FAILED_MARKER
 from galileo.library.exceptions import DatabaseError
 
 logger = logging.getLogger(__name__)
@@ -804,6 +806,8 @@ def main():
                        help='Skip cleanup operations after processing')
     parser.add_argument('--dry-run', action='store_true',
                        help='Show what would be done without making changes')
+    parser.add_argument('--internal', action='store_true',
+                       help="Use Galileo's own processing for this run, not Siril")
     parser.add_argument('--log-file',
                        help='Write logs to specified file (default: library.log in the Galileo log folder)')
 
@@ -824,6 +828,10 @@ def main():
 
         # Validate database access
         validate_database_access()
+
+        # Loaded here, and waited for, so that the whole run uses one engine (there is no window to hold up).
+        if args.operation in ('masters', 'calibrate-lights', 'all') and not args.dry_run and not args.internal:
+            get_processing_service().load(background=False)
 
         # Execute requested operation
         success = True
@@ -849,6 +857,12 @@ def main():
                 success = perform_quality_assessment(config, args.session, args.report)
             else:
                 success = run_complete_workflow(config, args.session, args.force, args.dry_run)
+
+        # Nothing switched engines: say why, and how to do what is left with Galileo's own functions.
+        reason = get_processing_service().take_failure()
+        if reason:
+            print(f"{SIRIL_FAILED_MARKER}{reason}\nRun again with --internal to use Galileo's own processing.",
+                  flush=True)
 
         if success:
             logger.info("Auto-calibration operation completed successfully")

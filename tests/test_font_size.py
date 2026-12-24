@@ -50,9 +50,11 @@ def test_tc_ui_040_font_size_is_saved_and_styles_the_interface(database):
 
 @pytest.mark.requirement("TC-UI-040")
 @pytest.mark.priority("P2")
-def test_tc_ui_040_font_size_waits_for_submit(database):
-    """UI-040: changing the value redraws nothing until the user submits it."""
+def test_tc_ui_040_font_size_applies_once_the_box_settles(database):
+    """UI-040: there is no Submit button; the screens are redrawn once the value stops changing."""
     from unittest.mock import MagicMock
+
+    from PySide6 import QtCore
 
     from galileo.ui.app_window import AppWindow
 
@@ -62,21 +64,24 @@ def test_tc_ui_040_font_size_waits_for_submit(database):
     page = AppWindow._build_general_settings_page(window)
     spin = page.findChild(QtWidgets.QSpinBox)
     buttons = {b.text(): b for b in page.findChildren(QtWidgets.QPushButton)}
-    submit = buttons["Submit"]
-    assert not submit.isEnabled()
+    assert set(buttons) == {"Reset to default"}
 
+    def settle():
+        timer = page.findChild(QtCore.QTimer)
+        assert timer.isActive()
+        timer.stop()
+        timer.timeout.emit()
+
+    spin.setValue(fonts.default_size() + 4)
     spin.setValue(fonts.default_size() + 5)
-    assert submit.isEnabled()
     assert fonts.size() == fonts.default_size()
     window._apply_font_size.assert_not_called()
 
-    submit.click()
+    settle()
     assert fonts.size() == fonts.default_size() + 5
-    assert not submit.isEnabled()
     window._apply_font_size.assert_called_once_with()
 
     buttons["Reset to default"].click()
-    assert fonts.size() == fonts.default_size() + 5      # only the box has changed
-    submit.click()
+    settle()
     assert fonts.size() == fonts.default_size()
     assert app is not None

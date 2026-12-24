@@ -109,15 +109,19 @@ How the preview is displayed. None of these change what is saved. A one-shot-col
 
 Shows the preview in colour by debayering the camera's mosaic. It is ticked automatically when the camera reports a Bayer pattern; tick or untick it yourself to override. If the camera reports no pattern but you tick it, the pattern saved on Equipment › Camera is used (wrong colours mean that pattern is wrong). Only the preview changes — statistics, the histogram and **Save Frame** keep the camera's raw data. A large frame is shown at half resolution while it fits the window, which is much quicker to draw; zoom in (**1:1** or **+**) and it is redrawn with every pixel.
 
-## Subtract dark
+## Calibrate
 
-Subtracts the Library's dark master from the preview, from the frames added to a Live Stack or mosaic, and from the frame given to the solver (Annotate), when one exists for this camera and optics. A master matches when it was made with the same telescope and camera, at the same binning and an exposure within 1% of the frame's. The newest match is used; the status line says which master was applied, or why none was (no match, a different frame size, or no frame yet). Each frame filed in the Library or saved with **Save Frame** stays raw, as do its statistics and histogram. A stack is different: it is built from dark-subtracted frames, so its statistics, **Save Stack** and saving the stack to the Library carry the subtraction, recorded in its `DARKMAST` header so the Library does not calibrate the dark off a second time. Whether a run's stack subtracts darks is decided when the run starts. The setting lasts for the session.
+Calibrates with the Library's master frames. The preview and the frame given to the solver (Annotate) have the matching dark master taken off; frames added to a Live Stack or mosaic also have it taken off and are then divided by the matching flat (same camera, optics, filter and binning), if there is one. A dark matches when it was made with the same telescope and camera, at the same binning and an exposure within 1% of the frame's. The newest match is used; the status line says which dark was applied, or why none was (no match, a different frame size, or no frame yet). Without a matching dark, nothing is applied, flat included. Each frame filed in the Library or saved with **Save Frame** stays raw, as do its statistics and histogram. A stack is different: it is built from calibrated frames, so its statistics, **Save Stack** and saving the stack to the Library carry the calibration, recorded in its `DARKMAST` and `FLATMAST` headers so the Library does not calibrate it a second time. Whether a run's stack is calibrated is decided when the run starts. The setting lasts for the session.
 
-The label beside it reads **Dark available** or **No dark available** for the optics and camera selected at the top of the window and the **Exposure** set above (at the capture's binning, 1x1 unless set otherwise); hold the pointer over it to see which master matches. The box is ticked for you when one is available and unticked when none is. You can override it either way, and your choice is kept for that combination of optics, camera, exposure and binning until Galileo is closed.
+The label beside it says which masters were detected for the optics and camera selected at the top of the window and the **Exposure** and **Filter** set above (at the capture's binning, 1x1 unless set otherwise): **Dark and flat available**, **Dark available, no flat**, **Flat available, no dark** or **No dark or flat available**. Hold the pointer over it to see which masters match. The box is ticked for you when a dark is available and unticked when none is; a flat alone does not tick it, since a flat is only applied along with a dark. You can override it either way, and your choice is kept for that combination of optics, camera, exposure and binning until Galileo is closed.
 
 ## Live Stack
 
-Builds the frames of one **Capture** into a single image instead of each replacing the last: each frame is aligned to the first and added to a running mean, so the preview, statistics and histogram improve as the run goes on. Needs a run of several frames. Each frame still goes to the Library on its own; use **Save Stack** for the stacked image.
+Builds the frames of one **Capture** into a single image instead of each replacing the last: each frame is aligned to the first and added to a running mean, so the preview, statistics and histogram improve as the run goes on. Needs a run of several frames. Each frame still goes to the Library on its own, raw; use **Save Stack** for the stacked image.
+
+A colour camera's frames are debayered first, so the stack is in colour. With **Calibrate** ticked, each frame is also calibrated (see **Calibrate**).
+
+Siril aligns the frames when it is in use, else Galileo does (**Options > Processing**). Stacking never holds up the next exposure: if frames arrive faster than they can be stacked, some are skipped. The line under the picture says how many were skipped or could not be aligned. Siril leaves out a frame it cannot align (cloud, too few stars); Galileo's own alignment falls back to shifting it. If Siril stops and will not restart, a new stack is started with Galileo's own functions and the line says so.
 
 ## Portrait / Landscape
 
@@ -190,6 +194,12 @@ Moves the connected rotator to the **Rotation** angle. If no rotator is connecte
 ## Annotate
 
 Labels catalogued stars and deep-sky objects on the preview. It plate-solves the displayed frame and overlays a circle and name at each object found, using Galileo's bundled catalogs. Needs a solver configured in Options › Solve. While on, **Save Frame** and **Save Stack** write the annotated view as a PNG instead of the raw FITS, and annotated frames are never added to the Library. Press again to turn it off.
+
+## Photometry
+
+Shown only while the VSTarget plugin is installed and enabled.
+
+Labels the **variable stars** in the frame (orange, with their type) and the AAVSO **comparison stars** (blue, with their V magnitude; "115" on a chart is magnitude 11.5). It plate solves the frame as **Annotate** does, sharing the solution, then looks the stars up online, so it needs the internet and the VSTarget plugin. If AAVSO's variable star server does not answer, VizieR's copy of the catalogue is used, which may be a little older; the line by the buttons says so. Long Gaia names are cut to their last four digits (`Gaia …2000`). Both buttons can be on together; a star that Photometry labels then shows only that label, not its catalog name from Annotate too. As with Annotate, **Save Frame** and **Save Stack** then write the labelled picture as a PNG. Press again to turn it off.
 
 ## Crosshair
 

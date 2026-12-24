@@ -1,7 +1,7 @@
 <!-- order: 95 -->
 # Solve settings
 
-How Galileo runs the plate solver on the current Pier. Plate solving works out exactly where an image is pointing by matching its stars against a catalog. Galileo has ASTAP built in; tetra3, astrometry.net (local and the nova.astrometry.net web service) and Skyshot are plugins you install under Options › Plugins. These are saved per Pier; press **Save** to keep them. They apply to solves from the Solve screen, the Imaging screen's Annotate, and sequences.
+How Galileo runs the plate solver on the current Pier. Plate solving works out exactly where an image is pointing by matching its stars against a catalog. Galileo has ASTAP built in; tetra3, astrometry.net (local and the nova.astrometry.net web service) and Skyshot are plugins you install under Options › Plugins. These are saved per Pier; each change is saved as you make it. They apply to solves from the Solve screen, the Imaging screen's Annotate, and sequences.
 
 ## Solver
 

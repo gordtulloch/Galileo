@@ -14,6 +14,7 @@ of the V-curve as it is measured. The last picture stays readable after the run 
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -111,14 +112,15 @@ class EngineAutofocus:
             if event.payload.get("confirm"):
                 picture.update(phase="confirming", message="Confirming at the best position…")
             else:
-                hfr = float(event.payload.get("hfr", 0.0) or 0.0)
+                hfr = event.payload.get("hfr")
                 position = event.payload.get("position")
                 picture["done"] = picture.get("done", 0) + 1
-                if hfr == hfr and abs(hfr) != float("inf"):      # a frame with no stars measures NaN, which isn't JSON
+                if hfr is not None and math.isfinite(hfr):       # a frame with no value adds no point
                     picture["points"].append([position, round(hfr, 3)])
                     note = f"Point {picture['done']} of {picture['steps']}: HFR {hfr:.2f} at {position}"
                 else:
-                    note = f"Point {picture['done']} of {picture['steps']}: no stars found at {position}"
+                    why = event.payload.get("reason") or "no stars found"
+                    note = f"Point {picture['done']} of {picture['steps']}: {why} at {position}"
                 picture.update(step=picture["done"], message=note)
             self._publish(pier)
             progress(picture["message"], (picture["step"] / picture["steps"]) if picture["steps"] else None)

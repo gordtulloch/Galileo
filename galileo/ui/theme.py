@@ -379,7 +379,11 @@ class ThemeManager:
         {ps} QWidget[pictureViews="true"] QAbstractItemView, {ps} QWidget[pictureViews="true"] QTextEdit,
         {ps} QWidget[pictureViews="true"] QPlainTextEdit {{ background: transparent; }}
         {ps} QWidget[pictureViews="true"] QAbstractItemView {{ alternate-background-color: rgba(255, 255, 255, 10); }}
-        {ps} QWidget[pictureViews="true"] QHeaderView {{ background: {p['surface']}; }}
+        {ps} QWidget[pictureViews="true"] QHeaderView,
+        {ps} QWidget[pictureViews="true"] QTableCornerButton::section {{ background: transparent; }}
+        {ps} QWidget[pictureViews="true"] QHeaderView::section {{
+            background: transparent; border: none; border-bottom: 1px solid {p['border']}; padding: 3px 6px;
+        }}
         {ps} QPlainTextEdit#LogPane {{ background: {p['surface_alt']}; }}
         {ps} QFrame#DeviceSlotPanel {{ background: {p['surface']}; }}
         /* Equipment screens: panels and tables show the picture; fields, lists that drop down and buttons stay solid. */

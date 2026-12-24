@@ -284,35 +284,30 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
             file_paths = [f.fitsFileName for f in files if f.fitsFileName]
 
             if progress_callback:
-                progress_callback(20, 100, "Creating master frame with internal stacking...")
+                progress_callback(20, 100, "Creating master frame...")
 
             # Flats carry their own bias and thermal signal: take it out before stacking, so the master
             # flat is purely the illumination pattern. Light calibration is told (FLATCORR) not to
             # subtract the flat-dark a second time.
-            flat_correction = None
-            work_dir = None
+            correction = None
             if cal_type.lower() == 'flat':
-                found = self._find_flat_correction(session)
-                if found is None:
+                correction = self._find_flat_correction(session)
+                if correction is None:
                     logger.warning("No flat-dark or bias master matches flat session %s; its flats are stacked "
                                    "uncorrected. Create the flat-dark/bias masters first and use Force to redo it.",
                                    session_id)
-                else:
-                    import tempfile
-                    work_dir = tempfile.mkdtemp(prefix="galileo_flats_")
-                    copies = self._calibrated_flat_copies(file_paths, found[0], work_dir)
-                    if copies:
-                        file_paths, flat_correction = copies, found
-                        logger.info("Flats for session %s are calibrated with the %s master %s before stacking",
-                                    session_id, found[1], os.path.basename(found[0]))
 
-            # Create master frame using internal sigma-clipped stacking
-            try:
-                success = self._create_master_sigma_clip(file_paths, output_path, cal_type, progress_callback)
-            finally:
-                if work_dir:
-                    import shutil
-                    shutil.rmtree(work_dir, ignore_errors=True)
+            from galileo.processing import MasterRequest, get_processing_service
+
+            result = get_processing_service().combine_master(
+                MasterRequest(files=file_paths, output_path=output_path, kind=cal_type,
+                              correction_path=correction[0] if correction else None),
+                progress_callback)
+            success = result.success
+            flat_correction = correction if result.flat_corrected else None
+            if flat_correction:
+                logger.info("Flats for session %s were calibrated with the %s master %s before stacking",
+                            session_id, flat_correction[1], os.path.basename(flat_correction[0]))
 
             if not success or not os.path.exists(output_path):
                 logger.error(f"Failed to create master {cal_type} frame")

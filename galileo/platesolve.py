@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import os
 import math
 import time
 from collections.abc import Awaitable, Callable
@@ -46,6 +47,32 @@ BACKENDS = {
 def all_backends() -> dict[str, str]:
     """``{key: label}`` of the built-in solver (ASTAP) plus those enabled plugins have added (PLUG-220)."""
     return {**BACKENDS, **SolverBackendRegistry.offered()}
+
+
+def advise_if_no_solver() -> bool:
+    """PLT-095: tell the user, once ever, to install a solver when there is none: no ASTAP and no plugin solver.
+    Call it after plugins have loaded. ``True`` if they were told."""
+    from galileo import settings_store
+    from galileo.notices import WARNING, notices_enabled, post_notice
+
+    if SolverBackendRegistry.offered() or not notices_enabled():
+        return False
+    if settings_store.get_setting("solver", "told_no_solver") or _astap_present():
+        return False
+    post_notice("platesolve.no_solver", "No plate solver found",
+                "For plate solving and centring, install ASTAP and a star database (both free, hnsky.org/astap.htm), "
+                "or a solver plugin from Options > Plugins.", WARNING)
+    settings_store.set_setting("solver", "told_no_solver", True)
+    return True
+
+
+def _astap_present() -> bool:
+    """ASTAP where Galileo looks for it, or at a path saved for some Pier."""
+    from galileo.library.models.solver_settings import SolverSettingsRecord
+
+    if PlateSolver(backend="astap").is_available():
+        return True
+    return any(r.executable and os.path.isfile(r.executable) for r in SolverSettingsRecord.select())
 
 
 # ---------------------------------------------------------------------------

@@ -124,8 +124,13 @@ def _run_session(history, guider=None, frame_type="Light"):
     from tests.test_ses_exec import FakeImaging, make_context
     from galileo.session_exec import SessionExecutor
 
+    stars = np.random.default_rng(1).normal(100, 5, (128, 128))
+    yy, xx = np.mgrid[-6:7, -6:7]
+    for y, x in ((30, 30), (40, 90), (90, 45), (95, 100)):
+        stars[y - 6:y + 7, x - 6:x + 7] += 3000 * np.exp(-(yy ** 2 + xx ** 2) / 6.0)
+
     class _Imaging(FakeImaging):
-        current_frame = np.random.default_rng(1).normal(100, 5, (64, 64))
+        current_frame = stars
 
     log: list = []
     ctx, _ = make_context(log)

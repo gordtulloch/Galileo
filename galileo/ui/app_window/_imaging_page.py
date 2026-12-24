@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from galileo.ui.dark_label import show_dark_availability
+from galileo.ui.dark_label import show_calibration_availability
 from galileo.ui.qt_helpers import layout_widget
 from typing import TYPE_CHECKING, Any
 
@@ -273,15 +273,15 @@ class AppWindowImagingPageMixin:
             "statistics, the histogram and saved frames keep the raw data.")
         view_form.addRow(debayer_check)
 
-        subtract_dark_check = QCheckBox("Subtract dark")
+        subtract_dark_check = QCheckBox("Calibrate")
         subtract_dark_check.setToolTip(
-            "Subtract the Library's dark master from the preview when one exists for this camera and "
-            "optics, at the same exposure and binning. The status line says which master was used, or why "
-            "none was. Applies to the preview, to Live Stack and mosaic stacks, and to the frame given to the solver "
-            "(Annotate); each frame saved on its own stays raw. "
-            "Ticked for you when a matching master is available; your own choice is kept for that setup.")
+            "Calibrate with the Library's master frames for this camera and optics. The preview and the frame "
+            "given to the solver (Annotate) have the matching dark (same exposure and binning) taken off; Live Stack "
+            "and mosaic stacks are also divided by the matching flat. The status line says which dark was used, or "
+            "why none was. Each frame saved on its own stays raw. Ticked for you when a matching dark is available; "
+            "your own choice is kept for that setup.")
         dark_available_label = QLabel()
-        dark_available_label.setProperty("helpKey", "subtract dark")
+        dark_available_label.setProperty("helpKey", "calibrate")
         dark_row = QHBoxLayout()
         dark_row.addWidget(subtract_dark_check)
         dark_row.addWidget(dark_available_label)
@@ -436,6 +436,13 @@ class AppWindowImagingPageMixin:
             "PNG in place of the raw FITS (IMG-210); annotated frames are never added to the "
             "Library, whichever way a frame reaches it (IMG-220)."
         )
+        photometry_btn = QPushButton("Photometry")
+        photometry_btn.setCheckable(True)
+        photometry_btn.setEnabled(False)
+        photometry_btn.setToolTip(
+            "Label the variable stars and AAVSO comparison stars in the frame (IMG-270): plate-solves it, as "
+            "Annotate does, and looks them up online. Needs the VSTarget plugin."
+        )
         framing_btn = QPushButton("Framing…")
         framing_btn.setToolTip("Open the Framing Assistant against the selected optical train: compute the "
                                "field of view, or define and run a mosaic grid directly from this tab "
@@ -490,6 +497,7 @@ class AppWindowImagingPageMixin:
         zoom_toolbar.insertWidget(0, darks_btn)
         zoom_toolbar.insertWidget(0, flats_btn)
         zoom_toolbar.insertWidget(0, framing_btn)
+        zoom_toolbar.insertWidget(0, photometry_btn)
         zoom_toolbar.insertWidget(0, annotate_btn)
         content_layout.addLayout(zoom_toolbar)
         content_layout.addWidget(preview_view, 1)
@@ -574,11 +582,12 @@ class AppWindowImagingPageMixin:
                     widget.setVisible(True)
             # Move Annotate / Framing / Flats / Darks between the zoom toolbar (landscape)
             # and the Tools panel under View (portrait — IMG-120).
-            for btn in (annotate_btn, framing_btn, flats_btn, darks_btn, refocus_btn):
+            for btn in (annotate_btn, photometry_btn, framing_btn, flats_btn, darks_btn, refocus_btn):
                 zoom_toolbar.removeWidget(btn)
                 tools_group_layout.removeWidget(btn)
             if portrait:
                 tools_group_layout.addWidget(annotate_btn)
+                tools_group_layout.addWidget(photometry_btn)
                 tools_group_layout.addWidget(framing_btn)
                 tools_group_layout.addWidget(flats_btn)
                 tools_group_layout.addWidget(darks_btn)
@@ -589,8 +598,10 @@ class AppWindowImagingPageMixin:
                 zoom_toolbar.insertWidget(0, darks_btn)
                 zoom_toolbar.insertWidget(0, flats_btn)
                 zoom_toolbar.insertWidget(0, framing_btn)
+                zoom_toolbar.insertWidget(0, photometry_btn)
                 zoom_toolbar.insertWidget(0, annotate_btn)
                 tools_group.setVisible(False)
+            _sync_photometry_button()       # moving a button between layouts shows it again
             dock_panel.setVisible(portrait)
             # Landscape: dock is hidden, so left_column collapses to just Settings'
             # fixed width and content (stretch 1) takes the rest. Portrait: content is
@@ -812,7 +823,7 @@ class AppWindowImagingPageMixin:
             _render_stretch_preview()
 
         dark_choice: dict = {"setup": None}      # (telescope, camera, exposure, binning) the dark label describes
-        dark_overrides: dict = {}                # that setup -> the user's own tick/untick of Subtract dark
+        dark_overrides: dict = {}                # that setup -> the user's own tick/untick of Calibrate
 
         def _dark_rig() -> tuple:
             """Telescope and camera names as saved frames carry them. Not ``_imaging_frame_context``,
@@ -833,13 +844,13 @@ class AppWindowImagingPageMixin:
 
         def _refresh_dark_available(*_args) -> None:
             """Say whether a dark master matches the optics, camera and Exposure now set, and tick
-            Subtract dark to match unless the user has chosen otherwise for that setup. Leaves the
+            Calibrate to match unless the user has chosen otherwise for that setup. Leaves the
             status line alone, so a capture's countdown is not overwritten."""
             service = _current_service()
             telescope, instrument = _dark_rig()
             exposure, binning = exposure_spin.value(), bin_x_spin.value()
-            available = show_dark_availability(dark_available_label, telescope, instrument, exposure,
-                                               binning, binning)
+            available = show_calibration_availability(dark_available_label, telescope, instrument, exposure,
+                                                      filter_combo.currentText().strip(), binning, binning)
             dark_choice["setup"] = (telescope, instrument, exposure, binning)
             wanted = dark_overrides.get(dark_choice["setup"], available)
             subtract_dark_check.blockSignals(True)
@@ -878,14 +889,14 @@ class AppWindowImagingPageMixin:
                 _render_stretch_preview(service)
 
         def _refresh_annotate_status(service) -> None:
-            if not service.annotate_enabled:
+            if not service.overlay_wanted:
                 annotate_status.setText("")
             elif service._annotated_frame is service.current_frame and service.annotated_preview is not None:
                 annotate_status.setText(service.annotate_note)
             elif service._annotated_frame is service.current_frame:
                 annotate_status.setText(service.annotate_note or "No catalogued objects found.")
             else:
-                annotate_status.setText("Frame changed — click Annotate again to re-solve.")
+                annotate_status.setText("Frame changed — click Annotate or Photometry again to re-solve.")
 
         # Debayer + stretch takes seconds on a large frame, so it renders on a worker thread
         # (numpy releases the GIL, so a thread is enough — NFR-PERF-020).
@@ -905,23 +916,43 @@ class AppWindowImagingPageMixin:
 
         preview_view.on_zoom = lambda: _sync_resolution(_current_service())
 
+        def _sync_photometry_button() -> None:
+            """Only there while a plugin (VSTarget) can label the stars; plugins come and go at run time."""
+            from galileo.annotate import has_photometry_source
+            available = has_photometry_source()
+            if not available and photometry_btn.isChecked():
+                photometry_btn.setChecked(False)
+            photometry_btn.setVisible(available)
+
+        class _OnShow(QObject):
+            def eventFilter(self, _watched, event) -> bool:
+                if event.type() == QEvent.Type.Show:
+                    _sync_photometry_button()
+                return False
+
+        page.installEventFilter(_OnShow(page))
+
         def _start_annotate(service) -> None:
             from galileo.observatory import make_pier_solver
             solver = make_pier_solver(self._current_pier)
             annotate_status.setText("Solving…")
             annotate_btn.setEnabled(False)
+            photometry_btn.setEnabled(False)
             thread = _AnnotateThread(service, solver, page)
 
             def _on_done() -> None:
                 annotate_btn.setEnabled(service.current_frame is not None)
+                photometry_btn.setEnabled(service.current_frame is not None)
                 if service is _current_service():
                     _refresh_preview(service)
                     if service.save_preview is None:
                         # Nothing to show or save — don't leave the toggle on for a dead overlay
                         # (the IMG-050 mistake this feature must not repeat).
-                        annotate_btn.setChecked(False)
-                        service.set_annotate_enabled(False)
-                        _refresh_annotate_status(service)
+                        note = service.annotate_note
+                        for button in (annotate_btn, photometry_btn):
+                            button.setChecked(False)
+                        service.set_overlays(annotate=False, photometry=False)
+                        annotate_status.setText(note)          # say why there is nothing to show
 
             thread.done.connect(_on_done, Qt.ConnectionType.QueuedConnection)
             thread.finished.connect(lambda: annotate_threads.discard(thread))
@@ -929,23 +960,26 @@ class AppWindowImagingPageMixin:
             annotate_threads.add(thread)
             thread.start()
 
-        def _annotate_toggled(checked: bool) -> None:
+        def _overlay_toggled(_checked: bool) -> None:
             service = _current_service()
-            service.set_annotate_enabled(checked)
-            if not checked:
+            annotate, photometry = annotate_btn.isChecked(), photometry_btn.isChecked()
+            if (annotate, photometry) == (service.annotate_enabled, service.photometry_enabled):
+                return
+            service.set_overlays(annotate=annotate, photometry=photometry)
+            if not service.overlay_wanted:
                 _refresh_preview(service)
                 return
             if service.current_frame is None:
                 annotate_status.setText("Capture or load a frame first.")
                 annotate_btn.setChecked(False)
-                service.set_annotate_enabled(False)
-                return
-            if service._annotated_frame is service.current_frame and service.annotated_preview is not None:
-                _refresh_preview(service)   # already solved for this frame — nothing to redo
+                photometry_btn.setChecked(False)
+                service.set_overlays(annotate=False, photometry=False)
                 return
             _start_annotate(service)
 
-        annotate_btn.toggled.connect(_annotate_toggled)
+        annotate_btn.toggled.connect(_overlay_toggled)
+        photometry_btn.toggled.connect(_overlay_toggled)
+        _sync_photometry_button()
 
         def _render_stretch_preview(service=None) -> None:
             service = service or _current_service()
@@ -973,6 +1007,8 @@ class AppWindowImagingPageMixin:
         subtract_dark_check.toggled.connect(_subtract_dark_toggled)
         subtract_dark_check.clicked.connect(_subtract_dark_clicked)
         exposure_spin.valueChanged.connect(_refresh_dark_available)
+        bin_x_spin.valueChanged.connect(_refresh_dark_available)
+        filter_combo.currentTextChanged.connect(_refresh_dark_available)    # flats go by filter
 
         def _toggle_orientation(_checked: bool = False) -> None:
             service = _current_service()
@@ -1139,7 +1175,7 @@ class AppWindowImagingPageMixin:
             "quantity": quantity_spin, "gain": gain_spin, "offset": offset_spin, "bin_x": bin_x_spin, "bin_y": bin_y_spin, "auto_save": auto_save_check,
             "target_temp": target_temp_spin, "cooler_check": cooler_check,
             "more_button": more_btn, "more_menu": more_menu, "capture_button": capture_btn, "loop_button": loop_btn, "stop_button": stop_capture_btn, "status": status_label,
-            "annotate_button": annotate_btn, "annotate_status": annotate_status,
+            "annotate_button": annotate_btn, "photometry_button": photometry_btn, "annotate_status": annotate_status,
             "object_edit": object_edit, "nudge_group": nudge_group, "nudge_dialog": nudge_dialog, "mount_actions": mount_action_buttons, "emergency_stop": emergency_stop_btn, "mount_ops": mount_ops, "mount_control_btn": mount_control_btn, "nudge_buttons": nudge_dir_buttons, "nudge_stop": nudge_stop_btn,
             "nudge_rate": nudge_rate_combo,
             "nudge_state": nudge_state,
@@ -1172,6 +1208,7 @@ class AppWindowImagingPageMixin:
             _apply_orientation(service)
             save_frame_btn.setEnabled(service.current_frame is not None)
             annotate_btn.setEnabled(service.current_frame is not None)
+            photometry_btn.setEnabled(service.current_frame is not None)
             _paint_session_status(key)
             # A flats run reports its own frames (CAL-110), unless a capture or a session owns the line.
             if (service.status_text and self._imaging_capture_threads.get(key) is None
@@ -1286,10 +1323,12 @@ class AppWindowImagingPageMixin:
             _apply_orientation(service)
             save_frame_btn.setEnabled(service.current_frame is not None)
             save_stack_btn.setEnabled(service.stack_frame_count > 0)
-            annotate_btn.blockSignals(True)
-            annotate_btn.setChecked(service.annotate_enabled)
-            annotate_btn.blockSignals(False)
+            for button, on in ((annotate_btn, service.annotate_enabled), (photometry_btn, service.photometry_enabled)):
+                button.blockSignals(True)
+                button.setChecked(on)
+                button.blockSignals(False)
             annotate_btn.setEnabled(service.current_frame is not None)
+            photometry_btn.setEnabled(service.current_frame is not None)
             running = self._imaging_capture_threads.get(key) is not None
             capture_btn.setEnabled(not running)
             loop_btn.setEnabled(not running)
@@ -1354,7 +1393,7 @@ class AppWindowImagingPageMixin:
                 )
                 return
             if self._imaging_filter_threads.get(key) is not None:
-                self._window.statusBar().showMessage("Wait for the filter wheel to finish moving.", 4000)
+                self._window.statusBar().showMessage("Wait for the filter wheel and focuser to finish moving.", 4000)
                 return
             if self._imaging_capture_threads.get(key) is not None:
                 self._window.statusBar().showMessage("A capture is already running on this Pier.", 4000)
@@ -1427,6 +1466,7 @@ class AppWindowImagingPageMixin:
                 save_frame_btn.setEnabled(service.current_frame is not None)
                 save_stack_btn.setEnabled(service.stack_frame_count > 0)
                 annotate_btn.setEnabled(service.current_frame is not None)
+                photometry_btn.setEnabled(service.current_frame is not None)
 
             def _end_capture(restarting: bool = False) -> None:
                 self._imaging_capture_threads.pop(key, None)

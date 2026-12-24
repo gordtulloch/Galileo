@@ -89,11 +89,13 @@ def assemble_context(
         return get_autofocus_params(pier), get_filter_offset_steps(pier)
 
     def make_autofocus():
+        from galileo.dark_master import rig_names
         from galileo.autofocus import AutofocusService
         params, offsets = autofocus_inputs()
         service = AutofocusService(
             camera=camera, focuser=focuser, exposure_s=params.exposure_s, binning=params.binning,
-            backlash_compensation=params.backlash_compensation, pier_key=key, filter_offsets=offsets)
+            backlash_compensation=params.backlash_compensation, pier_key=key, filter_offsets=offsets,
+            step_size=params.step_size, settle_s=params.settle_s, rig=rig_names(pier, camera))
         service._current_position = int(getattr(focuser, "position", 0) or 0)
         return ConfiguredAutofocus(service, params.step_size, params.num_points)
 
@@ -108,7 +110,8 @@ def assemble_context(
             return
         from galileo.autofocus import AutofocusService
         service = AutofocusService(
-            focuser=focuser, backlash_compensation=params.backlash_compensation, filter_offsets=offsets)
+            focuser=focuser, backlash_compensation=params.backlash_compensation, filter_offsets=offsets,
+            step_size=params.step_size, settle_s=params.settle_s)
         service._current_position = int(getattr(focuser, "position", 0) or 0)
         await service.apply_filter_offset(from_filter, to_filter)
 
