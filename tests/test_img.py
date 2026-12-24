@@ -1425,6 +1425,7 @@ async def test_tc_img_160_capture_stacks_into_the_buffer_instead_of_replacing_it
     # The buffer holds the stack, so the preview, statistics and histogram all follow it.
     assert service.current_frame is service.stacker.result or \
         pytest.approx(float(service.current_frame.sum())) == float(service.stacker.result.sum())
+    service.wait_for_display()
     assert service.current_preview is not None
     assert service.get_frame_stats()["max"] == pytest.approx(1000.0, rel=1e-3), "stars kept their brightness"
 
@@ -1955,6 +1956,7 @@ async def test_tc_img_180_live_stacked_mosaic_composites_panes_into_one_canvas(i
     assert canvas[10:20, 0:10].mean() == pytest.approx(20.0)
     assert canvas[0:10, 10:20].mean() == pytest.approx(30.0)
     assert canvas[0:10, 0:10].mean() == pytest.approx(40.0)
+    imaging_service.wait_for_display()
     assert imaging_service.current_preview is not None
     assert imaging_service.mosaic_stacker.frames == 4
     assert imaging_service.stack_frame_count == 4
@@ -3216,3 +3218,51 @@ def test_tc_img_150_auto_save_choice_is_remembered(window):
     window._imaging_ui["auto_save"].setChecked(True)
     page = window._build_imaging_page()
     assert window._imaging_ui["auto_save"].isChecked()
+
+
+@pytest.mark.requirement("TC-IMG-110")
+@pytest.mark.priority("MVP")
+async def test_tc_img_110_large_colour_frame_is_previewed_at_half_size_until_zoomed_in():
+    """IMG-110: a large colour frame is debayered at half resolution for the fitted view and in full when
+    zoomed in; the raw frame is the same either way."""
+    import numpy as np
+    from galileo.ui.imaging import HALF_PREVIEW_OVER_PIXELS, ImagingService
+    raw = np.full((100, HALF_PREVIEW_OVER_PIXELS + 2), 500, dtype=np.uint16)
+    camera = MagicMock()
+    camera.start_exposure = AsyncMock()
+    camera.get_image_array = AsyncMock(return_value=raw)
+    camera.get_bayer_pattern = AsyncMock(return_value="RGGB")
+    service = ImagingService(camera=camera)
+
+    await service.capture_and_preview(duration=1.0)
+    assert service.current_preview.shape == (50, raw.shape[1] // 2, 3) and service.display_scale == 2
+    assert service.debayer_note == "Debayered (RGGB)."
+
+    assert service.set_full_resolution(True)
+    assert service.apply_preview(service.render_preview())
+    assert service.current_preview.shape == (*raw.shape, 3) and service.display_scale == 1
+    assert service.current_frame is raw
+
+
+@pytest.mark.requirement("TC-IMG-110")
+@pytest.mark.priority("MVP")
+def test_tc_img_110_half_size_preview_keeps_the_frame_size_in_the_view():
+    """IMG-110: a reduced preview occupies the frame's own size in the view, so zoom and pan are unaffected,
+    and only zooming in past it asks for every pixel."""
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    import numpy as np
+    from galileo.ui._image_view import ImagePreviewView
+
+    view = ImagePreviewView()
+    view.resize(300, 300)
+    view.show_array(np.zeros((200, 300, 3), dtype=np.uint8), 2)
+    assert (view.sceneRect().width(), view.sceneRect().height()) == (600, 400)
+    assert not view.needs_full_resolution(), "fitted"
+    view.actual_size()
+    assert view.needs_full_resolution()
+    view.zoom(0.1)
+    assert not view.needs_full_resolution(), "zoomed far out"
+    assert app is not None

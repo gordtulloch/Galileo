@@ -736,6 +736,7 @@ Kasa smart-plug/power-strip control and generic HTTP relay-board control are, li
 | `NFR-PERF-010` | MVP | SDD Sec 7: `galileo.ui.imaging` (Section 4.5) rendering pipeline; verified by performance test, not a design-time guarantee any single module line can assert | Test | `TC-NFR-PERF-010` |
 | `NFR-PERF-020` | MVP | SDD Sec 2.3 `Concurrency Model` | Test | `TC-NFR-PERF-020` |
 | `NFR-PERF-030` | MVP | SDD Sec 7: Cross-cutting outcome of the `ProcessPoolExecutor` CPU-work isolation (Section 2.3) and per-session progress persistence (`galileo.session_exec`, Section 4.6) not leaking state across long runs; verified by soak test | Test | `TC-NFR-PERF-030` |
+| `NFR-PERF-040` | MVP | SDD 4.5 `galileo.ui.imaging` (`galileo.frame_display`) | Test | `TC-NFR-PERF-040` |
 
 ### `NFR-REL` — Reliability
 

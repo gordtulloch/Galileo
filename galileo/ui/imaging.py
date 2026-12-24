@@ -10,13 +10,15 @@ import datetime
 import inspect
 import logging
 import math
+import threading
 import time
 from pathlib import Path
 
-from galileo.core.compute import run_cpu
+from galileo.core.compute import run_cpu, run_cpu_sync
 from galileo.dark_master import dark_for_frame, subtract
 from galileo.current_object import safe_file_stem
-from galileo.debayer import BAYER_PATTERNS, DEFAULT_PATTERN, debayer
+from galileo.debayer import BAYER_PATTERNS, DEFAULT_PATTERN, debayer, superpixel
+from galileo.frame_display import display_queue
 from galileo.histogram_stretch import Source, StretchParams, autostretch, prepare, render
 from galileo.livestack import LIVE_STACK_MIN_FRAMES, LiveStacker, MosaicStacker
 
@@ -92,6 +94,10 @@ def exact_object_match(objects, name: str):
             return obj
     return None
 
+#: A colour frame whose longer side is over this many pixels is previewed at half resolution until the
+#: view is zoomed in (IMG-110). Smaller frames debayer quickly enough to be done in full.
+HALF_PREVIEW_OVER_PIXELS = 2000
+
 
 class ImagingService:
     """Domain-layer service for the imaging tab; no PySide6 dependency."""
@@ -124,6 +130,12 @@ class ImagingService:
         self.debayer_override: bool | None = None
         self.fallback_bayer_pattern: str | None = None
         self.debayer_note: str = ""                # what the last preview did, for the UI to show
+        # Set while the view is zoomed in far enough to need every pixel (see HALF_PREVIEW_OVER_PIXELS).
+        self.full_resolution: bool = False
+        self._shown_frame = None                   # the frame current_preview was drawn from
+        self._display_seq = 0                      # newest frame asked to be displayed
+        self._displayed_seq = 0                    # newest one that has been
+        self._display_lock = threading.Lock()
         # The View > Subtract dark checkbox: when ticked and the Library holds a dark master for this
         # camera and optics (same exposure and binning), the preview shows the frame with it subtracted.
         # Preview-only, like debayering: current_frame, statistics, histogram and saved files stay raw.
@@ -234,7 +246,12 @@ class ImagingService:
         without a separate solve step first. Sets ``annotated_preview``/``last_solve``/
         ``annotate_note``; ``current_frame`` and ``current_preview`` are never touched."""
         from galileo.annotate import annotate_preview
+        await asyncio.to_thread(self.wait_for_display)
         frame, preview = self.current_frame, self.current_preview
+        if frame is not None and preview is not None and self._shown_frame is frame \
+                and preview.shape[:2] != frame.shape[:2]:
+            # The solution is in full-frame pixels, so the labels go on a full-resolution picture.
+            preview, _note = await asyncio.to_thread(self._render_preview, frame, True)
         if frame is None or preview is None:
             self.annotate_note = "Capture or load a frame first."
             return
@@ -396,9 +413,8 @@ class ImagingService:
                 if on_frame_start is not None:
                     on_frame_start(index, count)
                 try:
-                    # When stacking, it's the stack that gets shown and measured, not each sub.
                     await self.capture_and_preview(duration, filter_name, frame_type, gain=self.gain or None,
-                                                   offset=self.offset or None, analyse=not stacking)
+                                                   offset=self.offset or None, analyse=False)
                 except Exception:
                     if self.stop_requested:
                         break
@@ -407,8 +423,11 @@ class ImagingService:
                 self.last_sub_frame = self.current_frame
                 # The sub is what goes to the Library; the stack is kept separately and saved on request.
                 self._save_captured_frame(index)
+                # When stacking, it's the stack that gets shown and measured, not each sub.
                 if stacking:
                     await self._stack_current_frame()
+                else:
+                    await self._queue_new_frame()
                 self._announce_frame()
                 if on_frame_done is not None:
                     on_frame_done(index, count)
@@ -480,8 +499,7 @@ class ImagingService:
             if self.library_note:
                 status += f". {self.library_note}"
         self.status_text = status
-        await self._detect_bayer_pattern()
-        await self._analyse_current_frame()
+        await self._queue_new_frame()
         self._announce_frame()
 
     def _announce_frame(self) -> None:
@@ -591,9 +609,8 @@ class ImagingService:
                 if on_frame_start is not None:
                     on_frame_start(index, count)
                 try:
-                    # When stacking, it's the mosaic composite that gets shown and measured, not each pane's sub.
                     await self.capture_and_preview(duration, filter_name, frame_type, gain=self.gain or None,
-                                                   offset=self.offset or None, analyse=not stacking)
+                                                   offset=self.offset or None, analyse=False)
                 except Exception:
                     if self.stop_requested:
                         break
@@ -607,8 +624,11 @@ class ImagingService:
                     solve_tasks.append(asyncio.ensure_future(self._solve_mosaic_pane(
                         step.pane_index, self._dark_subtracted(self.current_frame, self._stack_dark),
                         (pane.ra_deg, pane.dec_deg), solver, solve_lock)))
+                # When stacking, it's the mosaic composite that gets shown and measured, not each pane's sub.
                 if stacking:
                     await self._stack_current_mosaic_pane(step.pane_index)
+                else:
+                    await self._queue_new_frame()
                 self._announce_frame()
                 if on_frame_done is not None:
                     on_frame_done(index, count)
@@ -666,7 +686,7 @@ class ImagingService:
             self.current_frame = canvas
             if self._stack_dark_name:
                 self._subtracted_stack = canvas
-            await self._analyse_current_frame()
+            self._queue_display(redraw=True)
             self._announce_frame()
 
     async def _settle_after_slew(self, seconds: float) -> None:
@@ -691,7 +711,8 @@ class ImagingService:
             self.current_frame = canvas
             if self._stack_dark_name:
                 self._subtracted_stack = canvas
-            await self._analyse_current_frame()
+            await self._detect_bayer_pattern()
+            self._queue_display(redraw=True)       # the canvas is the same array, filled further
 
     async def _stack_current_frame(self) -> None:
         """Add the frame just captured to the live stack and show the stack in its place."""
@@ -703,7 +724,8 @@ class ImagingService:
             self.current_frame = stacked
             if self._stack_dark_name:
                 self._subtracted_stack = stacked
-            await self._analyse_current_frame()
+            await self._detect_bayer_pattern()
+            self._queue_display()
 
     # --- The stack (IMG-160, IMG-180) --------------------------------------
 
@@ -1044,7 +1066,7 @@ class ImagingService:
         generation, frame, preview, note = rendered
         if frame is not self.current_frame or (generation != self._preview_generation and not superseded_ok):
             return False
-        self.current_preview, self.debayer_note = preview, note
+        self.current_preview, self.debayer_note, self._shown_frame = preview, note, frame
         return True
 
     def set_stretch(self, level: int, rebuild: bool = True) -> None:
@@ -1071,7 +1093,8 @@ class ImagingService:
         """What the preview on screen was stretched from, for its histogram. ``None`` until a frame
         has been rendered; never does the work itself, so it is safe on the UI thread."""
         cache = self._stretch_cache
-        if cache is None or cache[0][0] is not self.current_frame:
+        # While a newer frame is still being drawn, the histogram stays with the picture on screen.
+        if cache is None or (cache[0][0] is not self.current_frame and cache[0][0] is not self._shown_frame):
             return None
         return cache[1]
 
@@ -1096,8 +1119,10 @@ class ImagingService:
         false (e.g. just before a capture, which replaces it anyway).
         Anything else — ``None`` or a bad value — means a mono camera: no debayering."""
         pattern = (pattern or "").strip().upper()
-        self.bayer_pattern = pattern if pattern in BAYER_PATTERNS else None
-        self._preview_generation += 1
+        pattern = pattern if pattern in BAYER_PATTERNS else None
+        if pattern != self.bayer_pattern:        # asked at every capture, so only a change outdates a render
+            self.bayer_pattern = pattern
+            self._preview_generation += 1
         if rebuild:
             self._rebuild_preview()
 
@@ -1105,6 +1130,7 @@ class ImagingService:
         """Rebuild the 8-bit preview from ``current_frame``, debayered if asked to."""
         if self.current_frame is not None:
             self.current_preview, self.debayer_note = self._render_preview(self.current_frame)
+            self._shown_frame = self.current_frame
 
     # --- Dark subtraction ---------------------------------------------------
 
@@ -1172,22 +1198,28 @@ class ImagingService:
         self._dark_data = data
         return True
 
-    def _render_preview(self, data) -> tuple:
-        """``(preview, debayer note)`` for *data*: the 8-bit stretch, debayered if asked to."""
+    def _render_preview(self, data, full: bool | None = None) -> tuple:
+        """``(preview, debayer note)`` for *data*: the 8-bit stretch, debayered if asked to. A large
+        colour frame comes out at half resolution unless *full* (default: :attr:`full_resolution`)."""
         dark = self._dark_data if self.subtract_dark and data is not self._subtracted_stack else None
         if dark is not None and getattr(data, "shape", None) != dark.shape:
             dark = None
         pattern = (self.bayer_pattern or self.fallback_bayer_pattern or DEFAULT_PATTERN) \
             if self.debayer_enabled else None
         # Subtracting, debayering and counting are done once per frame, so moving the slider is quick.
-        inputs = (data, dark, pattern)
+        full = self.full_resolution if full is None else full
+        half = (pattern is not None and not full and getattr(data, "ndim", 0) == 2
+                and max(data.shape) > HALF_PREVIEW_OVER_PIXELS)
+        inputs = (data, dark, pattern, half)
         cache = self._stretch_cache
-        if cache is None or cache[0][0] is not data or cache[0][1] is not dark or cache[0][2] != pattern:
+        if cache is None or cache[0][0] is not data or cache[0][1] is not dark or cache[0][2:] != (pattern, half):
             shown, note = data, ""
             if dark is not None:
                 # Subtract on the raw mosaic, before debayering, as calibration does.
                 shown = subtract(shown, dark)
-            if pattern is not None:
+            if half:
+                shown, note = superpixel(shown, pattern), f"Debayered ({pattern})."
+            elif pattern is not None:
                 shown, note = self._debayered(shown)
             cache = self._stretch_cache = (inputs, prepare(shown), note)
         _inputs, source, note = cache
@@ -1208,8 +1240,84 @@ class ImagingService:
             run_cpu(_compute_stats, frame),
             asyncio.to_thread(_compute_histogram, frame),
         )
-        self.current_preview, self.debayer_note = preview, note
+        self._display_seq += 1
+        self._displayed_seq = self._display_seq     # anything still queued is older than this
+        self.current_preview, self.debayer_note, self._shown_frame = preview, note, frame
         self.frame_stats, self.frame_histogram, self._analysed_frame = stats, histogram, frame
+
+    # --- Display in the background (NFR-PERF-040) -------------------------
+
+    @property
+    def _display_key(self):
+        return self.pier_key if self.pier_key is not None else id(self)
+
+    async def _queue_new_frame(self) -> None:
+        """Hand a frame just captured to the background, so the next exposure can start."""
+        if self.current_frame is None:
+            return
+        if self.subtract_dark:
+            self.resolve_dark_master()   # the new frame may need a different dark (exposure changed)
+        await self._detect_bayer_pattern()
+        self._queue_display()
+
+    def _queue_display(self, redraw: bool = False) -> None:
+        """Draw ``current_frame``'s preview, then work out its statistics and histogram, on a worker
+        thread. *redraw* is for a frame array that has been changed in place."""
+        frame = self.current_frame
+        if frame is None:
+            return
+        if redraw:
+            self._stretch_cache = None
+        self._display_seq += 1
+        seq = self._display_seq
+        display_queue.submit(self._display_key, lambda: self._display_frame(frame, seq))
+
+    def _display_frame(self, frame, seq: int) -> None:
+        for _attempt in range(3):       # again if the stretch or debayer settings change meanwhile
+            generation = self._preview_generation
+            preview, note = self._render_preview(frame)
+            if generation == self._preview_generation:
+                break
+        with self._display_lock:
+            if seq <= self._displayed_seq:
+                return
+            self.current_preview, self.debayer_note, self._shown_frame = preview, note, frame
+        from galileo.bus import FrameDisplayReadyEvent, get_bus
+        get_bus().publish(FrameDisplayReadyEvent("imaging", service=self))
+        stats = run_cpu_sync(_compute_stats, frame)
+        histogram = _compute_histogram(frame)
+        with self._display_lock:
+            if seq <= self._displayed_seq:
+                return
+            self._displayed_seq = seq
+            self.frame_stats, self.frame_histogram, self._analysed_frame = stats, histogram, frame
+
+    def display_pending(self) -> bool:
+        """Whether a captured frame is still being prepared for display."""
+        return display_queue.busy(self._display_key)
+
+    def wait_for_display(self, timeout: float | None = None) -> None:
+        """Block until the preview, statistics and histogram of the frames captured so far are ready."""
+        display_queue.wait(self._display_key, timeout)
+
+    @property
+    def display_scale(self) -> int:
+        """How many frame pixels each pixel of ``display_preview`` covers: 2 for a half-resolution
+        preview, else 1."""
+        preview, frame = self.display_preview, self._shown_frame
+        if preview is None or preview is not self.current_preview or frame is None:
+            return 1
+        return max(1, round(frame.shape[1] / preview.shape[1]))
+
+    def set_full_resolution(self, full: bool) -> bool:
+        """Ask for previews with every pixel (the view is zoomed in) or not. Returns whether that
+        changed; the caller then re-renders."""
+        full = bool(full)
+        if full == self.full_resolution:
+            return False
+        self.full_resolution = full
+        self._preview_generation += 1
+        return True
 
     def _debayered(self, data) -> tuple:
         """``(image, note)``: *data* debayered with ``bayer_pattern``, or
@@ -1229,6 +1337,8 @@ class ImagingService:
             return {}
         if self.frame_stats is not None and self._analysed_frame is self.current_frame:
             return self.frame_stats
+        if self.display_pending():
+            return self.frame_stats or {}       # the last frame's, rather than making the caller wait
         return _compute_stats(self.current_frame)
 
     # --- Histogram (IMG-030) ---------------------------------------------
@@ -1238,6 +1348,8 @@ class ImagingService:
             return {"bins": [], "counts": []}
         if self.frame_histogram is not None and self._analysed_frame is self.current_frame:
             return self.frame_histogram
+        if self.display_pending():
+            return self.frame_histogram or {"bins": [], "counts": []}
         return _compute_histogram(self.current_frame)
 
     # --- View controls (IMG-060) -----------------------------------------

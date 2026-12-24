@@ -40,6 +40,43 @@ async def test_tc_nfr_perf_010_large_frame_render_under_3s(mock_indi_camera):
     assert elapsed < 3.0, f"Render took {elapsed:.2f}s at best (runs: {[round(t, 2) for t in timings]}); must be < 3s"
 
 
+@pytest.mark.requirement("TC-NFR-PERF-040")
+@pytest.mark.priority("MVP")
+async def test_tc_nfr_perf_040_next_exposure_does_not_wait_for_the_preview(monkeypatch):
+    """NFR-PERF-040: a series carries on while a frame is still being drawn; only the newest waiting frame
+    is drawn next, and the last one's preview and statistics arrive in the end."""
+    import threading
+    import numpy as np
+    import galileo.ui.imaging as imaging
+
+    frames = [np.full((16, 16), value, dtype=np.uint16) for value in (100, 200, 300, 400)]
+    camera = MagicMock()
+    camera.start_exposure = AsyncMock()
+    camera.get_image_array = AsyncMock(side_effect=list(frames))
+    service = imaging.ImagingService(camera=camera)
+    service.auto_save_to_library = False
+
+    release, drawn = threading.Event(), []
+    original = imaging.ImagingService._render_preview
+
+    def held(self, data, full=None):
+        release.wait(10)
+        drawn.append(int(data[0, 0]))
+        return original(self, data, full)
+
+    monkeypatch.setattr(imaging.ImagingService, "_render_preview", held)
+    try:
+        await service.capture_series(4, 0.01)
+        assert service.series_done == 4 and service.current_preview is None and service.display_pending()
+        assert service.get_frame_stats() == {}, "asking does not make the caller wait"
+    finally:
+        release.set()
+    service.wait_for_display(10)
+    assert drawn == [100, 400], "frames that fell behind were skipped"
+    assert service.current_preview is not None
+    assert service.get_frame_stats()["max"] == 400
+
+
 @pytest.mark.requirement("TC-NFR-PERF-020")
 @pytest.mark.priority("MVP")
 async def test_tc_nfr_perf_020_ui_responsive_during_background_ops(monkeypatch):

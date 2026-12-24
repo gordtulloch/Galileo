@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The next exposure no longer waits for the preview (`NFR-PERF-040`).** Debayering, stretching, statistics and the histogram are prepared in the background, for the newest frame only. A large colour frame is previewed at half resolution until you zoom in (`IMG-110`). In a simulated Loop of 8 s exposures with auto-save on, the time between exposures fell from 3.9 s to 0.33 s at 26 MP and from 9.8 s to 0.76 s at 61 MP. The picture now appears shortly after the next exposure has started.
 - **Auto-Save to Library on the Imaging screen is remembered (`IMG-150`).** It was ticked again at every start; once turned off it now stays off until you turn it on. Inline help, wiki and SRS updated.
 - **Options > General: the font size is applied when you press Submit (`UI-040`).** Screens were redrawn at every step of the value, with a long delay each time. Reset to default now only fills in the box, and Submit applies it. Inline help, wiki and design document updated.
 - **Equipment > Control Panel is always shown.** It was hidden until the selected Pier had an INDI server configured (or a plugin added a tab), which kept you from reaching the page to enter a server and connect. No control changes, so no help, wiki or design document update.

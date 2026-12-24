@@ -862,12 +862,20 @@ class AppWindowImagingPageMixin:
                 histogram_dialog.refresh()
             data = service.display_preview
             if data is None:
-                # This Pier has no frame yet: don't leave the previously shown Pier's on screen.
-                preview_view.clear_image()
+                # This Pier has no frame yet: don't leave the previously shown Pier's on screen. A frame
+                # still being drawn keeps what is there until it is ready.
+                if not service.display_pending():
+                    preview_view.clear_image()
                 _refresh_annotate_status(service)
                 return
-            preview_view.show_array(data)
+            preview_view.show_array(data, service.display_scale)
             _refresh_annotate_status(service)
+            _sync_resolution(service)
+
+        def _sync_resolution(service) -> None:
+            """Draw every pixel only while the view is zoomed in far enough to show them (IMG-110)."""
+            if service.set_full_resolution(preview_view.needs_full_resolution()):
+                _render_stretch_preview(service)
 
         def _refresh_annotate_status(service) -> None:
             if not service.annotate_enabled:
@@ -894,6 +902,8 @@ class AppWindowImagingPageMixin:
         # hasn't changed anything doesn't re-solve for nothing.
         annotate_threads: set = set()
         self._imaging_annotate_threads = annotate_threads
+
+        preview_view.on_zoom = lambda: _sync_resolution(_current_service())
 
         def _start_annotate(service) -> None:
             from galileo.observatory import make_pier_solver
@@ -1147,10 +1157,11 @@ class AppWindowImagingPageMixin:
         # when one of its frames lands. The bus handler runs on the session's thread; a queued signal
         # moves the repaint onto the UI thread.
         from PySide6.QtCore import Signal
-        from galileo.bus import FrameCapturedEvent, get_bus
+        from galileo.bus import FrameCapturedEvent, FrameDisplayReadyEvent, get_bus
 
         class _SessionFrames(QObject):
             arrived = Signal(object, object)
+            drawn = Signal(object)          # a captured frame's preview is ready (NFR-PERF-040)
 
         session_frames = _SessionFrames(page)
 
@@ -1177,6 +1188,20 @@ class AppWindowImagingPageMixin:
 
         get_bus().subscribe(FrameCapturedEvent, _on_frame_captured)
         page.destroyed.connect(lambda _=None: get_bus().unsubscribe(FrameCapturedEvent, _on_frame_captured))
+
+        def _preview_drawn(service) -> None:
+            shown = (_is_displayed(service.pier_key) if service.pier_key is not None
+                     else service is _current_service())
+            if shown:
+                _refresh_preview(service)
+
+        session_frames.drawn.connect(_preview_drawn, Qt.ConnectionType.QueuedConnection)
+
+        def _on_preview_ready(event) -> None:
+            session_frames.drawn.emit(event.service)
+
+        get_bus().subscribe(FrameDisplayReadyEvent, _on_preview_ready)
+        page.destroyed.connect(lambda _=None: get_bus().unsubscribe(FrameDisplayReadyEvent, _on_preview_ready))
         self._imaging_session_frames = session_frames
 
         def _refresh_library_images() -> None:

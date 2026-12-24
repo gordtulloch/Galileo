@@ -41,6 +41,15 @@ class ImagePreviewView(QGraphicsView):
         self.has_image = False
         self._crosshair_on = False
         self._crosshair_items: list = []
+        self.on_zoom = None          # called after the zoom changes, if set
+
+    def needs_full_resolution(self) -> bool:
+        """Whether the user has zoomed in so far that a half-resolution picture would be stretched."""
+        return not self.fit and self.transform().m11() * self.devicePixelRatioF() > 0.5
+
+    def _zoom_changed(self) -> None:
+        if self.on_zoom is not None:
+            self.on_zoom()
 
     def drawBackground(self, painter, rect) -> None:
         """Black normally; with the content-area picture active, the picture shows through a light 10%
@@ -52,7 +61,9 @@ class ImagePreviewView(QGraphicsView):
         else:
             super().drawBackground(painter, rect)
 
-    def show_array(self, array: np.ndarray) -> None:
+    def show_array(self, array: np.ndarray, scale: int = 1) -> None:
+        """Show *array*. *scale* is how many frame pixels each of its pixels covers, so a reduced picture
+        keeps the frame's size in the view and zoom and pan are unaffected."""
         arr = np.ascontiguousarray(array)
         h, w = arr.shape[:2]
         if arr.ndim == 3:
@@ -60,7 +71,8 @@ class ImagePreviewView(QGraphicsView):
         else:
             image = QImage(arr.data, w, h, w, QImage.Format.Format_Grayscale8).copy()
         self._item.setPixmap(QPixmap.fromImage(image))
-        self._scene.setSceneRect(0, 0, w, h)
+        self._item.setScale(scale)
+        self._scene.setSceneRect(0, 0, w * scale, h * scale)
         self.has_image = True
         self._update_crosshair()
         if self.fit:
@@ -103,14 +115,17 @@ class ImagePreviewView(QGraphicsView):
         self.fit = True
         if self.has_image:
             self.fitInView(self._item, Qt.AspectRatioMode.KeepAspectRatio)
+            self._zoom_changed()
 
     def actual_size(self) -> None:
         self.fit = False
         self.resetTransform()
+        self._zoom_changed()
 
     def zoom(self, factor: float) -> None:
         self.fit = False
         self.scale(factor, factor)
+        self._zoom_changed()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

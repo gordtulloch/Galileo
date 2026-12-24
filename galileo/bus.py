@@ -86,6 +86,10 @@ class FrameCapturedEvent(Event):
     ``galileo.current_object.pier_key``) and ``service`` (the ``ImagingService`` holding it). Lets the
     Imaging screen follow frames taken by a running session, which uses its own service."""
 
+class FrameDisplayReadyEvent(Event):
+    """The preview of a captured frame has been drawn in the background (NFR-PERF-040), some time after its
+    :class:`FrameCapturedEvent`. Payload: ``service`` (the ``ImagingService`` whose preview changed)."""
+
 class FocusStartedEvent(Event):
     """An autofocus run began. Payload: ``positions`` (the planned sweep),
     ``initial_position``, ``step_size``, ``num_points``."""

@@ -107,7 +107,7 @@ How the preview is displayed. None of these change what is saved. A one-shot-col
 
 ## Debayer
 
-Shows the preview in colour by debayering the camera's mosaic. It is ticked automatically when the camera reports a Bayer pattern; tick or untick it yourself to override. If the camera reports no pattern but you tick it, the pattern saved on Equipment › Camera is used (wrong colours mean that pattern is wrong). Only the preview changes — statistics, the histogram and **Save Frame** keep the camera's raw data.
+Shows the preview in colour by debayering the camera's mosaic. It is ticked automatically when the camera reports a Bayer pattern; tick or untick it yourself to override. If the camera reports no pattern but you tick it, the pattern saved on Equipment › Camera is used (wrong colours mean that pattern is wrong). Only the preview changes — statistics, the histogram and **Save Frame** keep the camera's raw data. A large frame is shown at half resolution while it fits the window, which is much quicker to draw; zoom in (**1:1** or **+**) and it is redrawn with every pixel.
 
 ## Subtract dark
 
