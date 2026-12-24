@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from collections import Counter
 import shutil
 import subprocess
 import sys
@@ -193,15 +192,10 @@ def relocate(root, prefix, report=None):
         if install_id is not None and os.path.dirname(path) == lib_dir and install_id != "@rpath/" + os.path.basename(path):
             arguments += ["-id", "@rpath/" + os.path.basename(path)]
         arguments += changes
-        for rpath in dict.fromkeys(rpaths):   # a file may list the same rpath twice; delete it once
+        for rpath in dict.fromkeys(rpaths):   # otool lists every architecture of a universal binary, so an rpath repeats; delete it once
             arguments += ["-delete_rpath", rpath]
         if len(arguments) > 1:
             run(*arguments, path)
-        # install_name_tool takes each -delete_rpath once and removes one copy, so a path the
-        # file lists several times needs a further call for every extra copy.
-        for rpath, count in Counter(rpaths).items():
-            for _ in range(count - 1):
-                run("install_name_tool", "-delete_rpath", rpath, path)
         run("install_name_tool", "-add_rpath", relative_rpath(path, lib_dir), path)
 
     for path in macho_files(root):
