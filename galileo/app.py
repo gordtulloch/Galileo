@@ -165,6 +165,14 @@ def main() -> None:
             engine.schedule.set_owner(DesktopScheduleOwner(window, engine.devices))
     except Exception:
         logger.exception("Could not give the hosted engine the desktop's job queue")
+    try:
+        # The desktop runs its own safety supervisor, so a phone or browser sees and acknowledges its stops (CSURF-220).
+        engine = getattr(engine_attachment, "engine", None)
+        if engine is not None and getattr(engine, "safety", None) is not None:
+            from galileo.ui.safety_host import DesktopSafety
+            engine.safety.set_owner(DesktopSafety(window))
+    except Exception:
+        logger.exception("Could not give the hosted engine the desktop's safety stops")
 
     exit_code = app.exec()
     if engine_attachment is not None:

@@ -52,6 +52,24 @@ _PANEL_COVER_SETTLE_S = 1.0
 _PANEL_COVER_BLIND_WAIT_S = 5.0   # for a panel that cannot report its cover
 
 
+async def has_dust_cover(panel) -> bool:
+    """Whether *panel* has a cover to open and close. A light-only panel says it has none; one that says nothing
+    either way is taken to have one."""
+    getter = getattr(panel, "get_status", None)
+    if not callable(getter):
+        return True
+    try:
+        status = getter()
+        if inspect.isawaitable(status):
+            status = await status
+    except Exception:
+        logger.debug("Could not read whether the flat panel has a cover", exc_info=True)
+        return True
+    if not isinstance(status, dict):
+        return True
+    return status.get("cover_supported") is not False and status.get("cover_state") != "NotPresent"
+
+
 @dataclass
 class CalibrationResult:
     """Summary of one calibration capture run."""
@@ -111,7 +129,8 @@ class CalibrationService:
         """Adaptively find the right exposure then capture *count* flat frames."""
         # Prepare flat panel if available: park it (cover closed over the scope) and light it
         if self._flat_panel is not None:
-            await self._flat_panel.close_cover()
+            if await has_dust_cover(self._flat_panel):
+                await self._flat_panel.close_cover()
             await self._flat_panel.light_on()
             await self._flat_panel.set_brightness(128)
 
@@ -131,7 +150,8 @@ class CalibrationService:
         finally:
             if self._flat_panel is not None:
                 await self._flat_panel.light_off()
-                await self._flat_panel.open_cover()
+                if await has_dust_cover(self._flat_panel):
+                    await self._flat_panel.open_cover()
 
         return CalibrationResult(
             frames_captured=count,
@@ -394,10 +414,13 @@ class CalibrationService:
                     exposure, self._exposure_cap, max_ramp_factor, self._panel_brightness if panel else "n/a")
         try:
             if panel is not None:
-                self._notify("flats.panel", "Flats", "Preparing the flat panel: cover closed, light on")
-                await panel.close_cover()   # park: cover over the scope so the panel is what it sees
-                await self._wait_cover_closed(panel)
-                if cover_settle_s:
+                covered = await has_dust_cover(panel)
+                self._notify("flats.panel", "Flats", "Preparing the flat panel: "
+                             + ("cover closed, light on" if covered else "light on"))
+                if covered:
+                    await panel.close_cover()   # park: cover over the scope so the panel is what it sees
+                    await self._wait_cover_closed(panel)
+                if covered and cover_settle_s:
                     logger.info("Flats: waiting a further %.3g s (Cover Close Delay) before lighting the panel",
                                 cover_settle_s)
                     await asyncio.sleep(max(0.0, float(cover_settle_s)))
@@ -432,7 +455,8 @@ class CalibrationService:
                 if panel is not None:
                     try:
                         await panel.light_off()
-                        await panel.open_cover()
+                        if await has_dust_cover(panel):
+                            await panel.open_cover()
                     except Exception:
                         logger.exception("Could not switch the flat panel off after the flats run")
         except Exception as exc:

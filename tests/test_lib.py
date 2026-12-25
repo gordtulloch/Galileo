@@ -2461,3 +2461,22 @@ def test_tc_lib_160_renumbered_migration_still_starts(tmp_path):
         assert not status["undone"]
     finally:
         db.close()
+
+
+@pytest.mark.requirement("TC-LIB-160")
+@pytest.mark.priority("MVP")
+def test_tc_lib_160_auto_calibration_command_reports_success(monkeypatch):
+    """LIB-160: the complete auto-calibration command succeeds when the workflow says it did."""
+    from galileo.commands import auto_calibration as command
+    from galileo.library import core
+
+    outcome = {"status": "success", "errors": []}
+
+    class Processor:
+        def runAutoCalibrationWorkflow(self, progress_callback=None):
+            return outcome
+
+    monkeypatch.setattr(core, "fitsProcessing", Processor)
+    assert command.run_complete_workflow(None) is True
+    outcome["status"] = "error"
+    assert command.run_complete_workflow(None) is False

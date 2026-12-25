@@ -7,7 +7,7 @@ Two 8-hour runs against INDI simulators, newest first.
 ## 2026-12-25: whole-application soak
 
 **Run:** 8 h 05 m, 02:31 to 10:36
-**Result:** no crash and no hang, and Galileo exited cleanly. 30 sessions and 1,537 frames. **Twelve defects found; 1 and 2 were fixed afterwards.** An earlier attempt of 2 h 23 m the same night was abandoned because of two faults in the test harness.
+**Result:** no crash and no hang, and Galileo exited cleanly. 30 sessions and 1,537 frames. **Twelve defects found; all addressed afterwards, 5 only in part.** The fixes have unit tests but the soak has not been re-run. An earlier attempt of 2 h 23 m the same night was abandoned because of two faults in the test harness.
 
 ### Set-up
 
@@ -54,16 +54,16 @@ Each was seen in the run; the cause given was checked against the source unless 
 |---|---|---|---|
 | 1 | **Fixed.** Aborting an exposure does not end the wait for it (INDI) | Stop took 95 to 103 s to end a session with 20 s exposures, four times out of four | `get_image_array` in `galileo/adapters/indi/camera.py` waits for a frame or an alert for exposure + 90 s; an abort gives neither |
 | 2 | **Fixed with 1** (not yet re-run). A protective stop reports "NOT complete" | Seen at all four weather aborts, with "a session did not end" | Follows from 1: the session ends after about 100 s, and the stop allows 25 s |
-| 3 | A safety stop cannot be acknowledged remotely from a desktop Master | A paired phone or browser has no `safety.events` or `safety.acknowledge` | `galileo/engine/main.py` registers them only when the engine is not embedded |
-| 4 | Meridian Flip starts guiding in a session that was not guiding | An unguided session ran a 3-minute PHD2 calibration and left PHD2 guiding afterwards | `_do_MeridianFlipBlock` in `galileo/session_exec.py` restarts guiding whenever a guider is connected |
-| 5 | Changing theme freezes the window for 18 to 19 s | 12 changes out of 12 | `_toggle_theme` restyles every screen on the UI thread |
-| 6 | Planning > What's Up Tonight > Rank Tonight freezes the window for 10 to 11 s | Five times out of five | Ranking runs on the UI thread (inferred from the freeze) |
-| 7 | Remote filter selection fails | `filter.select` raises `AttributeError` | `galileo/control_surface/catalogue.py` calls `move_to_filter` on the raw adapter, which has `move_to` |
-| 8 | Remote camera temperature fails | `camera.set_temperature` raises `AttributeError` | Same file: calls `set_target_temperature`; the adapter has `set_temperature` |
-| 9 | The remote Imaging screen gets no flat panel state | `coroutine 'IndiFlatPanelAdapter.get_status' was never awaited` | `imaging_controls` in the same file does not await it |
-| 10 | Flat Panel flats fail on a panel with no dust cover | `no 'CAP_PARK' property`, four times out of four | `galileo/calibration.py` always closes the cover |
-| 11 | The auto-calibration command always exits 1 | Fails after calibrating every frame | `runAutoCalibrationWorkflow` returns `status`; the command tests `success` |
-| 12 | A slew straight after Unpark Mount can be refused as "parked" | Seen once, in a trial run; the session skipped to its shutdown blocks | `unpark()` in `galileo/adapters/indi/mount.py` does not wait for the driver, unlike `park()` |
+| 3 | **Fixed.** A safety stop cannot be acknowledged remotely from a desktop Master | A paired phone or browser has no `safety.events` or `safety.acknowledge` | `galileo/engine/main.py` registers them only when the engine is not embedded |
+| 4 | **Fixed.** Meridian Flip starts guiding in a session that was not guiding | An unguided session ran a 3-minute PHD2 calibration and left PHD2 guiding afterwards | `_do_MeridianFlipBlock` in `galileo/session_exec.py` restarts guiding whenever a guider is connected |
+| 5 | **Improved.** Changing theme freezes the window for 18 to 19 s | 12 changes out of 12 | `_toggle_theme` restyles every screen on the UI thread |
+| 6 | **Fixed.** Planning > What's Up Tonight > Rank Tonight freezes the window for 10 to 11 s | Five times out of five | Ranking runs on the UI thread (inferred from the freeze) |
+| 7 | **Fixed.** Remote filter selection fails | `filter.select` raises `AttributeError` | `galileo/control_surface/catalogue.py` calls `move_to_filter` on the raw adapter, which has `move_to` |
+| 8 | **Fixed.** Remote camera temperature fails | `camera.set_temperature` raises `AttributeError` | Same file: calls `set_target_temperature`; the adapter has `set_temperature` |
+| 9 | **Fixed.** The remote Imaging screen gets no flat panel state | `coroutine 'IndiFlatPanelAdapter.get_status' was never awaited` | `imaging_controls` in the same file does not await it |
+| 10 | **Fixed.** Flat Panel flats fail on a panel with no dust cover | `no 'CAP_PARK' property`, four times out of four | `galileo/calibration.py` always closes the cover |
+| 11 | **Fixed.** The auto-calibration command always exits 1 | Fails after calibrating every frame | `runAutoCalibrationWorkflow` returns `status`; the command tests `success` |
+| 12 | **Fixed.** A slew straight after Unpark Mount can be refused as "parked" | Seen once, in a trial run; the session skipped to its shutdown blocks | `unpark()` in `galileo/adapters/indi/mount.py` does not wait for the driver, unlike `park()` |
 
 ### Open observations
 
@@ -103,16 +103,16 @@ Sessions rotated through four kinds: **LRGB** (80 × 30 s with dithers), **Short
 |---|---|---|---|---|
 | 1 | LRGB M 81 | Completed | 80 | 56.5 |
 | 2 | Short M 52 | Completed | 400 | 34.4 |
-| 3 | Narrowband NGC 281 | Completed | 45 | 57.6 |
-| 4 | Objects IC 342 | Error: roof did not open | 0 | 3.8 |
-| 5 | LRGB NGC 6946 | Completed | 80 | 55.6 |
-| 6 | Short M 101 | Error: one autofocus failed | 400 | 32.5 |
-| 7 | Narrowband M 81 | Completed | 45 | 58.1 |
-| 8 | Objects M 52 | Error: roof did not open | 0 | 4.4 |
-| 9 | LRGB NGC 281 | Completed | 80 | 55.7 |
-| 10 | Short IC 342 | Completed | 400 | 33.2 |
-| 11 | Narrowband NGC 6946 | Error: one autofocus failed | 45 | 57.7 |
-| 12 | Objects M 101 | Error: autofocus and roof | 0 | 3.7 |
+| 3 | **Fixed.** Narrowband NGC 281 | Completed | 45 | 57.6 |
+| 4 | **Fixed.** Objects IC 342 | Error: roof did not open | 0 | 3.8 |
+| 5 | **Improved.** LRGB NGC 6946 | Completed | 80 | 55.6 |
+| 6 | **Fixed.** Short M 101 | Error: one autofocus failed | 400 | 32.5 |
+| 7 | **Fixed.** Narrowband M 81 | Completed | 45 | 58.1 |
+| 8 | **Fixed.** Objects M 52 | Error: roof did not open | 0 | 4.4 |
+| 9 | **Fixed.** LRGB NGC 281 | Completed | 80 | 55.7 |
+| 10 | **Fixed.** Short IC 342 | Completed | 400 | 33.2 |
+| 11 | **Fixed.** Narrowband NGC 6946 | Error: one autofocus failed | 45 | 57.7 |
+| 12 | **Fixed.** Objects M 101 | Error: autofocus and roof | 0 | 3.7 |
 | 13 | LRGB M 81 | Stopped cleanly at the 8-hour mark | 27 | 23.4 |
 
 Guide Start waited for PHD2 every time (the first, with calibration, took 3 min 43 s), none of the 80 dither blocks failed, and no guide star was lost.

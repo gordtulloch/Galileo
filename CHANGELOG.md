@@ -12,6 +12,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A phone or browser can now see and acknowledge a safety stop when the desktop is the Master** (`CSURF-220`). The operations were only offered by a headless Master. As there, other remote operations are refused until the stop is acknowledged.
+- **A meridian flip no longer starts guiding in a session that wasn't guiding** (`MFLIP-030`). With PHD2 merely connected, an unguided session ran a calibration after the flip and left guiding running.
+- **Theme changes freeze the window for about half as long** (`UI-010`). Galileo's own event hooks no longer run while every screen is restyled. A pause remains, which is Qt restyling thousands of controls.
+- **Rank Tonight no longer freezes the window** (`WUT-010`). The ranking and the forecast fetch run in the background; clicks made meanwhile act when it finishes.
+- **Remote control: choosing a filter and setting the camera temperature work**, and the remote Imaging screen receives the flat panel's state (`CSURF-120`). All three failed against real devices.
+- **Flat Panel flats work on a light panel with no dust cover** (`CAL-040`). They failed with "no 'CAP_PARK' property". Dark Capture's Close Cover now carries on without a cover on such a panel.
+- **The auto-calibration command exits successfully when it succeeds** (`LIB-160`); it always exited 1. Its summary now shows the number of opportunities found.
+- **A slew straight after Unpark Mount is no longer refused as "parked"** over INDI: unpark now waits for the mount to answer (`EQP-MNT-010`).
 - **Stopping no longer waits for the frame that was just aborted.** An aborted exposure sends no image, but Galileo went on waiting for one until the exposure time plus 90 s (INDI) or 60 s (Alpaca) had passed, so stopping a session took about 100 s and a weather safety stop reported "Safety stop NOT complete". The wait now ends as soon as the exposure is aborted, whether by Stop, Skip, a safety stop or a remote client.
 - **Galileo crashed after a plugin was removed.** The help system's look through screen layouts left stale objects behind, so a button could be handed the wrong one as its style when it was repainted. The error then repeated on every repaint, stacking error dialogs until the app segfaulted. The help lookups no longer create those objects, the button painter falls back to the native look if it fails, and only one fatal-error dialog is shown at a time.
 - **INDI Server plugin 0.4.1: the simulators now get the whole star catalog.** 0.4.0 skipped the catalog's two index tables, so `gsc` failed with `regions.bin: No such file or directory`. Download the catalog again after updating.

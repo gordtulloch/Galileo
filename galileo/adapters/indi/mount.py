@@ -115,7 +115,18 @@ class IndiMountAdapter(IndiAdapter):
 
     async def unpark(self) -> None:
         self._log_interaction("unpark")
+        parked = self._sw("TELESCOPE_PARK", "PARK")
+        seq = self._c().blob_seq(self.device_name, "TELESCOPE_PARK")
         self._set_sw("TELESCOPE_PARK", {"PARK": False, "UNPARK": True})
+        if not parked:
+            return
+        # Wait until the driver says so: a slew sent straight after would still be refused as "parked".
+        def _answered() -> bool:
+            return (self._c().blob_seq(self.device_name, "TELESCOPE_PARK") > seq
+                    and (not self._sw("TELESCOPE_PARK", "PARK") or self._state("TELESCOPE_PARK") == ic.ALERT))
+
+        with contextlib.suppress(DeviceTimeoutError):   # a driver that never replies
+            await asyncio.to_thread(self._c().wait_for, _answered, self._ACK_GRACE_S, "unpark")
 
     async def set_park_position(self) -> None:
         """Make the mount's current position its park position (TELESCOPE_PARK_OPTION). Waits for the driver's

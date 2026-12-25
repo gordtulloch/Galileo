@@ -1448,3 +1448,27 @@ def test_tc_ses_370_variable_star_session_designates_its_targets(tmp_path):
         assert restored == {"Plain": "Normal", "Stars": "VariableStar"}
     finally:
         db.close()
+
+
+@pytest.mark.requirement("TC-MFLIP-030")
+@pytest.mark.priority("P2")
+@pytest.mark.parametrize(("running", "wanted", "restarts"),
+                         [(False, False, False), (True, False, True), (False, True, True)])
+async def test_tc_mflip_030_flip_restarts_guiding_only_if_it_was_guiding(monkeypatch, running, wanted, restarts):
+    """MFLIP-030: a meridian flip starts guiding again only if it was running, or the session had started it."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from galileo import meridianflip, tracking
+    from galileo.session_exec import SessionExecutor
+
+    monkeypatch.setattr(meridianflip.MeridianFlipService, "execute_flip", AsyncMock())
+    monkeypatch.setattr(tracking, "resume_tracking", AsyncMock())
+    ex = SessionExecutor.__new__(SessionExecutor)
+    ex.context = MagicMock(dome_service=None)
+    ex.context.guider.is_guiding = running
+    ex._guiding_wanted = wanted
+    ex._need = MagicMock()
+    ex._start_guiding = AsyncMock()
+    ex.target = ("M31", 10.0, 41.0)
+    await ex._do_MeridianFlipBlock(None)
+    assert ex._start_guiding.await_count == int(restarts)

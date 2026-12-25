@@ -1064,3 +1064,18 @@ async def test_tc_eqp_090_failed_serial_connect_searches_the_ports(found):
     finally:
         connect_status.remove_listener(said.append)
         srv.close()
+
+
+@pytest.mark.requirement("TC-EQP-MNT-010")
+@pytest.mark.priority("MVP")
+async def test_tc_eqp_mnt_010_unpark_waits_for_the_driver(server):
+    """EQP-MNT-010: once unpark() returns the mount reads as unparked, so a slew straight after is not refused."""
+    mount = make(indi.IndiMountAdapter, server, MOUNT)
+    await mount.connect()
+    try:
+        await mount.park()
+        await server_saw(lambda: mount._sw("TELESCOPE_PARK", "PARK"))
+        await mount.unpark()
+        assert not mount._sw("TELESCOPE_PARK", "PARK")
+    finally:
+        await mount.disconnect()
