@@ -68,6 +68,9 @@ def main() -> None:
     app.setApplicationName("Galileo")
     app.setDesktopFileName("galileo")  # matches galileo.desktop in the AppImage, so Wayland shells show its icon
     app.setOrganizationName("GordTulloch")
+    # Before any background thread exists: a collection on one of them can destroy Qt objects under the GUI.
+    from galileo.ui.gc_guard import collect_on_gui_thread
+    collect_on_gui_thread(app)
     if _ICON_PATH.exists():
         app.setWindowIcon(QIcon(str(_ICON_PATH)))
     else:

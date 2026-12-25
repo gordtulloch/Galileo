@@ -79,6 +79,27 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 | ISRV-DRV-020 | The user shall be able to add and remove drivers while the server runs, through its FIFO, for a managed server and for an adopted one whose FIFO is found and writable; otherwise the panel shall say why driver management is unavailable. | MVP |
 | ISRV-DRV-030 | The selected drivers shall be remembered in Galileo's database and loaded at the next start. A selected driver that is no longer installed shall be reported, not dropped. | MVP |
 | ISRV-DRV-040 | The simulator drivers shall be offered for a first-run check without hardware. | MVP |
+| ISRV-DRV-050 | Drivers shall be chosen in two columns of equal width, each half the page, like an Ekos profile: on the left the available drivers in a tree by category, on the right the selected drivers, with arrow buttons (and double-click) moving drivers between them. | MVP |
+
+## 5a. `ISRV-PIER` — A server per Pier
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-PIER-010 | Each Pier shall have its own server with its own port, selected drivers, state and log; the panel and Options page shall show and act on the Pier selected in the top bar. Several shall be able to run at once, and a deleted Pier's managed server shall be stopped. | MVP |
+| ISRV-PIER-020 | The first Pier shall get the configured port (default 7624) and each Pier added after it the next port above the highest in use. The user may change a Pier's port, but not to one another Pier has. | MVP |
+| ISRV-PIER-030 | A Pier's port and selected drivers shall be stored in Galileo's database under a key that survives renaming; settings made before servers were per Pier shall pass to the first Pier. | MVP |
+| ISRV-PIER-040 | Servers shall not collide: each shall have its own control FIFO and, where the server opens a local socket, its own socket path; drivers of every Pier but the first shall keep their saved settings apart. A driver selected on more than one Pier shall be pointed out. | MVP |
+| ISRV-PIER-050 | A Pier's running server shall be offered to core as that Pier's INDI server (`PLUG-250`). | MVP |
+
+## 5b. `ISRV-GSC` — The simulators' star catalog
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ISRV-GSC-010 | The user shall be able to download the Guide Star Catalog, and remove it, from the plugin's settings page. Nothing shall be downloaded unless asked. | MVP |
+| ISRV-GSC-020 | The download shall use HTTPS, be checked against a pinned size and SHA-256 before use, be cancellable, and unpack only the catalog's data files; nothing from the archive shall be run by the plugin. | MVP |
+| ISRV-GSC-030 | Servers the plugin starts shall be told where the catalog is (`GSCDAT`), unless the user has set it themselves. | MVP |
+| ISRV-GSC-040 | The page shall say whether the catalog is installed, its size, and when the installed package has no `gsc` program to read it. | MVP |
+| ISRV-GSC-050 | Each INDI package shall include the `gsc` program, built by the package build from an archive pinned by SHA-256 and checked by a star query, with its notice. The catalog shall not be in the package. | MVP |
 
 ## 6. `ISRV-SUP` — Supervision
 
@@ -96,6 +117,7 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 | ISRV-UI-010 | A panel on Equipment > Control Panel (`panel_level = "equipment:aux"`) shall show state, source, Start/Stop, the driver list and the log. | MVP |
 | ISRV-UI-020 | An Options page shall set the channel, port, auto-start, lifetime and package web address (HTTPS), and offer package download, update check and the install command. It shall say that Nightly INDI sources are not reviewed before they are built. | MVP |
 | ISRV-UI-030 | Every control shall have inline help, and the wiki shall describe the feature. | MVP |
+| ISRV-UI-040 | The Options page shall also show the selected Pier's server state and start and stop it. | MVP |
 
 ## 8. `ISRV-PERM` — Permissions and first run
 
@@ -120,9 +142,11 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 | ISRV-BLD | 13 | 12 | 1 | 0 |
 | ISRV-DISC | 3 | 3 | 0 | 0 |
 | ISRV-PROC | 7 | 6 | 1 | 0 |
-| ISRV-DRV | 4 | 4 | 0 | 0 |
+| ISRV-DRV | 5 | 5 | 0 | 0 |
+| ISRV-PIER | 5 | 5 | 0 | 0 |
+| ISRV-GSC | 5 | 5 | 0 | 0 |
 | ISRV-SUP | 4 | 4 | 0 | 0 |
-| ISRV-UI | 3 | 3 | 0 | 0 |
+| ISRV-UI | 4 | 4 | 0 | 0 |
 | ISRV-PERM | 1 | 0 | 1 | 0 |
 | ISRV-NFR | 4 | 4 | 0 | 0 |
-| **Total** | **53** | **49** | **4** | **0** |
+| **Total** | **65** | **61** | **4** | **0** |

@@ -69,6 +69,7 @@ from ._framing import AppWindowFramingMixin
 from ._flats import AppWindowFlatsMixin
 from ._darks import AppWindowDarksMixin
 from ._refocus import AppWindowRefocusMixin
+from ._plugin_panels import AppWindowPluginPanelsMixin
 from ._plugins_page import AppWindowPluginsPageMixin
 from ._connect_link_page import AppWindowConnectLinkPageMixin
 from ._notifications_page import AppWindowNotificationsPageMixin
@@ -112,6 +113,7 @@ class AppWindow(
     AppWindowFilterWheelPageMixin,
     AppWindowFlatPanelPageMixin,
     AppWindowAuxPageMixin,
+    AppWindowPluginPanelsMixin,
     AppWindowSwitchPageMixin,
     AppWindowWeatherPageMixin,
     AppWindowDomePageMixin,

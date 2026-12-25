@@ -310,6 +310,8 @@ class PierInfo:
     name: str
     observatory: str = ""
     telescopes: tuple[PierTelescope, ...] = ()
+    #: Stays the same when the Pier is renamed (PLUG-240); what a plugin stores per-Pier settings under.
+    key: str = ""
 
 
 class PluginContext:
@@ -356,6 +358,24 @@ class PluginContext:
         except Exception:
             logger.exception("Current-Pier provider failed")
             return None
+
+    def piers(self) -> tuple[PierInfo, ...]:
+        """Every saved Pier, oldest first, without its optical tubes (PLUG-240); empty when there are none or
+        they cannot be read."""
+        try:
+            from galileo.observatory import list_observatories, list_piers
+            found = [(pier.id, pier.name, obs.name) for obs in list_observatories() for pier in list_piers(obs)]
+        except Exception:
+            logger.exception("Could not list the Piers for a plugin")
+            return ()
+        return tuple(PierInfo(name=name, observatory=obs, key=str(key)) for key, name, obs in sorted(found))
+
+    def register_indi_server_provider(self, provider: Callable[[str], tuple[str, int] | None]) -> None:
+        """Offer the INDI server this plugin runs for a Pier (PLUG-250). *provider* is called with the Pier's
+        key and returns ``(server, port)``, or ``None`` when it runs none for that Pier. It is used as the
+        default on the Pier's Equipment pages, never in place of a server the user saved."""
+        from galileo.observatory import register_indi_server_provider
+        register_indi_server_provider(self._plugin_name, provider)
 
     def set_dock_visible(self, visible: bool) -> None:
         """Show or hide this plugin's dock pane (PLUG-140). A no-op until the main window exists."""
@@ -723,6 +743,8 @@ class PluginManager:
         SwitchProfileRegistry.unregister_owner(name)
         from galileo.platesolve import SolverBackendRegistry
         SolverBackendRegistry.unregister_owner(name)
+        from galileo.observatory import unregister_indi_server_provider
+        unregister_indi_server_provider(name)
         self._ui_registry._panels = [p for p in self._ui_registry._panels if p.plugin is not plugin]
         self._ui_registry._dock_plugins = [p for p in self._ui_registry._dock_plugins if p is not plugin]
         self._ui_registry._options_plugins = [p for p in self._ui_registry._options_plugins if p is not plugin]

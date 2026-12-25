@@ -192,13 +192,17 @@ def enable_faulthandler(path: Path | None = None) -> Path | None:
 def show_fatal_dialog(exc_type, exc, report_path: Path | None) -> None:
     """Show a modal fatal-error dialog if a Qt application is running; otherwise do nothing."""
     from PySide6.QtWidgets import QApplication, QMessageBox
-    if QApplication.instance() is None:
-        return
+    if QApplication.instance() is None or _state.get("dialog_open"):
+        return      # one at a time: errors raised while it is up (by painting it, say) are only reported
     box = QMessageBox(QMessageBox.Icon.Critical, "Galileo - unexpected error",
                       f"Galileo hit an unexpected error:\n\n{exc_type.__name__}: {scrub_secrets(str(exc))}")
     if report_path is not None:
         box.setInformativeText(f"A crash report was saved to:\n{report_path}\n\nPlease include it in a bug report.")
-    box.exec()
+    _state["dialog_open"] = True
+    try:
+        box.exec()
+    finally:
+        _state["dialog_open"] = False
 
 
 def install_crash_handlers(*, notify: Callable[[str, Path | None], None] | None = None,

@@ -33,6 +33,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEMPLATE_DIR="$SCRIPT_DIR/indi_package"
 # shellcheck source=indi_package/target.sh
 . "$TEMPLATE_DIR/target.sh"
+# shellcheck source=indi_package/gsc.sh
+. "$TEMPLATE_DIR/gsc.sh"
 
 PREFIX="/opt/galileo-indi"
 SUPPORTED_RELEASES="debian-12 debian-13 ubuntu-26.04"
@@ -761,6 +763,23 @@ PY
     echo "  bash scripts/build_indi_package.sh --upload-only --channel $CHANNEL --key KEY"
 }
 
+# The simulators' star program: built like any other component, staged and installed by hand.
+install_gsc() {
+    local licences="$STAGE_DIR$PREFIX/share/doc/galileo-indi/licenses/gsc"
+    log "Building gsc"
+    if build_gsc "$LOG_DIR/gsc.log"; then
+        mkdir -p "$STAGE_DIR$PREFIX/bin" "$licences"
+        install -m 755 "$BUILD_ROOT/gsc/gsc" "$STAGE_DIR$PREFIX/bin/gsc"
+        install -m 644 "$BUILD_ROOT/gsc/COPYING.GSC" "$licences/COPYING.GSC"
+        sudo mkdir -p "$PREFIX/bin"
+        sudo install -m 755 "$BUILD_ROOT/gsc/gsc" "$PREFIX/bin/gsc"
+        BUILT+=("gsc")
+    else
+        warn "gsc: build failed, see $LOG_DIR/gsc.log"
+        FAILED+=("gsc")
+    fi
+}
+
 main() {
     parse_args "$@"
     TARGET="$(indi_target)" || exit 1
@@ -790,6 +809,7 @@ main() {
     setup_build_env
     build_core
     build_third_party
+    install_gsc
     finish_stage
     # Remember what is now on this machine, for the next run's clean-up.
     stage_file_list "$STAGE_DIR" >"$BASE_DIR/installed-files.txt"

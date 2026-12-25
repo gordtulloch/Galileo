@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -238,6 +239,31 @@ def check(root):
     return 0
 
 
+def minimum_macos(root):
+    """(highest minimum macOS major version any file in *root* asks for, that file) for this Mac's CPU."""
+    root = os.path.abspath(root)
+    arch = platform.machine()
+    best, best_file = 0, None
+    for path in macho_files(root):
+        result = subprocess.run(["vtool", "-arch", arch, "-show-build", path],  # noqa: S603,S607 - Apple tool
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            continue    # no slice for this CPU (a vendor library for another one): it is never loaded
+        command = None
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[0] == "cmd":
+                command = parts[1]
+            # LC_BUILD_VERSION says "minos"; the older LC_VERSION_MIN_MACOSX says "version" (elsewhere
+            # "version" is the linker's own).
+            wanted = "minos" if command == "LC_BUILD_VERSION" else "version" if command == "LC_VERSION_MIN_MACOSX" else None
+            if len(parts) == 2 and parts[0] == wanted and parts[1][0].isdigit():
+                major = int(parts[1].split(".")[0])
+                if major > best:
+                    best, best_file = major, os.path.relpath(path, root)
+    return best, best_file
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="action", required=True)
@@ -247,10 +273,16 @@ def main(argv=None):
     one.add_argument("--report")
     two = sub.add_parser("check")
     two.add_argument("root")
+    three = sub.add_parser("minos", help="print the highest macOS version the files in ROOT need")
+    three.add_argument("root")
     args = parser.parse_args(argv)
     try:
         if args.action == "relocate":
             relocate(args.root, args.prefix, args.report)
+            return 0
+        if args.action == "minos":
+            major, source = minimum_macos(args.root)
+            print(f"{major} {source or ''}".rstrip())
             return 0
         return check(args.root)
     except RelocateError as error:

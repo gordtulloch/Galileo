@@ -38,35 +38,36 @@ _PROP_SLIDER_WIDTH = 220
 
 class AppWindowAuxPageMixin:
     def _aux_page_body(self: AppWindowState, page: Any, layout: Any) -> Any:
-        """The layout the INDI property browser is built in: *layout* itself when no plugin adds a panel
-        here, otherwise a "Devices" tab, followed by one tab for each plugin panel."""
-        pm = getattr(self, "_plugin_manager", None)
-        panels = pm.get_ui_registry().get_equipment_panels("aux") if pm is not None else []
-        if not panels:
-            return layout
+        """A "Devices" tab for the INDI property browser, followed by one tab for each plugin panel. With no
+        plugin tab the tab bar is hidden. Returns the layout the browser is built in."""
         from PySide6.QtWidgets import QFrame, QScrollArea, QTabWidget, QVBoxLayout, QWidget
-
-        from galileo import help as help_content
-        from galileo.ui.help import SCREEN_PROPERTY
 
         tabs = QTabWidget(page)
         tabs.setObjectName("AuxPageTabs")
+        tabs.setTabBarAutoHide(True)
         layout.addWidget(tabs, 1)
         devices = QWidget()
         body = QVBoxLayout(devices)
         body.setContentsMargins(0, 8, 0, 0)
         body.setSpacing(10)
         tabs.addTab(devices, "Devices")
-        for panel in panels:
-            panel_page = self._build_plugin_page(panel.plugin, panel.label)
-            screen = f"plugin.{panel.plugin.name}"
-            if help_content.load(screen) is not None:
-                panel_page.setProperty(SCREEN_PROPERTY, screen)
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QFrame.Shape.NoFrame)
-            scroll.setWidget(panel_page)
-            tabs.addTab(scroll, panel.label)
+
+        def rebuild(panels: list[Any]) -> None:
+            was = tabs.tabText(tabs.currentIndex())
+            while tabs.count() > 1:
+                old = tabs.widget(1)
+                tabs.removeTab(1)
+                old.deleteLater()
+            for panel in panels:
+                scroll = QScrollArea()
+                scroll.setWidgetResizable(True)
+                scroll.setFrameShape(QFrame.Shape.NoFrame)
+                scroll.setWidget(self._equipment_plugin_page(panel))
+                tabs.addTab(scroll, panel.label)
+                if panel.label == was:
+                    tabs.setCurrentWidget(scroll)
+
+        self._on_equipment_panels("aux", rebuild)
         return body
 
     def _build_aux_page(self: AppWindowState) -> QWidget:

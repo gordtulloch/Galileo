@@ -44,21 +44,9 @@ class AppWindowDeviceConfigMixin:
         # Plugin-contributed controls for this category (e.g. the Kasa plugin's
         # scan-and-toggle panel on Switches) sit directly under the heading at
         # their natural height; the page as a whole scrolls (see the return).
+        layout.addWidget(self._equipment_panel_box(cat_id))
         pm = getattr(self, "_plugin_manager", None)
-        has_plugin_panels = False
-        if pm is not None:
-            for panel in pm.get_ui_registry().get_equipment_panels(cat_id):
-                panel_page = self._build_plugin_page(panel.plugin, panel.label)
-                # The panel's controls are documented in the plugin's own help file. Set the
-                # property rather than tag_help_screen(): that would add a second "?" button
-                # to a panel that has no PageTitle of its own.
-                from galileo import help as help_content
-                from galileo.ui.help import SCREEN_PROPERTY
-                plugin_screen = f"plugin.{panel.plugin.name}"
-                if help_content.load(plugin_screen) is not None:
-                    panel_page.setProperty(SCREEN_PROPERTY, plugin_screen)
-                layout.addWidget(panel_page)
-                has_plugin_panels = True
+        has_plugin_panels = pm is not None and bool(pm.get_ui_registry().get_equipment_panels(cat_id))
 
         table = QTableWidget(1, 4)
         table.setHorizontalHeaderLabels(["Driver", "Server", "Port", ""])
@@ -224,14 +212,13 @@ class AppWindowDeviceConfigMixin:
         self._device_pages[cat_id] = page_state
         page_state["reload"]()
 
-        if has_plugin_panels:
-            from PySide6.QtWidgets import QFrame, QScrollArea
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QFrame.Shape.NoFrame)
-            scroll.setWidget(page)
-            return scroll
-        return page
+        # Scrolls, as a plugin installed later may add a panel.
+        from PySide6.QtWidgets import QFrame, QScrollArea
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(page)
+        return scroll
 
     def _load_device_config_into_page(self: AppWindowState, cat_id: str, state: dict) -> None:
         """Populate one device-category page's fields from the saved config

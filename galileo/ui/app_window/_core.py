@@ -561,7 +561,7 @@ class AppWindowCoreMixin:
             return
         for step in (self._sync_science_page, self._sync_plugin_top_sections,
                      self._sync_plugin_options_items, self._sync_plugin_docks,
-                     self._sync_plugin_dashboard, self._sync_solver_choices):
+                     self._sync_plugin_dashboard, self._sync_equipment_panels, self._sync_solver_choices):
             try:
                 step()
             except Exception:
@@ -805,7 +805,7 @@ class AppWindowCoreMixin:
 
         obs = getattr(self, "_current_observatory", None)
         return PierInfo(
-            name=pier.name, observatory=getattr(obs, "name", "") or "",
+            name=pier.name, observatory=getattr(obs, "name", "") or "", key=str(pier.id),
             telescopes=tuple(
                 PierTelescope(t.name, t.focal_length_mm, t.aperture_mm) for t in list_optical_tubes(pier) if t.name
             ),

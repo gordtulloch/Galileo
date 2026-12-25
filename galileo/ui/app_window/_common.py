@@ -302,6 +302,7 @@ def apply_session_connection(window, driver_combo, server_edit, port_spin) -> No
     remembered = getattr(window, "_session_connection", None)
     drivers = ([driver_combo.itemText(i) for i in range(driver_combo.count())] if driver_combo is not None
                else ["INDI"])
+    remembered = _pier_server(window, drivers, remembered) or remembered
     if remembered is not None and remembered[0] in drivers:
         driver, server, port = remembered
         if driver_combo is not None:
@@ -313,6 +314,19 @@ def apply_session_connection(window, driver_combo, server_edit, port_spin) -> No
         driver_combo.setCurrentIndex(0)
     server_edit.set_default()
     port_spin.setValue(_DEFAULT_PORTS.get(drivers[0], _DEFAULT_PORTS["Alpaca"]))
+
+
+def _pier_server(window, drivers, remembered) -> tuple[str, str, int] | None:
+    """The INDI server a plugin runs for the selected Pier (PLUG-250). It takes the place of a remembered server on
+    this computer, which may be another Pier's; a remembered Alpaca or remote server is left alone."""
+    pier = getattr(window, "_current_pier", None)
+    if pier is None or "INDI" not in drivers:
+        return None
+    if remembered is not None and (remembered[0] != "INDI" or remembered[1] not in ("localhost", "127.0.0.1")):
+        return None
+    from galileo.observatory import offered_indi_server
+    found = offered_indi_server(pier)
+    return ("INDI", *found) if found else None
 
 
 def share_session_connection(window, driver_combo, server_edit, port_spin) -> None:

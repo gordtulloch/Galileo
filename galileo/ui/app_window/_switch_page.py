@@ -63,16 +63,7 @@ class AppWindowSwitchPageMixin:
         layout.addWidget(subtitle)
 
         # Plugin-contributed panels for this category (e.g. the Kasa plugin's) sit under the heading.
-        pm = getattr(self, "_plugin_manager", None)
-        if pm is not None:
-            from galileo import help as help_content
-            from galileo.ui.help import SCREEN_PROPERTY
-            for panel_def in pm.get_ui_registry().get_equipment_panels("switch"):
-                panel_page = self._build_plugin_page(panel_def.plugin, panel_def.label)
-                plugin_screen = f"plugin.{panel_def.plugin.name}"
-                if help_content.load(plugin_screen) is not None:
-                    panel_page.setProperty(SCREEN_PROPERTY, plugin_screen)
-                layout.addWidget(panel_page)
+        layout.addWidget(self._equipment_panel_box("switch"))
 
         # --- connection row (same as every other Equipment page) --------
         table = QTableWidget(1, 4)

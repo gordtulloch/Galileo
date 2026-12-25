@@ -24,9 +24,22 @@ def need(value: T | None, what: str = "value") -> T:
 
 
 def layout_widget(layout: QLayout, index: int) -> QWidget | None:
-    """The widget at *index* of *layout*, or ``None`` for a spacer, nested layout or empty slot."""
-    item = layout.itemAt(index)
-    return item.widget() if item is not None else None
+    """The widget at *index* of *layout*, or ``None`` for a spacer, nested layout or empty slot.
+
+    Deliberately not ``layout.itemAt``: PySide keeps the returned item's Python object after Qt has deleted the
+    item, still tied to its address, and later hands it out for whatever new object lands there (a button's
+    style came back as a ``QWidgetItem`` after a plugin was removed).
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+
+    parent = layout.parentWidget()
+    if parent is None:
+        return None
+    for child in parent.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+        if layout.indexOf(child) == index:
+            return child
+    return None
 
 
 def take_widget(layout: QLayout, index: int = 0) -> QWidget | None:

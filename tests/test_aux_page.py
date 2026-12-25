@@ -134,6 +134,12 @@ def _device_tabs(page):
     return next(t for t in page.findChildren(QtWidgets.QTabWidget) if t.tabText(0) == "CCD Simulator")
 
 
+def _assert_no_device_tabs(page):
+    """Only the page's own tab holder, with just "Devices" in it and so no tab bar (plugins add theirs to it)."""
+    (holder,) = page.findChildren(QtWidgets.QTabWidget)
+    assert holder.objectName() == "AuxPageTabs" and holder.count() == 1 and holder.tabBarAutoHide()
+
+
 @pytest.mark.requirement("TC-EQP-AUX-010")
 @pytest.mark.priority("P2")
 def test_tc_eqp_aux_010_page_is_one_connection_line(window):
@@ -147,7 +153,7 @@ def test_tc_eqp_aux_010_page_is_one_connection_line(window):
         _button(page, text)
     assert not [b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Scan"]
     assert not page.findChildren(QtWidgets.QPlainTextEdit)  # no log pane: events are notices (NOTE-010)
-    assert not page.findChildren(QtWidgets.QTabWidget)  # nothing connected yet: just the placeholder
+    _assert_no_device_tabs(page)  # nothing connected yet: just the placeholder
 
 
 @pytest.mark.requirement("TC-EQP-AUX-010")
@@ -266,7 +272,7 @@ def test_tc_eqp_aux_020_disconnect_closes_the_server(window):
     page = _connect(window, server)
     window._device_pages["aux"]["disconnect"]()
     assert server.disconnected
-    assert not page.findChildren(QtWidgets.QTabWidget)
+    _assert_no_device_tabs(page)
 
 
 @pytest.mark.requirement("TC-EQP-AUX-020")

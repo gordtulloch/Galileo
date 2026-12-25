@@ -43,8 +43,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEMPLATE_DIR="$SCRIPT_DIR/indi_package"
 # shellcheck source=indi_package/target.sh
 . "$TEMPLATE_DIR/target.sh"
+# shellcheck source=indi_package/gsc.sh
+. "$TEMPLATE_DIR/gsc.sh"
 
 MIN_MACOS=13
+# The oldest macOS the package is built to run on. Bundled Homebrew libraries are built for the
+# release Homebrew supports, which can be newer; the real minimum is recorded after the build.
+DEPLOY_TARGET="${GALILEO_INDI_MACOS_TARGET:-14}"
 
 INDI_REPO="https://github.com/indilib/indi.git"
 INDI_3RD_REPO="https://github.com/indilib/indi-3rdparty.git"
@@ -281,7 +286,7 @@ setup_build_env() {
         warn "low memory: limiting to 2 jobs"
         JOBS=2
     fi
-    export MACOSX_DEPLOYMENT_TARGET="$OS_VERSION.0"
+    export MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET.0"
     # nou's flags without -march=native: the package must run on other Macs. The header
     # padding leaves room for install_name_tool to rewrite library names afterwards.
     export CFLAGS="-w -D_FILE_OFFSET_BITS=64 -I$PREFIX/include -I$BREW_PREFIX/include"
@@ -307,7 +312,7 @@ cmake_component() {
             -DCMAKE_INSTALL_RPATH="$PREFIX/lib" \
             -DCMAKE_MACOSX_RPATH=ON \
             -DCMAKE_FIND_FRAMEWORK=LAST \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET="$OS_VERSION.0" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET.0" \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             ${MAC_3RD_ARGS[@]+"${MAC_3RD_ARGS[@]}"} \
             ${@+"$@"} >>"$logfile" 2>&1; then
@@ -516,6 +521,17 @@ finish_stage() {
     collect_bundled_licences
     log "Checking the package finds its own libraries"
     python3 -I "$TEMPLATE_DIR/relocate_macos.py" check "$root" || die "the package is not relocatable (see problems above)"
+
+    # OS_VERSION from here on is the oldest macOS the package runs on: the target we built for, or
+    # newer if a bundled library (Homebrew's) was itself built for a newer release.
+    local need needed_by
+    read -r need needed_by < <(python3 -I "$TEMPLATE_DIR/relocate_macos.py" minos "$root") || need=0
+    OS_VERSION="$DEPLOY_TARGET"
+    if [ "${need:-0}" -gt "$OS_VERSION" ]; then
+        warn "the package needs macOS $need, not the macOS $DEPLOY_TARGET target: ${needed_by:-a bundled library} was built for it"
+        OS_VERSION="$need"
+    fi
+    log "The package runs on macOS $OS_VERSION or newer"
 }
 
 # --- verification -------------------------------------------------------------
@@ -733,6 +749,23 @@ PY
     echo "  bash scripts/build_indi_package.sh --upload-only --channel $CHANNEL --key KEY"
 }
 
+# The simulators' star program: built like any other component, staged and installed by hand.
+install_gsc() {
+    local licences="$STAGE_DIR$PREFIX/share/doc/galileo-indi/licenses/gsc"
+    log "Building gsc"
+    if build_gsc "$LOG_DIR/gsc.log" -mmacosx-version-min="$DEPLOY_TARGET.0"; then
+        mkdir -p "$STAGE_DIR$PREFIX/bin" "$licences"
+        install -m 755 "$BUILD_ROOT/gsc/gsc" "$STAGE_DIR$PREFIX/bin/gsc"
+        install -m 644 "$BUILD_ROOT/gsc/COPYING.GSC" "$licences/COPYING.GSC"
+        mkdir -p "$PREFIX/bin"
+        install -m 755 "$BUILD_ROOT/gsc/gsc" "$PREFIX/bin/gsc"
+        BUILT+=("gsc")
+    else
+        warn "gsc: build failed, see $LOG_DIR/gsc.log"
+        FAILED+=("gsc")
+    fi
+}
+
 main() {
     parse_args "$@"
     TARGET="$(indi_target)" || exit 1
@@ -763,6 +796,7 @@ main() {
     setup_build_env
     build_core
     build_third_party
+    install_gsc
 
     if [ ${#FAILED[@]} -gt 0 ] && [ "$ALLOW_FAILURES" -eq 0 ]; then
         printf '\nFailed components:\n' >&2
