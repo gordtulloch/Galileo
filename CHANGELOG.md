@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A remote capture now finishes only once the frame's statistics and histogram are ready** (`CSURF-120`). A phone or browser reading them straight away got nothing, or the previous frame's. Also corrected a test that still expected a session with a failed block to count as completed (`SES-380`), and one that didn't expect the `status` now listed for each recorded session.
 - **A phone or browser can now see and acknowledge a safety stop when the desktop is the Master** (`CSURF-220`). The operations were only offered by a headless Master. As there, other remote operations are refused until the stop is acknowledged.
 - **A meridian flip no longer starts guiding in a session that wasn't guiding** (`MFLIP-030`). With PHD2 merely connected, an unguided session ran a calibration after the flip and left guiding running.
 - **Theme changes freeze the window for about half as long** (`UI-010`). Galileo's own event hooks no longer run while every screen is restyled. A pause remains, which is Qt restyling thousands of controls.

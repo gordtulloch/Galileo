@@ -531,7 +531,7 @@ async def test_tc_csurf_230_history_is_readable_and_never_changed(registry, tmp_
     register_history_operations(registry, StoreHistory(store))
 
     out = await registry.invoke("history.sessions", {}, "p1", "web")
-    assert out.ok and out.value == {"sessions": [{"name": "M31 night 1", "frame_count": 2}]}
+    assert out.ok and out.value == {"sessions": [{"name": "M31 night 1", "frame_count": 2, "status": ""}]}
 
     out = await registry.invoke("history.report", {"session": "M31 night 1"}, "p1", "web")
     assert out.ok and out.value["avg_hfr"] == 2.5 and out.value["avg_star_count"] == 150 and out.value["total"] == 2
