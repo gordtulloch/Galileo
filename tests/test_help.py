@@ -207,3 +207,48 @@ def test_tc_help_020_aliases_register_extra_keys_and_plugins_add_help(tmp_path):
         help_content._extra_dirs.remove(tmp_path)
         help_content._load.cache_clear()
         help_content.screen_ids.cache_clear()
+
+
+def test_help_lookups_leave_no_layout_item_objects_behind():
+    """PySide keeps a ``QLayout.itemAt`` result alive after Qt deletes the item and later hands it out for another
+    object at that address: a crash after removing a plugin. The help lookups must not create any."""
+    import gc
+
+    from PySide6.QtWidgets import (
+        QApplication, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    )
+
+    from galileo.ui import help as ui_help
+    from galileo.ui.qt_helpers import layout_widget
+
+    QApplication.instance() or QApplication([])
+    page = QWidget()
+    outer = QVBoxLayout(page)
+    form = QFormLayout()
+    outer.addLayout(form)
+    row = QHBoxLayout()
+    first, second = QSpinBox(), QSpinBox()
+    row.addWidget(first)
+    row.addWidget(second)
+    form.addRow("Gain:", row)
+    offset = QSpinBox()
+    form.addRow("Offset:", offset)
+    grid = QGridLayout()
+    outer.addLayout(grid)
+    caption, stepped = QLabel("Step size"), QSpinBox()
+    grid.addWidget(caption, 0, 0)
+    grid.addWidget(stepped, 0, 1)
+    button = QPushButton("Go")
+    outer.addWidget(button)
+
+    def items():
+        gc.collect()
+        return sum(type(o).__name__ == "QWidgetItem" for o in gc.get_objects())
+
+    before = items()
+    assert ui_help._enclosing_form_role(offset) == ("field", "Offset:")
+    assert ui_help._enclosing_form_role(second) == ("field", "Gain:")
+    assert ui_help._neighbour_caption(stepped) == "Step size"
+    assert ui_help._locate(outer, button) == (outer, 2)
+    assert layout_widget(outer, 2) is button and layout_widget(outer, 0) is None
+    assert items() == before

@@ -503,6 +503,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PLUG-210` | P2 | SDD 4.20 `galileo.plugins` (profile registration); SDD 4.2a | Test | `TC-PLUG-210` |
 | `PLUG-220` | P2 | SDD 4.20 `galileo.plugins` (solver backend registration); SDD 4.12 `galileo.platesolve` | Test | `TC-PLUG-220` |
 | `PLUG-230` | MVP | SDD 4.20 `galileo.plugins` | Test | `TC-PLUG-230` |
+| `PLUG-240` | MVP | SDD 4.20 `galileo.plugins` | Test | `TC-PLUG-240` |
+| `PLUG-250` | MVP | SDD 4.20 `galileo.plugins`; `galileo.observatory`; `galileo.ui.app_window` | Test | `TC-PLUG-250` |
 
 ### `LINK` — Connect Link
 
@@ -857,7 +859,7 @@ Kasa smart-plug/power-strip control and generic HTTP relay-board control are, li
 | `HIST` | 5 | 1 | 3 | 1 |
 | `META` | 5 | 3 | 1 | 1 |
 | `NOTIF` | 5 | 0 | 1 | 4 |
-| `PLUG` | 21 | 19 | 2 | 0 |
+| `PLUG` | 23 | 21 | 2 | 0 |
 | `LINK` | 27 | 27 | 0 | 0 |
 | `CSURF` | 28 | 22 | 5 | 1 |
 | `LEASE` | 8 | 8 | 0 | 0 |
@@ -879,4 +881,4 @@ Kasa smart-plug/power-strip control and generic HTTP relay-board control are, li
 | `NFR-SEC` | 3 | 1 | 2 | 0 |
 | `NFR-OFFLINE` | 2 | 2 | 0 | 0 |
 | `NFR-INSTALL` | 3 | 3 | 0 | 0 |
-| **Total** | **460** | **316** | **125** | **19** |
+| **Total** | **462** | **318** | **125** | **19** |

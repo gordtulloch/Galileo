@@ -1501,6 +1501,49 @@ def test_gc_paused_disables_the_collector_until_the_last_worker_finishes():
         gc.enable()
 
 
+def test_gui_collector_keeps_worker_threads_from_destroying_qt_objects():
+    """A collection on a worker thread destroys Qt objects in reference cycles under the GUI thread (a segmentation
+    fault after a live plugin install). With the GUI-thread collector, only the GUI thread destroys them."""
+    import gc
+    import threading
+
+    from PySide6 import QtWidgets
+
+    from galileo.ui.gc_guard import collect_if_due, collect_on_gui_thread
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    destroyed_on: list[str] = []
+
+    class Stranded:
+        def __init__(self):
+            self.widget = QtWidgets.QWidget()
+            self.cycle = self
+
+        def __del__(self):
+            destroyed_on.append(threading.current_thread().name)
+
+    def allocate_on_a_worker():
+        worker = threading.Thread(target=lambda: [[i] for i in range(100_000)], name="worker")
+        worker.start()
+        worker.join()
+
+    was_enabled = gc.isenabled()
+    timer = collect_on_gui_thread(app)
+    try:
+        timer.stop()                        # collect by hand below
+        Stranded()
+        allocate_on_a_worker()
+        assert destroyed_on == [], "the worker must not have collected"
+        for _ in range(3):
+            collect_if_due()
+        gc.collect()
+        assert destroyed_on == [threading.current_thread().name]
+    finally:
+        timer.deleteLater()
+        if was_enabled:
+            gc.enable()
+
+
 @pytest.mark.requirement("TC-SKYMAP-040")
 @pytest.mark.priority("P2")
 def test_star_atlas_failing_minor_kind_does_not_hide_the_others(view, monkeypatch):

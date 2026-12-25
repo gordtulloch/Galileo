@@ -14,6 +14,7 @@ import dataclasses
 import logging
 import threading
 from dataclasses import dataclass
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from galileo.bus import Event, get_bus
@@ -438,9 +439,35 @@ def get_device_config(
     )
 
 
+#: Plugins that run an INDI server for a Pier (PLUG-250): owner -> ``provider(pier key) -> (server, port) | None``.
+_indi_server_providers: dict[str, Callable[[str], tuple[str, int] | None]] = {}
+
+
+def register_indi_server_provider(owner: str, provider: Callable[[str], tuple[str, int] | None]) -> None:
+    _indi_server_providers[owner] = provider
+
+
+def unregister_indi_server_provider(owner: str) -> None:
+    _indi_server_providers.pop(owner, None)
+
+
+def offered_indi_server(pier: PierRecord) -> tuple[str, int] | None:
+    """The INDI ``(server, port)`` a plugin is running for *pier* now (PLUG-250), or ``None``."""
+    for owner, provider in list(_indi_server_providers.items()):
+        try:
+            found = provider(str(pier.id))
+        except Exception:
+            logger.exception("Plugin %r could not say which INDI server serves a Pier", owner)
+            continue
+        if found:
+            return found
+    return None
+
+
 def find_indi_server(pier: PierRecord) -> tuple[str, int] | None:
     """The INDI ``(server, port)`` saved for *pier*: the Control Panel's own, else the first one any other
-    Equipment page saved (camera, mount, ...). ``None`` when the Pier has no INDI server configured."""
+    Equipment page saved (camera, mount, ...), else one a plugin is running for the Pier. ``None`` when there is
+    none of these."""
     from galileo.library.models.device_config import DeviceConfigRecord
     own = get_device_config(pier, "aux")
     if own is not None and own.driver == "INDI" and (own.server or "").strip():
@@ -448,7 +475,7 @@ def find_indi_server(pier: PierRecord) -> tuple[str, int] | None:
     for rec in DeviceConfigRecord.select().where(DeviceConfigRecord.pier == pier).order_by(DeviceConfigRecord.id):
         if rec.driver == "INDI" and (rec.server or "").strip():
             return rec.server.strip(), rec.port
-    return None
+    return offered_indi_server(pier)
 
 
 def save_device_config(

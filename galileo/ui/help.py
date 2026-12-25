@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from galileo.ui.qt_helpers import layout_widget, need
 import logging
+from typing import cast
 
 from galileo import community
 from galileo import help as help_content
@@ -189,42 +190,42 @@ def _clean(text: str) -> str:
     return text.replace("&", "").strip()
 
 
+# These avoid ``QLayout.itemAt``, which leaves stale Python objects behind (see ``qt_helpers.layout_widget``):
+# ``indexOf`` finds a widget, and nested layouts are the layout's QObject children.
+
+def _sub_layouts(layout: QLayout) -> list[QLayout]:
+    return [child for child in layout.children() if isinstance(child, QLayout)]
+
+
 def _layout_contains(layout: QLayout, w) -> bool:
-    for i in range(layout.count()):
-        item = layout.itemAt(i)
-        if item is None:
-            continue
-        if item.widget() is w:
-            return True
-        sub = item.layout()
-        if sub is not None and _layout_contains(sub, w):
-            return True
-    return False
+    return layout.indexOf(w) >= 0 or any(_layout_contains(sub, w) for sub in _sub_layouts(layout))
 
 
 def _form_role(layout: QLayout, w):
     """(role, label text) if *w* is a label or field of a QFormLayout reachable from *layout*."""
     if isinstance(layout, QFormLayout):
-        for row in range(layout.rowCount()):
-            label_item = layout.itemAt(row, QFormLayout.ItemRole.LabelRole)
-            label_widget = label_item.widget() if label_item is not None else None
-            label_text = _clean(label_widget.text()) if isinstance(label_widget, QLabel) else ""
-            if label_widget is w:
-                return "label", label_text
-            for role in (QFormLayout.ItemRole.FieldRole, QFormLayout.ItemRole.SpanningRole):
-                item = layout.itemAt(row, role)
-                if item is None:
-                    continue
-                if item.widget() is w or (item.layout() is not None and _layout_contains(item.layout(), w)):
-                    return "field", label_text
-    for i in range(layout.count()):
-        item = layout.itemAt(i)
-        sub = item.layout() if item is not None else None
-        if sub is not None:
-            found = _form_role(sub, w)
-            if found:
-                return found
+        for part in [w, *(s for s in _sub_layouts(layout) if _layout_contains(s, w))]:
+            find = layout.getWidgetPosition if part is w else layout.getLayoutPosition
+            row, role = cast("tuple[int, QFormLayout.ItemRole]", find(part))
+            if row < 0:
+                continue
+            if role == QFormLayout.ItemRole.LabelRole:
+                return "label", _clean(w.text()) if isinstance(w, QLabel) else ""
+            label = next((c for c in _form_labels(layout)
+                          if layout.getWidgetPosition(c) == (row, QFormLayout.ItemRole.LabelRole)), None)
+            return "field", _clean(label.text()) if label is not None else ""
+    for sub in _sub_layouts(layout):
+        found = _form_role(sub, w)
+        if found:
+            return found
     return None
+
+
+def _form_labels(layout: QLayout) -> list:
+    parent = layout.parentWidget()
+    if parent is None:
+        return []
+    return parent.findChildren(QLabel, options=Qt.FindChildOption.FindDirectChildrenOnly)
 
 
 def _enclosing_form_role(widget):
@@ -242,17 +243,13 @@ def _enclosing_form_role(widget):
 
 def _locate(layout: QLayout, w):
     """(layout, index) of the layout that directly holds *w*, searching sub-layouts."""
-    for i in range(layout.count()):
-        item = layout.itemAt(i)
-        if item is None:
-            continue
-        if item.widget() is w:
-            return layout, i
-        sub = item.layout()
-        if sub is not None:
-            found = _locate(sub, w)
-            if found:
-                return found
+    index = layout.indexOf(w)
+    if index >= 0:
+        return layout, index
+    for sub in _sub_layouts(layout):
+        found = _locate(sub, w)
+        if found:
+            return found
     return None
 
 

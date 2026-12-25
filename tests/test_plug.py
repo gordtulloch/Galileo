@@ -1580,3 +1580,101 @@ def test_tc_plug_230_current_pier_comes_from_the_host_and_survives_a_bad_provide
 
     plugin_manager.pier_provider = _broken
     assert ctx.current_pier() is None
+
+
+@pytest.mark.requirement("TC-PLUG-240")
+@pytest.mark.priority("MVP")
+def test_tc_plug_240_piers_are_listed_oldest_first_with_a_stable_key(plugin_manager, tmp_path):
+    """PLUG-240: ctx.piers() lists every Pier oldest first; its key does not change when it is renamed."""
+    from galileo.library.database import db, init_db
+    from galileo.observatory import create_observatory, create_pier, rename_pier
+
+    init_db(tmp_path / "piers.db")
+    try:
+        ctx = plugin_manager.create_context(plugin_name="PierPlugin")
+        assert ctx.piers() == ()
+        home = create_observatory("Home")
+        first = create_pier(home, "Zulu")
+        create_pier(home, "Alpha")
+        assert [p.name for p in ctx.piers()] == ["Zulu", "Alpha"]
+        rename_pier(first, "Renamed")
+        assert ctx.piers()[0].key == str(first.id)
+    finally:
+        db.close()
+
+
+@pytest.mark.requirement("TC-PLUG-250")
+@pytest.mark.priority("MVP")
+def test_tc_plug_250_a_plugins_indi_server_is_a_piers_default_not_an_override(plugin_manager, tmp_path):
+    """PLUG-250: the offered server is used when the Pier has none saved, never instead of a saved one, and is
+    withdrawn with the plugin."""
+    from galileo.library.database import db, init_db
+    from galileo.observatory import create_observatory, create_pier, find_indi_server, save_device_config
+
+    init_db(tmp_path / "offer.db")
+    try:
+        pier = create_pier(create_observatory("Home"), "North")
+        ctx = plugin_manager.create_context(plugin_name="ServerPlugin")
+        ctx.register_indi_server_provider(lambda key: ("localhost", 7625) if key == str(pier.id) else None)
+        assert find_indi_server(pier) == ("localhost", 7625)
+        save_device_config(pier, "camera", "INDI", "stellarmate.local", 7624)
+        assert find_indi_server(pier) == ("stellarmate.local", 7624)
+        plugin_manager.unload("ServerPlugin")
+        from galileo.observatory import offered_indi_server
+        assert offered_indi_server(pier) is None
+    finally:
+        db.close()
+
+
+
+@pytest.mark.requirement("TC-PLUG-190")
+@pytest.mark.priority("MVP")
+def test_tc_plug_190_equipment_page_tab_is_replaced_without_a_restart(tmp_path, monkeypatch):
+    """PLUG-190: installing, updating and removing a plugin adds, replaces and removes its Control Panel tab
+    in the window already open."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication, QLabel, QTabWidget
+
+    from galileo.library.database import db, init_db
+    from galileo.ui.app_window import AppWindow
+
+    def package(version):
+        path = tmp_path / f"tab-{version}.zip"
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("plugin.toml", f'name = "tabplugin"\nversion = "{version}"\napi_min = "1"\napi_max = "1"\n'
+                                       'author = "T"\ndescription = "d"\ntier = "third_party"\nentry_point = "tabplugin"\n')
+            zf.writestr("tabplugin/__init__.py",
+                        "from galileo.plugins import PluginBase\n"
+                        "class TabPlugin(PluginBase):\n"
+                        "    name = 'TabPlugin'\n    panel_level = 'equipment:aux'\n    panel_label = 'Tab'\n"
+                        "    def activate(self, ctx): pass\n"
+                        "    def deactivate(self): pass\n"
+                        "    def build_page(self):\n"
+                        "        from PySide6.QtWidgets import QLabel\n"
+                        f"        label = QLabel('version {version}')\n"
+                        "        label.setObjectName('TabVersion')\n"
+                        "        return label\n")
+        return path
+
+    app = QApplication.instance() or QApplication([])
+    (tmp_path / "plugins").mkdir()
+    monkeypatch.setattr("galileo.platform.get_plugins_dir", lambda: tmp_path / "plugins")
+    init_db(tmp_path / "tab.db")
+    try:
+        window = AppWindow()
+        tabs = window._window.findChild(QTabWidget, "AuxPageTabs")
+
+        def shown():
+            app.processEvents()
+            return [tabs.tabText(i) for i in range(tabs.count())], [
+                label.text() for i in range(1, tabs.count()) for label in tabs.widget(i).findChildren(QLabel, "TabVersion")]
+
+        assert shown() == (["Devices"], [])
+        window._plugin_manager.install(package("1"))
+        assert shown() == (["Devices", "Tab"], ["version 1"])
+        window._plugin_manager.install(package("2"))
+        assert shown() == (["Devices", "Tab"], ["version 2"])
+        window._plugin_manager.remove("tabplugin")
+        assert shown() == (["Devices"], [])
+    finally:
+        db.close()

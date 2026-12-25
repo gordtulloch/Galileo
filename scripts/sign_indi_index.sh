@@ -12,8 +12,12 @@
 #     bash scripts/sign_indi_index.sh sign --key ~/.ssh/galileo-indi-signing \
 #          --index index.json --add path/to/galileo-indi-....tar.gz
 #
-# "keygen" writes the public half to indi_package/allowed_signers: commit it.
-# "sign" without --add re-signs the index. Nothing is uploaded.
+# "keygen" writes the public half to indi_package/allowed_signers: commit it, and copy it to the
+# plugin's indi_server/allowed_signers (the plugin only trusts keys in its own copy). Several keys may
+# be listed; any one of them can sign. "keygen --no-passphrase" makes a key for unattended builds.
+# "sign" without --add re-signs the index. Each package is listed under its slot
+# (mac-stable, linux_x64-latest, ...): adding one replaces the entry already there.
+# Nothing is uploaded (build_indi_package.sh does that).
 
 set -euo pipefail
 
@@ -26,7 +30,7 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<EOF
-Usage: $0 keygen KEYFILE [--signers FILE]
+Usage: $0 keygen KEYFILE [--no-passphrase] [--label TEXT] [--signers FILE]
        $0 sign --key KEYFILE --index index.json [--add PACKAGE.tar.gz]... [--signers FILE]
 EOF
 }
@@ -49,8 +53,15 @@ keygen() {
     dir="$(cd "$(dirname "$key")" && pwd)" || die "the folder for $key does not exist"
     repo="$(cd "$SCRIPT_DIR/.." && pwd)"
     case "$dir/" in "$repo"/*) die "keep the private key outside the repository" ;; esac
-    echo "Choose a passphrase: anyone with the key file and passphrase can sign packages."
-    ssh-keygen -q -t ed25519 -f "$key" -C "$NAMESPACE"
+    if [ "$NO_PASSPHRASE" -eq 1 ]; then
+        echo "Making a key WITHOUT a passphrase, for unattended (cron) builds on one machine:"
+        echo "anyone who can read the key file can sign packages, so keep it mode 600 on that machine only."
+        ssh-keygen -q -t ed25519 -N "" -f "$key" -C "$NAMESPACE"
+    else
+        echo "Choose a passphrase: anyone with the key file and passphrase can sign packages."
+        ssh-keygen -q -t ed25519 -f "$key" -C "$NAMESPACE"
+    fi
+    [ -z "$LABEL" ] || printf '# %s\n' "$LABEL" >>"$SIGNERS"
     printf '%s namespaces="%s" %s\n' "$IDENTITY" "$NAMESPACE" "$(cut -d' ' -f1,2 "$key.pub")" >>"$SIGNERS"
     echo "Private key: $key  (back it up somewhere safe, off the web server)"
     echo "Public key added to $SIGNERS  (commit this file)"
@@ -95,11 +106,16 @@ for name in packages:
             digest.update(block)
     if (entry["file"], entry["size"], entry["sha256"]) != (package.name, package.stat().st_size, digest.hexdigest()):
         sys.exit(f"ERROR: {package.name} does not match {entry_file.name}; it changed after it was built")
-    for known in index["bundles"]:
-        if known["file"] == entry["file"] and known["sha256"] != entry["sha256"]:
-            sys.exit(f"ERROR: the index already lists {entry['file']} with other contents")
-    index["bundles"] = [b for b in index["bundles"] if b["file"] != entry["file"]] + [entry]
-    print(f"{entry['channel']} {entry['version']} {entry['arch']}: {entry['sha256']}  {entry['file']}")
+    if not entry.get("slot"):
+        sys.exit(f"ERROR: {entry_file.name} names no slot; rebuild the package with the current build script")
+    if package.name != f"galileo-indi-{entry['slot']}.tar.gz" or entry["path"] != f"{entry['slot']}/{package.name}":
+        sys.exit(f"ERROR: {package.name} is not named for its slot {entry['slot']}")
+    # One package per slot: a new build replaces the one there. (Entries from before slots are dropped:
+    # the plugin ignores them.)
+    replaced = [b for b in index["bundles"] if b.get("slot") == entry["slot"]]
+    index["bundles"] = [b for b in index["bundles"] if b.get("slot") and b["slot"] != entry["slot"]] + [entry]
+    old_version = f" (replacing {replaced[0]['version']} {replaced[0]['build']})" if replaced else ""
+    print(f"{entry['slot']}: {entry['version']} build {entry['build']}{old_version}: {entry['sha256']}")
 
 # Always increases, so an older signed index can be recognised and refused.
 index["serial"] = max(int(time.time()), index.get("serial", 0) + 1)
@@ -116,6 +132,7 @@ PY
 
 main() {
     local command="${1:-}" key="" index="" keyfile="" add=()
+    NO_PASSPHRASE=0; LABEL=""
     [ -n "$command" ] || { usage >&2; exit 1; }
     shift
     if [ "$command" = "keygen" ]; then keyfile="${1:-}"; [ $# -eq 0 ] || shift; fi
@@ -125,6 +142,8 @@ main() {
             --index) index="${2:-}"; shift 2 ;;
             --add) add+=("${2:-}"); shift 2 ;;
             --signers) SIGNERS="${2:-}"; shift 2 ;;
+            --no-passphrase) NO_PASSPHRASE=1; shift ;;
+            --label) LABEL="${2:-}"; shift 2 ;;
             *) usage >&2; die "unknown argument: $1" ;;
         esac
     done

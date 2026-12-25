@@ -81,7 +81,7 @@ def _make_button_painter(manager: ThemeManager):
     """
     from PySide6.QtCore import QEvent, QObject, QPointF, Qt
     from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
-    from PySide6.QtWidgets import QPushButton, QStyle, QStyleOptionButton
+    from PySide6.QtWidgets import QPushButton, QStyle, QStyleOptionButton, QStylePainter
 
     def _is_stop(btn) -> bool:
         label = btn.text().replace("&", "").strip().lower()
@@ -103,7 +103,13 @@ def _make_button_painter(manager: ThemeManager):
             own = obj.styleSheet()
             if ("background" in own or "border" in own) and not _is_stop(obj):
                 return False
-            self._paint(obj)
+            try:
+                self._paint(obj)
+            except Exception:
+                # Never raise from an application-wide filter: it would do so on every repaint, including those
+                # of the error dialog reporting it. The button gets its native look instead.
+                logger.warning("Could not paint a button", exc_info=True)
+                return False
             return True
 
         @staticmethod
@@ -137,7 +143,7 @@ def _make_button_painter(manager: ThemeManager):
             skew = min(h * 0.25, w * 0.2)
             poly = QPolygonF([QPointF(skew, 0.5), QPointF(w - 0.5, 0.5),
                               QPointF(w - skew, h - 0.5), QPointF(0.5, h - 0.5)])
-            painter = QPainter(btn)
+            painter = QStylePainter(btn)  # draws with the style without making a Python object for it
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setBrush(fill)
             painter.setPen(Qt.PenStyle.NoPen if is_accent else QPen(border, 1))
@@ -156,7 +162,7 @@ def _make_button_painter(manager: ThemeManager):
             font.setBold(font.bold() or is_accent or is_stop)
             painter.setFont(font)
             opt.rect = btn.rect().adjusted(int(skew / 2), 0, -int(skew / 2), 0)
-            btn.style().drawControl(QStyle.ControlElement.CE_PushButtonLabel, opt, painter, btn)
+            painter.drawControl(QStyle.ControlElement.CE_PushButtonLabel, opt)
             painter.end()
 
     return _ParallelogramButtons()

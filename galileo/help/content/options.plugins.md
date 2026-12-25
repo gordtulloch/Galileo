@@ -5,7 +5,7 @@ Plugins add features to Galileo — for example the variable-star planning and p
 
 The **Installed** tab lists what you have, with each plugin's version, whether it is first-party or third-party, and its author. The **Marketplace** tab lists plugins available to download.
 
-Installing, updating and removing a plugin takes effect straight away — its screens appear in (or leave) the sidebar and menus without restarting Galileo. Only turning a plugin on or off, or a removal that Windows cannot finish while the plugin's files are in use, waits for a restart; a banner says when.
+Installing, updating and removing a plugin takes effect straight away — its screens appear in (or leave) the sidebar, menus and Equipment pages without restarting Galileo. Only turning a plugin on or off, or a removal that Windows cannot finish while the plugin's files are in use, waits for a restart; a banner says when.
 
 A plugin whose marketplace version is newer than the one you have shows an **Update available** tag, on its tile here and in the Marketplace.
 
