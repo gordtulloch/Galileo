@@ -20,6 +20,9 @@ class AlpacaCameraAdapter(AlpacaAdapter):
     def __init__(self, host: str = "localhost", port: int = 11111, **kwargs) -> None:
         super().__init__(DeviceCategory.CAMERA, host, port, **kwargs)
         self._exposure_s = 0.0
+        # Aborts so far, and how many there had been when the current exposure started.
+        self._aborts = 0
+        self._aborts0 = 0
 
     # Allowed on top of the exposure time for readout and a slow Wi-Fi download.
     _IMAGE_MARGIN_S = 60.0
@@ -55,6 +58,7 @@ class AlpacaCameraAdapter(AlpacaAdapter):
                                binning, binning_y, self.base_url)
         # ASCOM's Light flag is False for frames taken with the shutter closed.
         dark = any(word in frame_type.lower() for word in ("dark", "bias"))
+        self._aborts0 = self._aborts
         await self._put("startexposure", Duration=duration, Light=not dark)
         self._exposure_s = float(duration)
 
@@ -69,6 +73,7 @@ class AlpacaCameraAdapter(AlpacaAdapter):
 
     async def abort_exposure(self) -> None:
         await self._put("abortexposure")
+        self._aborts += 1       # no image will become ready, so get_image_array stops waiting for one
 
     async def get_image_array(self):
         """Wait for the exposure started by :meth:`start_exposure` to finish, then
@@ -83,6 +88,8 @@ class AlpacaCameraAdapter(AlpacaAdapter):
             ready = await self._get("imageready")
             if ready is None or ready:          # None: the driver can't say — just try the download
                 break
+            if self._aborts != self._aborts0:
+                raise DeviceError(f"Alpaca Camera at {self.base_url}: the exposure was aborted.")
             if await self._get("camerastate") == self._CAMERA_ERROR:
                 raise DeviceError(f"Alpaca Camera at {self.base_url} reported an error during the exposure.")
             if loop.time() > deadline:

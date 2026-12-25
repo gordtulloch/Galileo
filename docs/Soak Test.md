@@ -1,9 +1,92 @@
-# Overnight imaging soak test
+# Soak tests
+
+Two 8-hour runs against INDI simulators, newest first.
+
+---
+
+## 2026-12-25: whole-application soak
+
+**Run:** 8 h 05 m, 02:31 to 10:36
+**Result:** no crash and no hang, and Galileo exited cleanly. 30 sessions and 1,537 frames. **Twelve defects found; 1 and 2 were fixed afterwards.** An earlier attempt of 2 h 23 m the same night was abandoned because of two faults in the test harness.
+
+### Set-up
+
+| Part | Used |
+|---|---|
+| Galileo | 0.9.13alpha from source, Python 3.11, Windows 11, the real desktop window, engine hosted in the desktop |
+| Configuration | A throw-away copy of a real one, holding only the INDI Test observatory and INDI Pier |
+| INDI server | All simulators: camera, guide camera, mount, filter wheel, focuser, rotator, roll-off roof, light panel, weather |
+| Guiding | PHD2 2.6.12 on the INDI server's computer |
+| Images | **None stored.** Each captured frame was built as FITS in memory and discarded. Solver and Siril work files were temporary. No screenshots |
+
+Differences from the real configuration: PHD2 was added as the Pier's guider, the weather simulator as the Observatory's safety device (stop at wind 30 kph or more), and the time of safe weather needed before acknowledging was 5 minutes instead of 15.
+
+The harness ran five cycles. Each drove every screen and the window controls, the Imaging, Focus, Guiding and Solve screens, the remote-control operations over the engine's local channel, LRGB, short, narrowband, roof and plate-solve sessions, a scheduled session, a session stopped part-way, a weather abort, polar alignment, emergency stop, disconnect and reconnect, and Library ingest and auto-calibration on generated noise frames.
+
+### Results
+
+| | |
+|---|---|
+| Harness steps | 2,084, of which 1,988 passed |
+| Sessions | 10 completed, 8 stopped on purpose (weather or Stop), 12 ended with errors (8 guiding, 4 flats and roof sync) |
+| Manual, looped and remote live-stack captures | 5 of 5 each |
+| Scheduled sessions started and finished | 4 of 4 |
+| Safety stop: new session refused, then acknowledged | 4 of 4 |
+| Polar alignment started, emergency stop, emergency park and roof close | 4 of 4 |
+| Library ingest and session creation | 4 of 4 |
+
+### Resource use
+
+| | Start | Hour 2 | Hour 4 | Hour 6 | End |
+|---|---|---|---|---|---|
+| Private memory (MB, hourly average) | 792 | 967 | 1,018 | 1,073 | 1,096 |
+| Handles | 1,564 | 1,740 | 1,763 | 1,757 | 1,751 |
+| GDI objects | 30 | 66 | 72 | 81 | 97 |
+| Python threads | 17 | 36 | 40 | 38 | 48 |
+
+Handles level off after the first hour and threads go up and down. **Memory was still rising** by about 10 MB an hour at the end, and **GDI objects rose steadily**. Neither would matter in one night, but both deserve a longer run.
+
+### Defects
+
+Each was seen in the run; the cause given was checked against the source unless it says otherwise.
+
+| # | Defect | Effect | Cause |
+|---|---|---|---|
+| 1 | **Fixed.** Aborting an exposure does not end the wait for it (INDI) | Stop took 95 to 103 s to end a session with 20 s exposures, four times out of four | `get_image_array` in `galileo/adapters/indi/camera.py` waits for a frame or an alert for exposure + 90 s; an abort gives neither |
+| 2 | **Fixed with 1** (not yet re-run). A protective stop reports "NOT complete" | Seen at all four weather aborts, with "a session did not end" | Follows from 1: the session ends after about 100 s, and the stop allows 25 s |
+| 3 | A safety stop cannot be acknowledged remotely from a desktop Master | A paired phone or browser has no `safety.events` or `safety.acknowledge` | `galileo/engine/main.py` registers them only when the engine is not embedded |
+| 4 | Meridian Flip starts guiding in a session that was not guiding | An unguided session ran a 3-minute PHD2 calibration and left PHD2 guiding afterwards | `_do_MeridianFlipBlock` in `galileo/session_exec.py` restarts guiding whenever a guider is connected |
+| 5 | Changing theme freezes the window for 18 to 19 s | 12 changes out of 12 | `_toggle_theme` restyles every screen on the UI thread |
+| 6 | Planning > What's Up Tonight > Rank Tonight freezes the window for 10 to 11 s | Five times out of five | Ranking runs on the UI thread (inferred from the freeze) |
+| 7 | Remote filter selection fails | `filter.select` raises `AttributeError` | `galileo/control_surface/catalogue.py` calls `move_to_filter` on the raw adapter, which has `move_to` |
+| 8 | Remote camera temperature fails | `camera.set_temperature` raises `AttributeError` | Same file: calls `set_target_temperature`; the adapter has `set_temperature` |
+| 9 | The remote Imaging screen gets no flat panel state | `coroutine 'IndiFlatPanelAdapter.get_status' was never awaited` | `imaging_controls` in the same file does not await it |
+| 10 | Flat Panel flats fail on a panel with no dust cover | `no 'CAP_PARK' property`, four times out of four | `galileo/calibration.py` always closes the cover |
+| 11 | The auto-calibration command always exits 1 | Fails after calibrating every frame | `runAutoCalibrationWorkflow` returns `status`; the command tests `success` |
+| 12 | A slew straight after Unpark Mount can be refused as "parked" | Seen once, in a trial run; the session skipped to its shutdown blocks | `unpark()` in `galileo/adapters/indi/mount.py` does not wait for the driver, unlike `park()` |
+
+### Open observations
+
+- **Guiding often failed to settle.** PHD2 reported 24 settles that succeeded and 40 that failed, with more than 3,000 lost-star events across the runs logged. Calibration did complete. The run on 2026-12-20 had no failed dithers in 80. Whether the simulator or something Galileo does loses the star is not known.
+- **Two frames of about 1,500 never arrived** (timed out after 105 s and 150 s), as in the earlier run below. Cause unknown.
+- **Devices connect on the UI thread:** each reconnect froze the window about eight times for 2.6 to 3.7 s.
+- **Autofocus failed five times** with "HFR curve is inverted"; the simulator's focus curve is almost flat.
+- **Roof sessions report Dome Sync as an error** on a roll-off roof, which has no azimuth.
+- **The variable star services** (VSX, VizieR) failed during Photometry and Annotate with 504 and 404.
+- A missing `psutil` package is still logged as a warning.
+
+### Not covered
+
+Real hardware, ASCOM Alpaca, more than one Pier, paired phones and pairing, Connect Link peers, replication and cloud sync, notification delivery, saving and exporting through file dialogs, plugin installation, mosaics, sky flats and the dark library assistant. The Imaging screen's Photometry button was disabled whenever the harness reached it. Library screens were opened and refreshed, but merge, mappings and duplicate removal were not run.
+
+---
+
+## 2026-12-20: overnight imaging soak
 
 **Run:** 8 hours, 00:41 to 08:43 on 2026-12-20
 **Result:** no crashes and no hangs. 13 sessions and 1,602 frames. The 8-hour run and its follow-ups found four defects, all fixed; a few observations are still open.
 
-## Set-up
+### Set-up
 
 | Part | Used |
 |---|---|
@@ -14,7 +97,7 @@
 
 Sessions rotated through four kinds: **LRGB** (80 × 30 s with dithers), **Short** (400 × 2 s), **Narrowband** (45 × 60 s with dithers) and **Objects** (four targets, opening the roof first). Each began with unpark, cooling, slew, guide start and autofocus. While a session ran, the harness moved between screens every five minutes and took screenshots every hour.
 
-## Sessions
+### Sessions
 
 | # | Session | Result | Frames | Minutes |
 |---|---|---|---|---|
@@ -34,7 +117,7 @@ Sessions rotated through four kinds: **LRGB** (80 × 30 s with dithers), **Short
 
 Guide Start waited for PHD2 every time (the first, with calibration, took 3 min 43 s), none of the 80 dither blocks failed, and no guide star was lost.
 
-## Resource use
+### Resource use
 
 | | Start | End |
 |---|---|---|
@@ -49,7 +132,7 @@ Memory rose by about 100 MB over the night, roughly 12 MB an hour. Handles, thre
 
 The window occasionally stopped responding for more than a second. The longest pause was 1.9 s. It was most frequent on **Planning > Sessions** (10 of 60 samples), which is also where the harness builds each new session, so some of that is the harness's own work. Elsewhere it was 5 of 122 samples on Imaging and 3 or fewer of about 60 on the other screens.
 
-## Defects found and fixed
+### Defects found and fixed
 
 The first two came from the 8-hour run and an earlier short one. The last two came from the follow-up runs, once the roof could move.
 
@@ -61,7 +144,7 @@ The first two came from the 8-hour run and an earlier short one. The last two ca
 
 **A mount read as parked as soon as parking began.** INDI turns the park switch on at the start of the move. The roof could therefore have closed on a telescope that was still moving. A mount now counts as parked only when parking has finished.
 
-## Follow-up runs on the roof
+### Follow-up runs on the roof
 
 All used Objects sessions, with fewer frames than the 8-hour run.
 
@@ -71,7 +154,7 @@ All used Objects sessions, with fewer frames than the 8-hour run.
 | 2 | Roof opened and 53 frames were captured. Dome Close failed because of the park defect. Galileo then exited cleanly. |
 | 3 | After the fixes: Dome Open, imaging, Park Mount and Dome Close all worked, and the roof closed 25 s after the park command. The session ended with PHD2 dither errors and one frame timeout. |
 
-## Open observations
+### Open observations
 
 - **Worker processes outlive a killed Galileo.** The harness force-ended the 8-hour run (the one-time About box held up its quit), and four of Galileo's image-processing workers were still running more than four hours later. A crash would probably leave them too. A normal quit was checked separately in follow-up runs 2 and 3 and exited cleanly.
 - **One unexplained process exit** (follow-up run 1). It left no traceback, crash dump or Windows error report, so it may have been ended from outside rather than crashed. The same run, repeated twice, did not do it again.
@@ -83,12 +166,12 @@ All used Objects sessions, with fewer frames than the 8-hour run.
 - **Guiding calibration fills the corner with notifications**, one per calibration step, covering the Histogram, Portrait and Fit buttons on Imaging while they show.
 - **A missing `psutil` package** is logged as a warning. It did not affect the run.
 
-## Not covered
+### Not covered
 
 - Real hardware: everything was simulated.
 - A meridian flip, notifications, sync and any service needing an API key.
 - Running unattended longer than 8 hours.
 
-## Screenshots
+### Screenshots
 
 In [`assets/screenshots/soak/`](../assets/screenshots/soak/), named by time into the run: Imaging, Guiding, Planning > Sessions, Dashboard, Focus, Equipment and Library, once an hour. The hourly Imaging shots fell during guide calibration, so none of them shows a captured frame; [`imaging-frame-arriving.png`](../assets/screenshots/soak/imaging-frame-arriving.png), from a follow-up run, does.

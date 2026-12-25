@@ -12,11 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Stopping no longer waits for the frame that was just aborted.** An aborted exposure sends no image, but Galileo went on waiting for one until the exposure time plus 90 s (INDI) or 60 s (Alpaca) had passed, so stopping a session took about 100 s and a weather safety stop reported "Safety stop NOT complete". The wait now ends as soon as the exposure is aborted, whether by Stop, Skip, a safety stop or a remote client.
 - **Mount axis stops no longer fill the log** (`EQP-MNT-010`). The "stop this axis" command (`move_axis` at 0°/s) is still sent, over INDI and Alpaca, but is no longer logged, whether or not the mount is parked. Starting a jog is logged as before.
 - **Pop-up notices are for the selected Pier only** (`NOTE-080`). With several Piers imaging at once their notices were mixed together; now you see those of the Pier chosen in the top bar, plus application-wide ones. This includes errors: another Pier's errors no longer pop up (they are still in View Log and the session history). The mobile apps still receive every notice. The "Exposure 4 of 99" count is also now kept separately for each Pier.
 
 ### Added
 
+- **Second soak test report** in [Soak Test](docs/Soak%20Test.md): 8 hours across the whole application on INDI simulators, with no crash or hang and twelve defects recorded, the most serious being that stopping a session takes about 100 seconds over INDI. The report itself changes no code.
 - **VSTarget settings are all on its page under Options > Plugins** (`VST-130`); the Settings button on VS Targets is gone, as is the working directory setting (images come from the Library). Rebuild and reinstall the plugin.
 - **VSTarget has a separate Target Tool API Key field**, used to download targets. Rebuild and reinstall the plugin.
 - **VSTarget's screens now show the background picture** like Galileo's own. Rebuild and reinstall the plugin.

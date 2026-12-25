@@ -490,6 +490,12 @@ class IndiClient:
                 return line
         return None
 
+    def wake(self) -> None:
+        """Make every :meth:`wait_for` test its predicate again, for one that also depends on
+        something other than what the server sends."""
+        with self._cond:
+            self._cond.notify_all()
+
     def wait_for(self, predicate: Callable[[], bool], timeout: float, what: str = "condition",
                  device: str | None = None) -> None:
         """Block until *predicate* (evaluated under the cache lock) holds. *device*
