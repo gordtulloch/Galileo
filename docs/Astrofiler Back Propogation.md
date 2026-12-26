@@ -282,3 +282,12 @@ filename.
 **Back-port note.** The header-over-filename rule applies upstream if it ever lets a master's type be edited.
 
 **Galileo files:** `galileo/library/core/master_actions.py`, `file_processing.py`, `galileo/ui/library/masters_widget.py`.
+
+---
+
+## 2026-12-26 — Calibrate redoes a calibrated session
+
+**What changed.** The session **Calibrate** action (`ui/library/sessions_stacking.py`, `replace=True` from the menu)
+makes existing calibrated files again from their originals instead of skipping them.
+
+**Back-port note.** Applies upstream if its Calibrate action skips calibrated frames.

@@ -23,7 +23,7 @@ Right-click menu: makes the session's files available in a folder you choose, as
 
 ## Calibrate
 
-Right-click menu: calibrates this session's light frames using the master bias, dark and flat frames that match it. It subtracts the dark, or the bias when there is no dark, then divides by the flat. The `cal_…` results take the place of the originals in the Library; the originals stay on disk, unchanged. Siril does the arithmetic when it is in use. If it cannot calibrate some frames, its reason is shown and you can choose **Try with the internal engine** for those.
+Right-click menu: calibrates this session's light frames using the master bias, dark and flat frames that match it. It subtracts the dark, or the bias when there is no dark, then divides by the flat. The `cal_…` results take the place of the originals in the Library; the originals stay on disk, unchanged. If the session is already calibrated, the existing `cal_…` files are deleted and replaced with new ones made from the original frames with the masters that match now; if a frame cannot be redone (its original is gone, say), its old file is kept. Frames that were already calibrated when you imported them are left alone. Siril does the arithmetic when it is in use. If it cannot calibrate some frames, its reason is shown and you can choose **Try with the internal engine** for those.
 
 ## Stack
 

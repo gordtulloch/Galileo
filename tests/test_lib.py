@@ -1976,6 +1976,35 @@ def test_tc_lib_060_sessions_screen_calibrates_lights_with_masters(library, qt_a
 
 @pytest.mark.requirement("TC-LIB-060")
 @pytest.mark.priority("P2")
+def test_tc_lib_060_calibrating_again_replaces_the_calibrated_files(library, qt_app, monkeypatch):
+    """LIB-060: Calibrate on an already calibrated session makes the cal_ files again from the originals,
+    without adding records or calibrating a calibrated frame."""
+    from astropy.io import fits
+
+    from galileo.library.models import fitsFile
+
+    widget, item, session, _shown = _calibration_widget(library, qt_app, monkeypatch)
+    widget.calibrate_session(item, confirm=False, show_results=False)
+
+    def calibrated():
+        return list(fitsFile.select().where(fitsFile.fitsFileCalibrated == 1,
+                                            fitsFile.fitsFileSession == session.fitsSessionId))
+
+    records = {f.fitsFileId: f.fitsFileName for f in calibrated()}
+    first, *others = records.values()
+    expected = fits.getdata(first).copy()
+    fits.writeto(first, expected * 0, overwrite=True)        # stale output
+    Path(others[0]).unlink()                                  # and one that has gone
+
+    result = widget.calibrate_session(item, confirm=False, show_results=False, replace=True)
+
+    assert result == {"total": 3, "calibrated": 3, "skipped": 0, "errors": 0}
+    assert {f.fitsFileId: f.fitsFileName for f in calibrated()} == records
+    assert (fits.getdata(first) == expected).all() and Path(others[0]).is_file()
+
+
+@pytest.mark.requirement("TC-LIB-060")
+@pytest.mark.priority("P2")
 def test_tc_lib_060_sessions_screen_calibration_rejects_bad_requests(library, qt_app, monkeypatch):
     """LIB-060: no session id, a calibration session, or no matching masters are reported, not attempted."""
     from galileo.ui.library import sessions_widget as sw
@@ -2022,7 +2051,7 @@ def test_tc_lib_090_sessions_context_menu_offers_and_runs_actions(library, qt_ap
     calls, offered = [], []
     monkeypatch.setattr(widget, "checkout_session", lambda it: calls.append(("checkout", it.text(0))))
     monkeypatch.setattr(widget, "checkout_multiple_sessions", lambda its: calls.append(("checkout_many", len(its))))
-    monkeypatch.setattr(widget, "calibrate_session", lambda it: calls.append(("calibrate", it.text(0))))
+    monkeypatch.setattr(widget, "calibrate_session", lambda it, **kw: calls.append(("calibrate", it.text(0))))
     monkeypatch.setattr(tree, "itemAt", lambda pos: items["M42"])
 
     chosen = {"label": ""}

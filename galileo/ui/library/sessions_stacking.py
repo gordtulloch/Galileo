@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from galileo import features
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 from galileo.library.core.light_calibration import calibrate_catalogued_light, get_session_master_frames
+from galileo.library.core.utils import normalize_file_path
 from galileo.library.core.utils import is_calibrated, session_light_frames
 from galileo.processing import (
     DEEP,
@@ -58,8 +59,14 @@ class SessionsStackingMixin(_MixinBase):
         def __getattr__(self, name: str) -> Any:
             """Type checking only: the attributes this mixin uses are supplied by the class it is mixed into."""
 
-    def calibrate_session(self, item, *, confirm: bool = True, show_results: bool = True):
-        """Calibrate light frames in a session using available master frames"""
+    def calibrate_session(self, item, *, confirm: bool = True, show_results: bool = True,
+                          replace: bool = False, done: set[str] | None = None):
+        """Calibrate light frames in a session using available master frames.
+
+        Already calibrated frames are skipped, unless *replace*: then their ``cal_`` files are made again from
+        the originals. *done* holds the files made so far, which a retry of the failed frames leaves alone.
+        """
+        done = set() if done is None else done
         try:
             # Get session ID from tree item
             session_id = item.data(0, Qt.ItemDataRole.UserRole)
@@ -109,24 +116,27 @@ class SessionsStackingMixin(_MixinBase):
                     QMessageBox.warning(self, "No Master Frames", details)
                 return {"error": "No matching master frames found", "details": details}
 
-            if confirm:
-                # Confirm calibration
-                reply = QMessageBox.question(self, "Calibrate Session",
-                    f"Calibrate light frames in session {object_name} ({session_date})?\n\n"
-                    f"Available master frames:\n" + "\n".join(available_masters) + "\n\n"
-                    "Calibrated frames will be saved with 'cal_' prefix.\n"
-                    "Source uncalibrated frames will be soft-deleted.",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
-
-                if reply != QMessageBox.StandardButton.Yes:
-                    return {"cancelled": True}
-
             # Get light frames from session
             light_files = list(FitsFileModel.select().where(
                 (FitsFileModel.fitsFileSession == session.fitsSessionId) &
                 (FitsFileModel.fitsFileSoftDelete == False) &
                 (FitsFileModel.fitsFileType.in_(['LIGHT', 'LIGHT FRAME']))
             ))
+
+            if confirm:
+                # Confirm calibration
+                existing = sum(1 for f in light_files if f.fitsFileOriginalFile and is_calibrated(f)) if replace else 0
+                warning = (f"\n\n{existing} calibrated file(s) already exist for this session. They will be deleted "
+                           "and replaced with new ones made from the original frames." if existing else "")
+                reply = QMessageBox.question(self, "Calibrate Session",
+                    f"Calibrate light frames in session {object_name} ({session_date})?\n\n"
+                    f"Available master frames:\n" + "\n".join(available_masters) + "\n\n"
+                    "Calibrated frames will be saved with 'cal_' prefix.\n"
+                    "Source uncalibrated frames will be soft-deleted." + warning,
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+
+                if reply != QMessageBox.StandardButton.Yes:
+                    return {"cancelled": True}
 
             if not light_files:
                 if show_results:
@@ -157,12 +167,15 @@ class SessionsStackingMixin(_MixinBase):
                     QApplication.processEvents()
 
                     # Check if already calibrated
-                    if is_calibrated(light_file):
+                    # A frame that arrived precalibrated names no original, so there is nothing to redo it from.
+                    redo = replace and light_file.fitsFileOriginalFile and light_file.fitsFileName not in done
+                    if is_calibrated(light_file) and not redo:
                         logger.debug(f"File already calibrated, skipping: {os.path.basename(light_file.fitsFileName)}")
                         skipped_count += 1
                         continue
 
-                    if not os.path.exists(light_file.fitsFileName):
+                    # A redone frame is read from its original, so a missing cal_ file is simply made again.
+                    if not redo and not os.path.exists(light_file.fitsFileName):
                         logger.warning(f"File not found: {light_file.fitsFileName}")
                         error_count += 1
                         continue
@@ -171,6 +184,7 @@ class SessionsStackingMixin(_MixinBase):
                     result = calibrate_catalogued_light(light_file, masters, lambda _message: QApplication.processEvents())
                     if result.get("success"):
                         calibrated_count += 1
+                        done.add(normalize_file_path(result["output_path"]))
                     else:
                         logger.error(f"Error calibrating {light_file.fitsFileName}: {result.get('error')}")
                         error_count += 1
@@ -187,7 +201,8 @@ class SessionsStackingMixin(_MixinBase):
             reason = service.take_failure()
             if reason and show_results and processing_page.offer_internal_engine(self, reason):
                 with service.internal_only():
-                    again = self.calibrate_session(item, confirm=False, show_results=show_results)
+                    again = self.calibrate_session(item, confirm=False, show_results=show_results,
+                                                   replace=replace, done=done)
                 if "calibrated" in again:
                     again["calibrated"] += calibrated_count
                     again["skipped"] -= calibrated_count

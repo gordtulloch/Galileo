@@ -284,7 +284,7 @@ class SessionsMenuMixin(_MixinBase):
                 self.checkout_multiple_sessions(light_sessions)
         elif action == actions.get("calibrate"):
             logger.info(f"Calibrating session: {light_sessions[0].parent().text(0)} on {light_sessions[0].text(2)}")
-            self.calibrate_session(light_sessions[0])
+            self.calibrate_session(light_sessions[0], replace=True)
         elif action == actions.get("stack"):
             logger.info(f"Stacking {len(light_sessions)} session(s) of {light_sessions[0].parent().text(0)}")
             self.stack_sessions(light_sessions)
