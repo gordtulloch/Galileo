@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from ._common import EQUIPMENT_CATEGORIES, OPTIONS_SECTION, LIBRARY_ITEMS, QWidget
 from ._widgets import _NavColumn
+from galileo import features
 from galileo.ui.help import tag_help_screen
 
 logger = logging.getLogger(__name__)
@@ -32,8 +33,9 @@ class AppWindowLibraryEquipmentMixin:
 
         screens = LibraryScreens(on_configure=self._open_library_settings)
         self._library_screens = screens
+        items = [item for item in LIBRARY_ITEMS if features.is_screen_enabled(item[0])]
         return self._build_submenu_page(
-            LIBRARY_ITEMS, {item_id: (lambda item_id=item_id: screens.page(item_id)) for item_id, _l, _i in LIBRARY_ITEMS},
+            items, {item_id: (lambda item_id=item_id: screens.page(item_id)) for item_id, _l, _i in items},
             help_prefix="library")
 
     def _build_library_settings_page(self: AppWindowState) -> QWidget:

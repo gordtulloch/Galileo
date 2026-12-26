@@ -871,3 +871,46 @@ async def test_tc_csurf_185_estimate_is_a_read_that_refuses_in_the_session_layer
     assert ok.ok and ok.value["target"]["name"] == "M31"
     bad = await registry.invoke("session.estimate", {"template": "Nope"}, "p1", "c1")
     assert bad.status == "refused" and "Nope" in bad.reason
+
+
+@pytest.mark.requirement("TC-CSURF-120")
+@pytest.mark.priority("MVP")
+async def test_tc_csurf_120_filter_temperature_and_flat_panel_over_the_raw_adapters(rig):
+    """CSURF-120: the engine holds raw adapters (``move_to``, ``set_temperature``, an async ``get_status``), and
+    selecting a filter, setting the camera temperature and reading the Imaging controls work on those."""
+    class Wheel:
+        is_connected = True
+        filter_names = ["L", "R"]
+
+        def __init__(self):
+            self.moves = []
+
+        async def move_to(self, position):
+            self.moves.append(position)
+
+    class Cam:
+        is_connected = True
+
+        def __init__(self):
+            self.targets = []
+
+        async def set_temperature(self, temp_c):
+            self.targets.append(temp_c)
+
+    class Flat:
+        is_connected = True
+
+        async def get_status(self):
+            return {"cover_state": "Closed", "brightness": 3}
+
+    registry, access, *_ = rig
+    wheel, cam = Wheel(), Cam()
+    held = {"filter_wheel": wheel, "camera": cam, "flat_panel": Flat()}
+    original = access.controller
+    access.controller = lambda pier, cat: held.get(cat) or original(pier, cat)
+
+    assert (await registry.invoke("filter.select", {"name": "R"}, "p1", "c1")).ok and wheel.moves == [1]
+    assert not (await registry.invoke("filter.select", {"name": "Ha"}, "p1", "c1")).ok and wheel.moves == [1]
+    assert (await registry.invoke("camera.set_temperature", {"celsius": -5.0}, "p1", "c1")).ok and cam.targets == [-5.0]
+    controls = (await registry.invoke("imaging.controls", {}, "p1", "c1")).value
+    assert controls["flat_panel"] == {"cover_state": "Closed", "brightness": 3}

@@ -1,7 +1,7 @@
 <!-- order: 97 -->
 # Library settings
 
-Settings for the Library: where your images are kept, compression, cloud backup, calibration and downloading from smart telescopes. They are grouped on tabs: **General**, **Cloud Sync**, **Calibration** and **Smart Telescopes**. Each change is saved as you make it; **Reset to Defaults** puts the standard values back.
+Settings for the Library: where your images are kept, compression, calibration and downloading from smart telescopes. They are grouped on tabs: **General**, **Cloud Sync**, **Calibration** and **Smart Telescopes**. Each change is saved as you make it; **Reset to Defaults** puts the standard values back.
 
 ## General Settings
 
@@ -76,26 +76,32 @@ Which confirmation messages to skip.
 When ticked, deleting a file no longer asks you to confirm, and the "File Soft-Deleted" notice that follows a delete is not shown either.
 
 ## Cloud Sync
+<!-- deferred: cloud_sync -->
 
 Back up the Library to the cloud.
 
 ## Cloud Vendor
+<!-- deferred: cloud_sync -->
 
 The cloud service. Google Cloud Storage is supported.
 
 ## Bucket URL
+<!-- deferred: cloud_sync -->
 
 The name of your Google Cloud Storage bucket, such as galileo-repository. Create one in the Google Cloud Console (Cloud Storage › Buckets › Create). Bucket names must be unique across all of Google Cloud.
 
 ## Auth File
+<!-- deferred: cloud_sync -->
 
 The Google Cloud service-account key file (JSON) that lets Galileo use the bucket. Create a Service Account in the Cloud Console, give it the *Storage Object Admin* role, and download a JSON key.
 
 ## Sync Profile
+<!-- deferred: cloud_sync -->
 
 How files are shared between your computer and the cloud: **Complete Sync** keeps all files in both places; **Backup Only** uploads everything but never downloads missing files; **On Demand** downloads files only when needed.
 
 ## Auto-cleanup Backed Files
+<!-- deferred: cloud_sync -->
 
 When ticked, calibration files and uncalibrated light frames are deleted from local storage once they are safely backed up to the cloud, saving disk space. Master calibration frames and processed or stacked images are never deleted.
 

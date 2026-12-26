@@ -50,6 +50,7 @@ import time
 import itertools
 
 
+from galileo import features
 from galileo.commands._common import get_log_path, load_config
 from galileo.library.exceptions import CloudSyncError
 
@@ -672,6 +673,9 @@ def perform_complete_sync_cli(cloud_config, repo_path):
 
 def main():
     """Main entry point"""
+    if not features.is_enabled("cloud_sync"):
+        print("Cloud sync is not available in this release.")
+        return 1
     parser = argparse.ArgumentParser(
         description="Galileo Cloud Sync Command Line Utility",
         formatter_class=argparse.RawDescriptionHelpFormatter,

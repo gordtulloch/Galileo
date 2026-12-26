@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QProgressDialog,
     QVBoxLayout,
 )
+from galileo import features
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 from galileo.library.core.light_calibration import calibrate_catalogued_light, get_session_master_frames
 from galileo.library.core.utils import is_calibrated, session_light_frames
@@ -260,8 +261,10 @@ class SessionsStackingMixin(_MixinBase):
                 combining = find_recipe(recipe) if recipe else None
                 if combining is None or not combining.combine or dual:
                     QMessageBox.information(
-                        self, "Cannot Stack", "Sessions through different filters can only be stacked together with a "
-                        "finishing recipe that combines filters. Otherwise select one filter.")
+                        self, "Cannot Stack",
+                        "Sessions through different filters can only be stacked together with a finishing recipe that "
+                        "combines filters. Otherwise select one filter."
+                        if features.is_enabled("finishing") else "Select sessions of one filter to stack them.")
                     return
                 self._stack_and_combine([str(s.fitsSessionId) for _, s, _ in chosen], mode, recipe)
                 return
@@ -388,16 +391,20 @@ class SessionsStackingMixin(_MixinBase):
         method = QComboBox()
         method.addItem("Deep (rejects outliers)", DEEP)
         method.addItem("Photometric (plain mean)", PHOTOMETRIC)
-        method.addItem("Dual-band (Ha and OIII, colour camera)", DUAL_BAND)
+        if features.is_enabled("dual_band"):
+            method.addItem("Dual-band (Ha and OIII, colour camera)", DUAL_BAND)
         form.addRow("Method", method)
         recipe = QComboBox()
         recipe.addItem("None (linear stack only)", "")
         for stored in load_recipes():
             recipe.addItem(stored.name, stored.name)
         form.addRow("Finishing recipe", recipe)
+        form.setRowVisible(recipe, features.is_enabled("finishing"))
         service = get_processing_service()
         for job, box, index, tip in (("dualband", method, 2, "Splits each frame taken through a dual-band filter."),
                                      ("finish", recipe, None, "Finishing steps, on a copy of the stack.")):
+            if index is not None and index >= method.count():     # dual-band is held back
+                continue
             able, why = service.availability(job, has_internal=False)
             box.setToolTip(tip if able else why)
             if not able and index is None:

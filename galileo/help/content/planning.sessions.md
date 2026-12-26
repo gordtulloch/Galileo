@@ -44,6 +44,7 @@ Saves this session's blocks under a name you give it, to reuse in other sessions
 Fills this session from a saved template. The session must already contain a **Slew To** block with a real target: the template's own Slew To is not used, and your target takes its place. Templates are listed by name.
 
 ## Schedule
+<!-- deferred: schedule -->
 
 Puts this session on the Schedule calendar (Planning › Schedule) so it can be given a start time and run by itself. Its duration there is the **Estimated total time**. The card is then outlined in red and read-only. The button becomes **Deschedule**.
 
@@ -152,6 +153,7 @@ Moves the dome slit to line up with the telescope.
 Stacks the light frames this run has taken so far, one stack per object and filter, calibrating them first. The work is queued and done in the background, so the session carries straight on; a notice says what was made. Edit the block to choose a **Finishing recipe**.
 
 ## Finishing recipe
+<!-- deferred: finishing -->
 
 The steps applied to each stack, as set up under Options > Processing, or none. Needs Siril.
 
@@ -165,7 +167,7 @@ Repeats the blocks indented beneath it once for each object in its list. Right-c
 
 ## Notification
 
-Sends your message to the notification channels you have set up (e.g. email or text) when it is reached. Good for "imaging finished" or "target done".
+Writes your message to the log as a notification when it is reached. Good for "imaging finished" or "target done".
 
 ## Name
 

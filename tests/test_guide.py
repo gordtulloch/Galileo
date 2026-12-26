@@ -398,7 +398,7 @@ def test_tc_guide_080_star_leaving_its_square_during_calibration_is_not_a_lost_s
     """GUIDE-080: while PHD2 calibrates, StarLost keeps the Calibrating state and the model reports
     calibration progress, then the successful or failed end."""
     # Keep this test's notices out of the shared de-duplication window the page tests rely on.
-    monkeypatch.setattr("galileo.guiding.post_guiding_notice", lambda message: None)
+    monkeypatch.setattr("galileo.guiding.post_guiding_notice", lambda message, pier=None: None)
     model = GuideModel()
     model.apply_event({"Event": "StartCalibration", "Mount": "Mount"})
     model.apply_event({"Event": "Calibrating", "dir": "West", "dist": 4.2, "dx": 1.0, "dy": 0.0,

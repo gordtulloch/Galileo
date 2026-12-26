@@ -71,4 +71,24 @@ class GuardSafety:
         return int(self._guard.acknowledge(pier, who))
 
 
-__all__ = ["ACKNOWLEDGE", "GuardSafety", "SafetyAccess", "register_safety_operations"]
+class OwnedSafety:
+    """:class:`SafetyAccess` for an engine hosted by the desktop, which runs its own safety supervisor: it hands
+    over to whatever :meth:`set_owner` was given, and until then there are no stops."""
+
+    def __init__(self) -> None:
+        self._owner: SafetyAccess | None = None
+
+    def set_owner(self, owner: SafetyAccess) -> None:
+        self._owner = owner
+
+    def events(self, pier: str) -> list[dict[str, Any]]:
+        return self._owner.events(pier) if self._owner is not None else []
+
+    def pending(self, pier: str) -> list[dict[str, Any]]:
+        return self._owner.pending(pier) if self._owner is not None else []
+
+    def acknowledge(self, pier: str, who: str) -> int:
+        return self._owner.acknowledge(pier, who) if self._owner is not None else 0
+
+
+__all__ = ["ACKNOWLEDGE", "GuardSafety", "OwnedSafety", "SafetyAccess", "register_safety_operations"]

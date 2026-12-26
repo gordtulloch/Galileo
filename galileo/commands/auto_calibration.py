@@ -667,12 +667,12 @@ def run_complete_workflow(config, session_id=None, force=False, dry_run=False):
             progress_callback=create_cli_progress_callback("Auto-calibration workflow")
         )
 
-        if result.get('success', False):
+        if result.get('status') == 'success':
             logger.info("Auto-calibration workflow completed successfully")
 
             # Report results
             masters_created = result.get('masters_created', 0)
-            opportunities_found = result.get('opportunities_detected', 0)
+            opportunities_found = result.get('calibration_opportunities', 0)
             errors = result.get('errors', [])
 
             logger.info(f"Results: {masters_created} masters created, {opportunities_found} opportunities found")

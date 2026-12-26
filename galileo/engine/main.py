@@ -67,6 +67,7 @@ class Engine:
         self.registry: Any = None
         self.config: Any = None
         self.guard: Any = None
+        self.safety: Any = None            # embedded only: the desktop registers its safety host on it
         self.node: Any = None
         self.holds: Any = None
         self._holds_task: Any = None
@@ -193,6 +194,10 @@ class Engine:
             self.guard.start()
             from galileo.control_surface.safety import GuardSafety, register_safety_operations
             register_safety_operations(self.registry, GuardSafety(self.guard))                   # CSURF-220
+        else:                              # the desktop's own safety host answers, once it calls set_owner
+            from galileo.control_surface.safety import OwnedSafety, register_safety_operations
+            self.safety = OwnedSafety()
+            register_safety_operations(self.registry, self.safety)                                # CSURF-220
         from galileo.control_surface.node import register_node_operations
         from galileo.engine.node import EngineNode
         self.node = EngineNode(self.state, self.devices.pier_ids, self.runner)

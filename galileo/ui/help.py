@@ -25,7 +25,7 @@ from galileo.ui.qt_helpers import layout_widget, need
 import logging
 from typing import cast
 
-from galileo import community
+from galileo import community, features
 from galileo import help as help_content
 
 try:
@@ -491,7 +491,7 @@ class HelpWindow(QWidget):
             return
         for sid in help_content.screen_ids():
             doc = help_content.load(sid)
-            if doc is None or sid == help_content.COMMON:
+            if doc is None or sid == help_content.COMMON or not features.is_screen_enabled(sid):
                 continue
             top = QTreeWidgetItem([doc.title])
             top.setData(0, Qt.ItemDataRole.UserRole, (sid, None))
@@ -711,6 +711,8 @@ def _audit_cli(only: str = "") -> int:  # pragma: no cover - developer tool
     from pathlib import Path
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # Held-back controls still exist (hidden) and must keep their help for the release that shows them (PLUG-260).
+    os.environ[features.ENV_VAR] = "all"
     QApplication.instance() or QApplication([])
     from galileo.library.database import db, init_db
     init_db(Path(tempfile.mkdtemp()) / "help_audit.db")

@@ -483,10 +483,13 @@ async def test_tc_obs_110_request_queues_until_released_or_times_out():
 
     from galileo.session_exec import SessionContext, SessionExecutor
     arb.begin_activity("Pier-1", "dome")
+    from galileo.session_exec import RunState
     block = type("DomeCloseBlock", (_DomeCloseBlock,), {})()
+    after = type("DomeCloseBlock", (_DomeCloseBlock,), {})()
     ex = SessionExecutor(SessionContext(pier_name="Pier-2", dome=AsyncMock(), arbiter=arb))
-    result = await ex.run([block])
-    assert result.succeeded and result.errors  # skipped and logged, run completes
+    result = await ex.run([block, after])
+    assert len(result.errors) >= 2                  # logged, and not fatal: the block after it was still run
+    assert result.state == RunState.ERROR           # a run with a failed block is not "completed" (SES-380)
     ex.context.dome.close_shutter.assert_not_called()
 
 

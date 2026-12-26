@@ -9,6 +9,5 @@ The Library is Galileo's catalog of all your astronomy image files. Galileo file
 - **Mappings** — fix inconsistent names in FITS headers.
 - **Dedup** — find and remove duplicate files.
 - **Merge Objects** — combine two names that are really the same object.
-- **Cloud** — back up and synchronise the repository with cloud storage.
 
-Where the repository lives, and cloud, compression and telescope settings, are set in Options › Library.
+Where the repository lives, and compression and telescope settings, are set in Options › Library.

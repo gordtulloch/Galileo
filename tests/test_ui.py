@@ -205,3 +205,35 @@ def test_tc_ui_010_library_screen_built_outside_the_window_shows_the_background(
         assert samples != {solid}, "the screen is painted solid over the background picture"
     finally:
         app.setStyleSheet(previous)
+
+
+@pytest.mark.requirement("TC-UI-010")
+@pytest.mark.priority("P2")
+def test_tc_ui_010_theme_change_restores_the_event_filters():
+    """UI-010: the app-wide event filters stand aside while every widget is restyled, then are back."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QMainWindow, QPushButton
+
+    from galileo.ui import theme as theme_mod
+    from galileo.ui.screen_fit import install_screen_fit
+
+    qapp = QApplication.instance() or QApplication([])
+    window = QMainWindow()
+    install_screen_fit(window)
+    mgr = theme_mod.ThemeManager()
+    mgr.set_theme(theme_mod.Theme.DARK)
+    removed, installed = [], []
+    original_remove, original_install = qapp.removeEventFilter, qapp.installEventFilter
+    qapp.removeEventFilter = lambda f: (removed.append(f), original_remove(f))
+    qapp.installEventFilter = lambda f: (installed.append(f), original_install(f))
+    try:
+        button = QPushButton("Go", window)
+        mgr.set_theme(theme_mod.Theme.LIGHT)
+    finally:
+        del qapp.removeEventFilter, qapp.installEventFilter
+    assert {qapp._galileo_button_painter, qapp._galileo_screen_fit} <= set(removed)
+    assert set(removed) == set(installed)
+    button.deleteLater()
+

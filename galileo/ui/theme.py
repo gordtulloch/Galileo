@@ -72,6 +72,30 @@ _PALETTE = {
 _NIGHT_VISION_ACCENT = "#c00000"
 
 
+def _restyle(app, stylesheet: str) -> None:
+    """``setStyleSheet`` for the whole application, without Galileo's own application-wide event filters. Restyling
+    sends every widget hundreds of events, and passing each through Python doubled the time a theme change froze the
+    window (UI-010). Neither filter has anything to do meanwhile: nothing is painted or shown, and the one job
+    screen fitting does on a restyle is redone afterwards."""
+    from PySide6.QtWidgets import QComboBox, QAbstractSpinBox, QLineEdit
+
+    from galileo.ui.screen_fit import let_field_shrink
+
+    filters = [f for f in (getattr(app, "_galileo_button_painter", None), getattr(app, "_galileo_screen_fit", None))
+               if f is not None]
+    for found in filters:
+        app.removeEventFilter(found)
+    try:
+        app.setStyleSheet(stylesheet)
+    finally:
+        for found in filters:
+            app.installEventFilter(found)
+    if getattr(app, "_galileo_screen_fit", None) is not None:
+        for widget in app.allWidgets():
+            if isinstance(widget, (QComboBox, QAbstractSpinBox, QLineEdit)):
+                let_field_shrink(widget)
+
+
 def _make_button_painter(manager: ThemeManager):
     """Build an application event filter that paints push buttons as right-leaning parallelograms.
 
@@ -382,6 +406,12 @@ class ThemeManager:
             background: {p['surface']};
         }}
         {ps} QAbstractItemView#TransparentList {{ background: transparent; }}
+        {ps} QPlainTextEdit#TransparentText {{ background: transparent; }}
+        {ps} QTableView#TransparentList QHeaderView,
+        {ps} QTableView#TransparentList QTableCornerButton::section {{ background: transparent; }}
+        {ps} QTableView#TransparentList QHeaderView::section {{
+            background: transparent; border: none; border-bottom: 1px solid {p['border']}; padding: 3px 6px;
+        }}
         {ps} QWidget[pictureViews="true"] QAbstractItemView, {ps} QWidget[pictureViews="true"] QTextEdit,
         {ps} QWidget[pictureViews="true"] QPlainTextEdit {{ background: transparent; }}
         {ps} QWidget[pictureViews="true"] QAbstractItemView {{ alternate-background-color: rgba(255, 255, 255, 10); }}
@@ -547,7 +577,7 @@ class ThemeManager:
             app = QApplication.instance()
             if app is None:
                 return
-            app.setStyleSheet(self.stylesheet())
+            _restyle(app, self.stylesheet())
             app.setProperty("galileo_background_picture", self.background_image_path() is not None)
             if getattr(app, "_galileo_button_painter", None) is None:
                 app._galileo_button_painter = _make_button_painter(self)

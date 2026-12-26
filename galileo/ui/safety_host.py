@@ -83,6 +83,7 @@ class SafetyHost(QObject):
         self._ui = _UiCall()
         self._lock = threading.Lock()
         self._site = Site()
+        self.pier_ids: frozenset[str] = frozenset()     # the watched Observatory's Piers
         self._notify_service: Any = None
         self._supervisors: dict[str, SafetySupervisor] = {}
         self.supervisor: SafetySupervisor | None = None
@@ -145,6 +146,7 @@ class SafetyHost(QObject):
         from galileo.ui.session_runner import _observatory_piers, _page_adapter, _roof_mounts
 
         window = self._window
+        self.pier_ids = frozenset(str(p.id) for p in _observatory_piers(window) if p is not None)
         pages = getattr(window, "_device_pages", {})
         sources_of = (pages.get("weather") or {}).get("sources")
         sources = sources_of() if sources_of else []
@@ -340,6 +342,38 @@ class SafetyHost(QObject):
 
     def settings(self) -> SafetySettings:
         return load_settings(self._scope())
+
+
+class DesktopSafety:
+    """The desktop's safety stops as the engine's remote operations see them (CSURF-220). Safe from any thread."""
+
+    def __init__(self, window: Any) -> None:
+        self._window = window
+
+    def _supervisor(self, pier: str) -> SafetySupervisor | None:
+        """The supervisor watching *pier*'s Observatory; only the one selected on the desktop is watched."""
+        host = getattr(self._window, "_safety_host", None)
+        if host is None or (host.pier_ids and str(pier) not in host.pier_ids):
+            return None
+        return host.supervisor
+
+    def events(self, pier: str) -> list[dict]:
+        supervisor = self._supervisor(pier)
+        return [] if supervisor is None else [{**e, "pier": pier} for e in supervisor.history()]
+
+    def pending(self, pier: str) -> list[dict]:
+        supervisor = self._supervisor(pier)
+        if supervisor is None or supervisor.state == State.READY:
+            return []
+        waiting = [e for e in self.events(pier) if not e.get("acknowledged_by")]
+        return waiting or [{"pier": pier, "reason": supervisor.reason, "acknowledged_by": ""}]
+
+    def acknowledge(self, pier: str, who: str) -> int:
+        waiting = len(self.pending(pier))
+        supervisor = self._supervisor(pier)
+        if waiting and supervisor is not None:
+            supervisor.acknowledge(who)
+        return waiting
 
 
 def start_safety(window: Any) -> SafetyHost:

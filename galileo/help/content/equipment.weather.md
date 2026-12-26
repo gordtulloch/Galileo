@@ -66,6 +66,7 @@ How long a safety device that had been working may be unreadable before Galileo 
 How long conditions must stay safe, without a break, before a protective stop can be acknowledged (15 minutes by default, 5 at least).
 
 ## Restart scheduled sessions
+<!-- deferred: schedule -->
 
 Off by default. When on, scheduled sessions a protective stop ended become due again once conditions have been safe long enough, without waiting for you, **provided the stop completed**. A restarted session runs from its first block, so frames already taken are repeated. A session you started with Run is never restarted.
 

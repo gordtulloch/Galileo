@@ -901,3 +901,35 @@ async def test_tc_safe_130_no_registered_device_switches_the_safety_system_off(s
     await supervisor.tick()
     assert supervisor.state == State.READY and supervisor.is_safe()
     assert store.unacknowledged("") is None
+
+
+@pytest.mark.requirement("TC-CSURF-220")
+@pytest.mark.priority("MVP")
+async def test_tc_csurf_220_desktop_safety_stops_can_be_acknowledged_remotely(monkeypatch):
+    """CSURF-220: a desktop Master answers safety.events and safety.acknowledge from its own safety supervisor."""
+    from types import SimpleNamespace
+
+    from galileo.control_surface.safety import OwnedSafety
+    from galileo.ui.safety_host import DesktopSafety
+
+    world = _world(monkeypatch)
+    owned = OwnedSafety()
+    assert owned.pending("1") == []                    # before the desktop has registered
+    window = SimpleNamespace(_safety_host=SimpleNamespace(supervisor=world.supervisor, pier_ids=frozenset({"1"})))
+    owned.set_owner(DesktopSafety(window))
+    await world.supervisor.tick()
+    assert owned.pending("1") == []
+
+    world.device.is_safe, world.device.explanation = False, "Rain detected"
+    await world.supervisor.tick()
+    assert owned.pending("1") and owned.events("1")[-1]["pier"] == "1"
+    assert owned.pending("2") == []                    # another Observatory's Pier
+    with pytest.raises(ValueError, match="unsafe"):
+        owned.acknowledge("1", "phone")
+
+    world.device.is_safe = True
+    await world.supervisor.tick()
+    world.clock.now += world.options.stable_s + 1
+    await world.supervisor.tick()
+    assert owned.acknowledge("1", "phone") == 1
+    assert owned.pending("1") == [] and world.supervisor.state == world.ss.State.READY

@@ -1,7 +1,7 @@
 <!-- order: 97 -->
 # Connect Link
 
-The encrypted link that other Galileo computers, phones, tablets and browsers use to reach this one. It is **off until you turn it on**, and even then it only listens while an installed plugin that needs it (NodeConnect, MobileConnect or WebConnect) is running. While it is off nothing listens and nothing is advertised on your network. Turning it off closes everything at once but keeps your paired devices, so turning it on again needs no new pairing.
+The encrypted link that phones and tablets use to reach this computer. It is **off until you turn it on**, and even then it only listens while an installed plugin that needs it (NodeConnect, MobileConnect or WebConnect) is running. While it is off nothing listens and nothing is advertised on your network. Turning it off closes everything at once but keeps your paired devices, so turning it on again needs no new pairing.
 
 ## Enable Connect Link
 
@@ -17,7 +17,7 @@ How long a pairing request waits for you, and then how long the device has to co
 
 ## Keep the audit log for
 
-How many days Connect Link keeps its record of what each device did (requests, refusals, who opened an outreach event). Older entries are deleted each day. The log never holds a password, token or secret.
+How many days Connect Link keeps its record of what each device did (requests, refusals). Older entries are deleted each day. The log never holds a password, token or secret.
 
 ## Listen on
 

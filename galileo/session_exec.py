@@ -383,6 +383,7 @@ class SessionExecutor:
         self.errors: list[str] = []
         self.frames_captured = 0
         self._frames_total = 0
+        self._guiding_wanted = False           # a Guide Start block has run, with no Guide Stop since
         self._captured_ids: list = []          # Library ids of the frames this run has filed, for a Stack block
         self._block_total = 0
         self._current_block: Any = None
@@ -946,6 +947,7 @@ class SessionExecutor:
         if block.calibrate and hasattr(guider, "clear_calibration"):
             await asyncio.wrap_future(guider.clear_calibration())
         await self._start_guiding(guider)
+        self._guiding_wanted = True
 
     async def _start_guiding(self, guider: Any) -> None:
         """Start guiding and wait for it, in a way Stop and Skip can interrupt: a calibration takes minutes."""
@@ -967,6 +969,7 @@ class SessionExecutor:
 
     async def _do_GuideStopBlock(self, block: Any) -> None:
         await self._need("guider").stop_guiding()
+        self._guiding_wanted = False
 
     async def _do_DitherBlock(self, block: Any) -> None:
         await self._need("guider").dither()
@@ -1013,6 +1016,10 @@ class SessionExecutor:
         await self._select_filter(block.filter)
         svc = self._new_imaging()
         panel = self.context.flat_panel if getattr(block, "close_cover", False) else None
+        if panel is not None:
+            from galileo.calibration import has_dust_cover
+            if not await has_dust_cover(panel):
+                panel = None
         if getattr(block, "close_cover", False) and panel is None:
             self._record("Close Cover: no dust cover / flip-flat panel connected; continuing without.")
         if panel is not None:
@@ -1088,6 +1095,9 @@ class SessionExecutor:
             ra, dec = (status.get("right_ascension") or 0.0) * 15.0, status.get("declination") or 0.0
         else:
             _name, ra, dec = self.target
+        guider = self.context.guider
+        # Asked before the flip, which can lose the star: only guiding that was wanted is started again.
+        was_guiding = self._guiding_wanted or getattr(guider, "is_guiding", False) is True
         service = MeridianFlipService(
             mount=mount, config=MeridianFlipConfig(post_flip_recenter=False, post_flip_restart_guiding=False))
         await service.execute_flip(target_ra=ra, target_dec=dec)
@@ -1097,8 +1107,7 @@ class SessionExecutor:
                 await self.context.dome_service.on_meridian_flip()
             except Exception as exc:
                 self._record(f"Could not re-slave the dome after the flip: {exc}", error=True)
-        guider = self.context.guider
-        if guider is not None:
+        if guider is not None and was_guiding:
             try:
                 await self._start_guiding(guider)
             except (_Stopped, _Skipped):

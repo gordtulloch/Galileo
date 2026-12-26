@@ -20,6 +20,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -87,7 +88,9 @@ class _MetricsChart(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), QColor("#1a1a1a"))
+        app = QApplication.instance()
+        picture = app is not None and app.property("galileo_background_picture")
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 26) if picture else QColor("#1a1a1a"))
         foreground = QColor("#cccccc")
         font = QFont(painter.font())
         font.setPointSizeF(fonts.pt(8.0))
@@ -184,6 +187,7 @@ class HistoryPageWidget(QWidget):
         self._log = QPlainTextEdit()
         self._log.setReadOnly(True)
         self._log.setProperty("helpKey", "session log")
+        self._log.setObjectName("TransparentText")
         layout.addWidget(self._log, 2)
 
         self._summary = QLabel("")
@@ -192,6 +196,7 @@ class HistoryPageWidget(QWidget):
         self._chart = _MetricsChart()
         layout.addWidget(self._chart, 2)
         self._table = QTableWidget(0, len(_COLUMNS))
+        self._table.setObjectName("TransparentList")   # shows the content-area background picture (theme.py)
         self._table.setHorizontalHeaderLabels(list(_COLUMNS))
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

@@ -14,6 +14,7 @@ to find a Pier's controllers — so this module imports no adapter, screen or gl
 
 from __future__ import annotations
 
+import inspect
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
@@ -160,7 +161,13 @@ def register_device_operations(registry: Registry, access: DeviceAccess, holds: 
          Arg("frame_type", "enum", required=False, default="Light", choices=("Light", "Dark", "Flat", "Bias"))),
         long_running=True)
     add("camera.abort", "camera", "camera", lambda c, a: ctrl(c, "camera").abort_exposure())
-    add("camera.set_temperature", "camera", "camera", lambda c, a: ctrl(c, "camera").set_target_temperature(a["celsius"]),
+    def _set_temperature(c: OperationContext, a: dict[str, Any]) -> Any:
+        # The pool holds the raw adapter, which has ``set_temperature`` rather than the controller's name for it.
+        camera = ctrl(c, "camera")
+        setter = getattr(camera, "set_target_temperature", None) or camera.set_temperature
+        return setter(a["celsius"])
+
+    add("camera.set_temperature", "camera", "camera", _set_temperature,
         (Arg("celsius", "float", minimum=-60, maximum=40, unit="°C"),))
 
     # -- the rest of the train ------------------------------------------------------------------------------
@@ -170,8 +177,18 @@ def register_device_operations(registry: Registry, access: DeviceAccess, holds: 
         getter = getattr(wheel, "get_filter_names", None)
         return list(getter() if callable(getter) else getattr(wheel, "filter_names", None) or [])
 
+    async def _select_filter(c: OperationContext, a: dict[str, Any]) -> None:
+        wheel = ctrl(c, "filter_wheel")
+        if a["name"] not in _filter_names(c, a):
+            raise Refused(f"this filter wheel has no filter {a['name']!r}")
+        select = getattr(wheel, "move_to_filter", None)
+        if callable(select):
+            await select(a["name"])
+        else:                                   # the raw adapter moves by position
+            await wheel.move_to(_filter_names(c, a).index(a["name"]))
+
     add("filter.names", "filter_wheel", "filter wheel", _filter_names, cls="read")
-    add("filter.select", "filter_wheel", "filter wheel", lambda c, a: ctrl(c, "filter_wheel").move_to_filter(a["name"]),
+    add("filter.select", "filter_wheel", "filter wheel", _select_filter,
         (Arg("name", "str"),))
     add("rotator.status", "rotator", "rotator", lambda c, a: ctrl(c, "rotator").get_status(), cls="read")
     add("rotator.move", "rotator", "rotator", lambda c, a: ctrl(c, "rotator").move_to_angle(a["angle"]),
@@ -240,7 +257,8 @@ def register_device_operations(registry: Registry, access: DeviceAccess, holds: 
             except (DeviceConnectionError, DeviceTimeoutError):
                 out["switches_error"] = "the switch device did not answer"
         if available("flat_panel", "flat panel")(ctx.pier) is None:
-            out["flat_panel"] = ctrl(ctx, "flat_panel").get_status()
+            status = ctrl(ctx, "flat_panel").get_status()      # a coroutine on the raw adapters
+            out["flat_panel"] = await status if inspect.isawaitable(status) else status
         return out
 
     registry.register(OperationSpec("switch.panel", "read", (), needs_lease=False, available=available("switch", "switch device"),

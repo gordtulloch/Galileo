@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from galileo import features
 from galileo.ui import sessions as sessions_mod
 
 logger = logging.getLogger(__name__)
@@ -512,6 +513,7 @@ def _edit_stack_block(parent, block, region, window) -> bool:
     recipe_combo.setCurrentIndex(max(recipe_combo.findData(block.recipe), 0))
     recipe_combo.setToolTip("Finishing steps to apply to each stack, keeping the linear one. Needs Siril.")
     form.addRow("Finishing recipe", recipe_combo)
+    form.setRowVisible(recipe_combo, features.is_enabled("finishing"))
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)

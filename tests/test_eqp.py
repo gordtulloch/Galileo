@@ -725,6 +725,23 @@ def _alpaca_camera(monkeypatch, replies):
 
 @pytest.mark.requirement("TC-EQP-CAM-010")
 @pytest.mark.priority("MVP")
+async def test_tc_eqp_cam_010_alpaca_abort_ends_the_wait_for_the_frame(monkeypatch):
+    """EQP-CAM-010: after an abort ImageReady never comes true, so the wait ends at once."""
+    import asyncio
+
+    from galileo.exceptions import DeviceError
+    camera = _alpaca_camera(monkeypatch, {"imageready": [False], "camerastate": [0]})
+    await camera.start_exposure(duration=60)
+    waiting = asyncio.create_task(camera.get_image_array())
+    await asyncio.sleep(0.05)
+    await camera.abort_exposure()
+    with pytest.raises(DeviceError, match="aborted"):
+        await asyncio.wait_for(waiting, 2.0)
+    assert "imagearray" not in camera.reads
+
+
+@pytest.mark.requirement("TC-EQP-CAM-010")
+@pytest.mark.priority("MVP")
 async def test_tc_eqp_cam_010_alpaca_waits_for_the_exposure_before_downloading(monkeypatch):
     """EQP-CAM-010: an Alpaca exposure is polled until ImageReady, then the image is returned as a (height, width) array."""
     import numpy as np
@@ -1936,6 +1953,7 @@ async def test_tc_eqp_cam_010_indi_offset_uses_ccd_controls_and_is_read_back():
     cam._set_num = lambda prop, new: sent.append((prop, new))
     cam._require = cam._prepare_transfer = lambda *a: None
     cam._log_interaction = lambda *a, **k: None
+    cam._aborts = 0
     cam.device_name = "ZWO"
 
     class _Client:

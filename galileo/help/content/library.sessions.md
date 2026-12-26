@@ -34,6 +34,7 @@ The frames are matched to the sharpest frame's exposure and sky level, and colou
 The stack is marked as a stack (`IMAGETYP = STACK`), so scanning the repository does not add it as a light frame.
 
 ## Finishing recipe
+<!-- deferred: finishing -->
 
 Steps to apply to the stack, on a copy of it: background removal, colour calibration and so on, as set up under Options > Processing. Needs Siril. To combine filters, select the sessions of one object through all of them and choose a recipe that combines.
 
@@ -43,7 +44,7 @@ Right-click menu: opens this session's newest stack in Siril's own window, to ca
 
 ## Method
 
-*Deep* removes satellite trails, aircraft and cosmic-ray hits: percentile clipping for 3 to 5 frames, winsorized sigma clipping from 6 (nothing is rejected with only 2), with noisier frames counting for less. Use it for pictures. *Photometric* is a plain average with no rejection, which keeps star brightness true for measuring. *Dual-band* is for a colour camera with a Ha and OIII filter: each calibrated raw frame is split, and you get two stacks, `…_Ha.fits` and `…_OIII.fits`. It needs Siril and frames that have not been debayered.
+*Deep* removes satellite trails, aircraft and cosmic-ray hits: percentile clipping for 3 to 5 frames, winsorized sigma clipping from 6 (nothing is rejected with only 2), with noisier frames counting for less. Use it for pictures. *Photometric* is a plain average with no rejection, which keeps star brightness true for measuring.
 
 ## Regenerate Thumbnail
 

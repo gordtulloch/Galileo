@@ -63,6 +63,9 @@ class EngineImaging:
             try:
                 ids = await service.capture_series(count, seconds, filter_name, frame_type,
                                                    on_frame_done=progress)
+                # Statistics and histogram are worked out behind the capture. A client reads them as soon as this
+                # operation finishes, so it must not finish first (it would get the previous frame's, or none).
+                await asyncio.to_thread(service.wait_for_display)
             finally:
                 ticker.cancel()
                 with contextlib.suppress(asyncio.CancelledError):

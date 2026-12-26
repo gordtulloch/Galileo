@@ -34,6 +34,8 @@ from functools import cache
 from importlib import resources
 from pathlib import Path
 
+from galileo import features
+
 COMMON = "common"
 OVERVIEW = "overview"
 
@@ -115,12 +117,25 @@ def _candidate_dirs() -> list[Path]:
     return dirs + _extra_dirs
 
 
+def _drop_deferred(text: str) -> str:
+    """Leave out each ``##`` section marked ``<!-- deferred: name -->`` for a held-back feature (PLUG-260)."""
+    kept = []
+    for part in re.split(r"(?m)^(?=## )", text):
+        marker = re.search(r"<!--\s*deferred:\s*(\w+)\s*-->[ \t]*\n?", part)
+        if marker is None:
+            kept.append(part)
+        elif features.is_enabled(marker.group(1)):
+            kept.append(part.replace(marker.group(0), ""))
+    return "".join(kept)
+
+
 def _parse(screen_id: str, text: str) -> HelpDoc:
     order = 100
     m = re.match(r"\s*<!--\s*order:\s*(\d+)\s*-->\s*", text)
     if m:
         order = int(m.group(1))
         text = text[m.end():]
+    text = _drop_deferred(text)
     lines = text.splitlines()
     title = screen_id
     if lines and lines[0].startswith("# "):
@@ -199,7 +214,7 @@ def search(query: str) -> list[tuple[HelpDoc, Section]]:
     hits = []
     for sid in screen_ids():
         doc = load(sid)
-        if doc is None:
+        if doc is None or not features.is_screen_enabled(sid):
             continue
         for sec in doc.topics():
             hay = f"{sec.title}\n{sec.body}".lower()

@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from galileo import settings_store
+from galileo import features, settings_store
 from galileo.processing.batch import StackJob, get_stack_queue
 from galileo.processing.settings import NAMESPACE, load_settings
 
@@ -52,7 +52,7 @@ class AutoStacker:
         """Queue the recent sessions not yet stacked, if it is on and everything has been idle long enough."""
         now = time.monotonic() if now is None else now
         settings = load_settings()
-        if not settings.auto_stack:
+        if not settings.auto_stack or not features.is_enabled("auto_stack"):
             return False
         if self._busy():
             self._last_activity = now

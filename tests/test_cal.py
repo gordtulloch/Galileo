@@ -612,3 +612,24 @@ async def test_tc_cal_130_exposure_search_does_not_flip_between_saturated_and_em
     assert results[0].frames_captured == 1
     assert len(exposures) <= 8, exposures
     assert 0.04 <= results[0].final_exposure_s <= 0.06
+
+
+@pytest.mark.requirement("TC-CAL-090")
+@pytest.mark.priority("MVP")
+async def test_tc_cal_090_panel_flats_on_a_light_only_panel(mock_indi_camera, mock_flat_panel, tmp_path):
+    """CAL-040/CAL-090: a flat panel with no dust cover is lit and used, and its absent cover is left alone."""
+    import numpy as np
+    cal_mod = pytest.importorskip("galileo.calibration")
+    mock_flat_panel.get_status = AsyncMock(return_value={"cover_supported": False, "light_supported": True})
+    mock_indi_camera.start_exposure = AsyncMock()
+    mock_indi_camera.get_image_array = AsyncMock(return_value=np.full((10, 10), 30000, dtype=np.uint16))
+    svc = cal_mod.CalibrationService(camera=mock_indi_camera, flat_panel=mock_flat_panel, output_dir=tmp_path)
+    svc._register_with_library = lambda path: None
+    results = await svc.run_panel_flats_all_filters("Flat Panel", ["L"], 1, max_well_depth=60000)
+    assert results[0].frames_captured == 1
+    mock_flat_panel.light_on.assert_awaited()
+    mock_flat_panel.close_cover.assert_not_called()
+    mock_flat_panel.open_cover.assert_not_called()
+
+    mock_flat_panel.get_status = AsyncMock(return_value={"cover_state": "NotPresent"})       # Alpaca's way
+    assert not await cal_mod.has_dust_cover(mock_flat_panel)

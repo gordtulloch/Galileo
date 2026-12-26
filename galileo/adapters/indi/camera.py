@@ -31,6 +31,9 @@ class IndiCameraAdapter(IndiAdapter):
         self._image_data = None
         self._blob_seq0 = 0
         self._exposure_s = 0.0
+        # Aborts so far, and how many there had been when the current exposure started.
+        self._aborts = 0
+        self._aborts0 = 0
         # Saving on this machine (IMG-250). _shares_disk: None until an exposure has proved that the
         # driver's files appear here, then True or False, for the folder in _probed_dir.
         self._shares_disk: bool | None = None
@@ -149,6 +152,7 @@ class IndiCameraAdapter(IndiAdapter):
         self._blob_seq0 = self._c().blob_seq(self.device_name, "CCD1")
         self._path_seq0 = self._c().blob_seq(self.device_name, "CCD_FILE_PATH")     # any property's update count
         self.last_upload_file = None
+        self._aborts0 = self._aborts
         self._c().send_number(self.device_name, "CCD_EXPOSURE", {"CCD_EXPOSURE_VALUE": duration})
 
     async def read_gain_offset(self) -> dict:
@@ -166,6 +170,12 @@ class IndiCameraAdapter(IndiAdapter):
     async def abort_exposure(self) -> None:
         self._log_interaction("abort_exposure")
         self._set_sw("CCD_ABORT_EXPOSURE", {"ABORT": True})
+        # An aborted exposure sends neither a frame nor an alert, so end the wait for one here.
+        self._aborts += 1
+        self._c().wake()
+
+    def _aborted(self) -> bool:
+        return self._aborts != self._aborts0
 
     async def get_image_array(self):
         """Wait for the exposure started by :meth:`start_exposure` to finish
@@ -179,11 +189,14 @@ class IndiCameraAdapter(IndiAdapter):
 
         def _ready() -> bool:
             return (client.blob_seq(name, "CCD1") > self._blob_seq0
-                    or client.get_state(name, "CCD_EXPOSURE") == ic.ALERT)
+                    or client.get_state(name, "CCD_EXPOSURE") == ic.ALERT
+                    or self._aborted())
 
         # Exposure time plus generous margin for readout and a slow Wi-Fi download.
         await asyncio.to_thread(client.wait_for, _ready, self._exposure_s + 90.0, "the exposure to download", name)
         if client.blob_seq(name, "CCD1") <= self._blob_seq0:
+            if self._aborted():
+                raise DeviceError(f"INDI camera {name!r}: the exposure was aborted.")
             last = client.last_message(name) or "no message from driver"
             if self._upload == "UPLOAD_BOTH" and not self._shares_disk:
                 self._shares_disk = False      # the driver may be unable to write the folder: download from now on
@@ -215,10 +228,13 @@ class IndiCameraAdapter(IndiAdapter):
 
         def _ready() -> bool:
             return (client.blob_seq(name, "CCD_FILE_PATH") > self._path_seq0
-                    or client.get_state(name, "CCD_EXPOSURE") == ic.ALERT)
+                    or client.get_state(name, "CCD_EXPOSURE") == ic.ALERT
+                    or self._aborted())
 
         await asyncio.to_thread(client.wait_for, _ready, self._exposure_s + 90.0, "the exposure to be saved", name)
         path = self._driver_file()
+        if path is None and self._aborted():
+            raise DeviceError(f"INDI camera {name!r}: the exposure was aborted.")
         if path is None:
             self._shares_disk = None           # check again with the next exposure
             last = client.last_message(name) or "no message from driver"

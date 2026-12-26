@@ -505,6 +505,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PLUG-230` | MVP | SDD 4.20 `galileo.plugins` | Test | `TC-PLUG-230` |
 | `PLUG-240` | MVP | SDD 4.20 `galileo.plugins` | Test | `TC-PLUG-240` |
 | `PLUG-250` | MVP | SDD 4.20 `galileo.plugins`; `galileo.observatory`; `galileo.ui.app_window` | Test | `TC-PLUG-250` |
+| `PLUG-260` | MVP | SDD 4.20 `galileo.features`; `galileo.plugins`; `galileo.ui.app_window`; `galileo.help` | Test | `TC-PLUG-260` |
 
 ### `LINK` — Connect Link
 

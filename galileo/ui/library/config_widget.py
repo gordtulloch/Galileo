@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                                QGroupBox, QLineEdit, QPushButton, QCheckBox,
                                QComboBox, QSpinBox, QFileDialog, QMessageBox,
                                QTabWidget)
+from galileo import features
 from galileo.library.config import (
     get_sftp_password,
     load_config as load_library_config,
@@ -300,7 +301,11 @@ class ConfigWidget(QWidget):
         layout.addWidget(cloud_sync_group)
         layout.addStretch()
 
-        self.tab_widget.addTab(cloud_tab, "Cloud Sync")
+        if features.is_enabled("cloud_sync"):
+            self.tab_widget.addTab(cloud_tab, "Cloud Sync")
+        else:                              # PLUG-260: kept, unshown, so loading and saving still work
+            cloud_tab.setParent(self)
+            cloud_tab.hide()
 
     def create_calibration_tab(self):
         """Create the Calibration tab with Auto-Calibration settings."""

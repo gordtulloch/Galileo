@@ -48,19 +48,28 @@ Two things motivate this project:
 | **Focus** | Autofocus with a live V-curve, and manual focus. |
 | **Solve** | Plate solving (ASTAP built in; tetra3, astrometry.net and Skyshot as plugins), slew-and-centre, and polar alignment. |
 | **Star Atlas** | Planetarium with deep-sky catalogs, planets, comets, asteroids, satellites, constellations, horizon obstructions and live telescope position. |
-| **Planning** | What's Up Tonight recommendations, target search, block-based Sessions, and a multi-night Schedule with Autoschedule and weather-gated execution. |
+| **Planning** | What's Up Tonight recommendations, target search, and block-based Sessions. |
 | **Framing Assistant** | Field-of-view, rotation and mosaic planning on a survey image. |
-| **Library** | Built-in AstroFiler: image catalog, calibration and master frames, deduplication, cloud backup and command-line tools. An installed [Siril](https://siril.org) (recommended, 1.2.0 or later) builds masters, calibrates and stacks; Galileo's own functions do without it. With Siril there are also finishing recipes and dual-band (Ha/OIII) stacking. Stacks can be queued from a session block or made automatically when idle. |
+| **Library** | Built-in AstroFiler: image catalog, calibration and master frames, deduplication and command-line tools. An installed [Siril](https://siril.org) (recommended, 1.2.0 or later) builds masters, calibrates and stacks; Galileo's own functions do without it. Stacks can be queued from a session block. |
 | **Dashboard** | Per-Pier activity timeline. |
-| **Plugins** | Install from a ZIP or the marketplace: VSTarget (variable stars), Kasa Switch, Generic Relay, WandererBox (Wanderer Astro power boxes), AllSkyCam. INDI Server (install and run a local INDI server on Linux and macOS, one per Pier with its own drivers) is newly written and not yet released. |
+| **Plugins** | Install from a ZIP or the marketplace: VSTarget (variable stars), Kasa Switch, WandererBox (Wanderer Astro power boxes), AllSkyCam. INDI Server (install and run a local INDI server on Linux and macOS, one per Pier with its own drivers) is new and has had little testing on real equipment. |
 | **Safety & diagnostics** | Protective stop on unsafe weather (stops activity, parks every mount, closes the roof; tested with simulators only), dome slaving, crash/hang watchdog, crash reporting and logging. |
 | **Options** | Settings for every area above, stored in the shared database. |
 
 Every control has built-in help, and the [wiki](https://github.com/gordtulloch/Galileo/wiki) walks through the workflow.
 
-### Not implemented yet
+### Not in this release
 
-- The NodeConnect, MobileConnect and WebConnect plugins. Their shared core is partly built (the Connect Link listener, pairing, transfer, discovery, request pipeline, Master relay, outreach event facility, Control Surface registry and lease, preview and sky streaming services, replication support, and the Library *On Master* state) but has no screen yet and no service registers its operations, so none of it can be used from the application. See [`docs/CONNECT_PLUGINS_CHECKLIST.md`](docs/CONNECT_PLUGINS_CHECKLIST.md).
+The code is in the repository but switched off (see `galileo/features.py`); these are planned for later versions.
+
+- The NodeConnect and WebConnect plugins, and Outreach. They are also incomplete: see [`docs/CONNECT_PLUGINS_CHECKLIST.md`](docs/CONNECT_PLUGINS_CHECKLIST.md).
+- External notifications (phone push, e-mail and text message). Notifications still go to the log and on screen.
+- The Generic Relay and SwitchBot Bot plugins.
+- The multi-night Schedule and Autoschedule.
+- Library cloud sync.
+- Siril finishing recipes, dual-band (Ha/OIII) stacking and automatic stacking when idle.
+- Field derotation with a rotator. Moving the rotator by hand still works.
+
 
 ### Project health
 
@@ -87,7 +96,7 @@ Please see the Wiki for the Installation and Getting Started articles.
 
 ## Planned Capabilities
 
-- A multi-night **autoscheduler** with altitude, Moon, twilight and horizon constraints and weather-gated execution
+- The multi-night **Schedule** and **Autoschedule** (built, switched off for now)
 - Further safety-monitor tiers (software-computed monitors such as an ML cloud classifier connect as ordinary INDI/Alpaca Safety Monitor devices)
 
 See the [PSD](docs/PSD.md) for the full requirement list and what is out of scope for v1.

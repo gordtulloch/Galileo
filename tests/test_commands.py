@@ -967,7 +967,7 @@ def test_tc_lib_130_auto_calibration_failure_modes(library, cli, monkeypatch, ca
     assert cli.run(auto_calibration, *log) == 130
 
     class Processor:
-        outcome = {"success": False, "errors": ["no masters"]}
+        outcome = {"status": "error", "errors": ["no masters"]}
 
         def runAutoCalibrationWorkflow(self, progress_callback=None):
             if isinstance(self.outcome, Exception):
@@ -976,7 +976,7 @@ def test_tc_lib_130_auto_calibration_failure_modes(library, cli, monkeypatch, ca
 
     monkeypatch.setattr("galileo.library.core.fitsProcessing", Processor)
     assert auto_calibration.run_complete_workflow(None) is False
-    Processor.outcome = {"success": True, "masters_created": 2, "opportunities_detected": 3, "errors": ["minor"]}
+    Processor.outcome = {"status": "success", "masters_created": 2, "calibration_opportunities": 3, "errors": ["minor"]}
     assert auto_calibration.run_complete_workflow(None) is True
     Processor.outcome = RuntimeError("boom")
     assert auto_calibration.run_complete_workflow(None) is False

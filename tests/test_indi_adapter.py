@@ -205,6 +205,27 @@ async def test_tc_eqp_cam_020_exposure_downloads_fits_image(server):
         await cam.disconnect()
 
 
+@pytest.mark.requirement("TC-EQP-CAM-010")
+@pytest.mark.priority("MVP")
+async def test_tc_eqp_cam_010_abort_ends_the_wait_for_the_frame(server):
+    """EQP-CAM-010: aborting ends the wait at once (the driver sends no frame), and the next exposure works."""
+    server.exposure_delay = 3.0
+    cam = make(indi.IndiCameraAdapter, server, CCD)
+    await cam.connect()
+    try:
+        await cam.start_exposure(duration=60)
+        waiting = asyncio.create_task(cam.get_image_array())
+        await asyncio.sleep(0.2)                    # let it start waiting
+        await cam.abort_exposure()
+        with pytest.raises(DeviceError, match="aborted"):
+            await asyncio.wait_for(waiting, 2.0)
+        server.exposure_delay = 0.0
+        await cam.start_exposure(duration=1)
+        assert await cam.get_image_array() is not None
+    finally:
+        await cam.disconnect()
+
+
 @pytest.mark.requirement("TC-EQP-CAM-020")
 @pytest.mark.priority("MVP")
 async def test_tc_eqp_cam_020_second_exposure_waits_for_new_image(server):
@@ -1070,5 +1091,20 @@ async def test_tc_eqp_mnt_010_refused_unpark_raises(server):
     try:
         with pytest.raises(DeviceError, match="refused to unpark"):
             await mount.unpark()
+    finally:
+        await mount.disconnect()
+
+
+@pytest.mark.requirement("TC-EQP-MNT-010")
+@pytest.mark.priority("MVP")
+async def test_tc_eqp_mnt_010_unpark_waits_for_the_driver(server):
+    """EQP-MNT-010: once unpark() returns the mount reads as unparked, so a slew straight after is not refused."""
+    mount = make(indi.IndiMountAdapter, server, MOUNT)
+    await mount.connect()
+    try:
+        await mount.park()
+        await server_saw(lambda: mount._sw("TELESCOPE_PARK", "PARK"))
+        await mount.unpark()
+        assert not mount._sw("TELESCOPE_PARK", "PARK")
     finally:
         await mount.disconnect()

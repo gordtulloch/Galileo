@@ -9,7 +9,9 @@ from __future__ import annotations
 from galileo.ui.qt_helpers import take_widget
 from typing import TYPE_CHECKING
 
+import concurrent.futures
 import logging
+import threading
 
 from ._common import QWidget
 from ._widgets import _AltitudeChart, _AstrosphericStrip, _ClickableThumbnail, _DayNightBandChart
@@ -50,7 +52,7 @@ class AppWindowWhatsUpPageMixin:
             QApplication, QCheckBox, QDateEdit, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
             QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
         )
-        from PySide6.QtCore import Qt, QDate
+        from PySide6.QtCore import Qt, QDate, QEventLoop
 
         _CARD_THUMB_PX = 44
         _CARD_CHART_SIZE = (260, 74)
@@ -736,10 +738,39 @@ class AppWindowWhatsUpPageMixin:
             label.setContentsMargins(24, 16, 24, 16)
             box.addWidget(label)
             dlg.show()
-            QApplication.processEvents()     # ranking runs on the UI thread; paint the notice first
             return dlg
 
+        def _off_ui_thread(work):
+            """Run *work* on a worker thread and return what it returns, painting the window meanwhile (ranking takes
+            about ten seconds). Clicks and keys wait until it has finished."""
+            future: concurrent.futures.Future = concurrent.futures.Future()
+
+            def run() -> None:
+                try:
+                    future.set_result(work())
+                except BaseException as exc:
+                    future.set_exception(exc)
+
+            threading.Thread(target=run, name="whats-up-rank", daemon=True).start()
+            while not future.done():
+                QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+                concurrent.futures.wait([future], timeout=0.02)
+            return future.result()
+
+        ranking = {"busy": False}
+
         def run_rank() -> None:
+            if ranking["busy"]:
+                return
+            ranking["busy"] = True
+            rank_btn.setEnabled(False)
+            try:
+                _rank()
+            finally:
+                ranking["busy"] = False
+                rank_btn.setEnabled(True)
+
+        def _rank() -> None:
             searching_dlg = None
             results.clear()
             fov_label.setText("")
@@ -761,16 +792,21 @@ class AppWindowWhatsUpPageMixin:
                     return
 
                 night_date = date_edit.date().toString(Qt.DateFormat.ISODate)
-                atlas = SkyAtlas()
                 selected_catalogs = {cat for cat, cb in catalog_checks.items() if cb.isChecked()} or None
-                candidates = atlas.filter(max_magnitude=max_mag.value(), catalogs=selected_catalogs)
-                # Single stars aren't imaging targets here (double stars are); drop them before the cap.
-                from galileo.planning.sky_atlas import ObjectType
-                candidates = [o for o in candidates if o.object_type != ObjectType.STAR]
-                candidates = sorted(candidates, key=lambda o: not o.user_added)[:_MAX_CANDIDATES]  # searched objects first
+                magnitude_limit, altitude_limit = max_mag.value(), min_altitude.value()
+
+                def find_candidates():
+                    # Single stars aren't imaging targets here (double stars are); drop them before the cap.
+                    from galileo.planning.sky_atlas import ObjectType
+                    atlas = SkyAtlas()
+                    found = atlas.filter(max_magnitude=magnitude_limit, catalogs=selected_catalogs)
+                    found = [o for o in found if o.object_type != ObjectType.STAR]
+                    return atlas, sorted(found, key=lambda o: not o.user_added)[:_MAX_CANDIDATES]  # searched objects first
+
+                atlas, candidates = _off_ui_thread(find_candidates)
                 searching_dlg = _show_searching_dialog(len(candidates))
 
-                forecast, aurora, smoke = _fetch_advisories(night_date)
+                forecast, aurora, smoke = _off_ui_thread(lambda: _fetch_advisories(night_date))
                 if forecast or aurora is not None or smoke is not None:
                     parts = [
                         _weather_summary_text(forecast),
@@ -793,12 +829,12 @@ class AppWindowWhatsUpPageMixin:
                         "geometry configured — field-of-view fit not evaluated.")
                 else:
                     fov_label.setText("No active optical train — field-of-view fit not evaluated.")
-                recommendations = rank_tonight(
+                recommendations = _off_ui_thread(lambda: rank_tonight(
                     location, train, candidates, forecast=forecast, night_date=night_date,
                     aurora_estimate=aurora, smoke_estimate=smoke,
                     library_lookup=lambda o: prior_integration_hours(o.primary_name),
-                    min_altitude_deg=min_altitude.value(),
-                )
+                    min_altitude_deg=altitude_limit,
+                ))
             except Exception:
                 logger.exception("What's Up Tonight ranking failed")
                 results.addItem("Ranking failed — see log for details.")
@@ -821,7 +857,8 @@ class AppWindowWhatsUpPageMixin:
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             charts: list = [None] * len(shown)
             try:
-                charts = atlas.altitude_charts_batch([r.obj for r in shown], location, night_date)
+                charts = _off_ui_thread(
+                    lambda: atlas.altitude_charts_batch([r.obj for r in shown], location, night_date))
             except Exception:
                 logger.debug("Could not batch-compute altitude charts for What's Up Tonight", exc_info=True)
             finally:
