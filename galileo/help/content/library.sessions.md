@@ -7,7 +7,7 @@ Sessions are updated automatically after you load or download images. **Right-cl
 
 ## Regenerate
 
-Rebuilds the sessions. You choose **All Sessions** (clear every session and recreate them from all the files) or **New Only** (only add sessions for files that do not belong to one yet). The steps are: update light sessions, update calibration sessions, link calibration to lights.
+Rebuilds the sessions. You choose **All Sessions** (clear every session and recreate them from all the files) or **New Only** (only add sessions for files that do not belong to one yet). The steps are: update light sessions, update calibration sessions, link calibration to lights. Session thumbnails are kept, and a session that has a stack but no thumbnail gets one. Master frames stay connected to their sessions, so **View Master** keeps working; ones disconnected by an earlier regeneration are reconnected where their equipment, settings and date identify the session.
 
 ## Resources
 
@@ -31,6 +31,8 @@ Right-click menu: stacks light frames into one image and opens it in your FITS v
 
 The frames are matched to the sharpest frame's exposure and sky level, and colour frames are debayered into a colour image. A frame that cannot be aligned (cloud, say, with too few stars) or is a different size is left out, and you are told which. The stack needs free disk space beside the frames and in the work folder: allow about 7 times the size of the raw frames for mono and 15 times for colour.
 
+A colour stack made by Siril is then plate solved and photometrically colour calibrated, so the sky does not come out green. This needs your plate solver (Options > Solve) and a star catalogue, installed for Siril or online. Without them the stack is kept uncalibrated and you are told why; stack the session again to retry. Stacks made by Galileo's own engine, and stacks made earlier, are not calibrated.
+
 The stack is marked as a stack (`IMAGETYP = STACK`), so scanning the repository does not add it as a light frame.
 
 ## Finishing recipe
@@ -46,9 +48,21 @@ Right-click menu: opens this session's newest stack in Siril's own window, to ca
 
 *Deep* removes satellite trails, aircraft and cosmic-ray hits: percentile clipping for 3 to 5 frames, winsorized sigma clipping from 6 (nothing is rejected with only 2), with noisier frames counting for less. Use it for pictures. *Photometric* is a plain average with no rejection, which keeps star brightness true for measuring.
 
+## Set Stretch
+
+Right-click menu: shows the session's newest stack beside a histogram, so you can choose how it is stretched. The controls are the ones in the Imaging screen's Histogram window. **Save** remakes the session's thumbnail with your stretch. A colour calibrated stack starts with **Linked channels** ticked, which keeps its colours. The stack file is not changed. The stretch itself is not remembered: opening this again starts from the automatic stretch, and **Regenerate Thumbnail** or stacking again replaces your thumbnail.
+
+## Save
+
+In **Set Stretch**: remakes the thumbnail with the stretch shown.
+
+## Cancel
+
+In **Set Stretch**: closes it, leaving the thumbnail as it was.
+
 ## Regenerate Thumbnail
 
-Right-click menu: recreates the session's thumbnail from the most recent stack file.
+Right-click menu: recreates the session's thumbnail from the most recent stack file, stretched as the Histogram window's **Autostretch** does (in colour for a colour stack).
 
 ## View Master
 

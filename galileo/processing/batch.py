@@ -155,6 +155,7 @@ def run_stack_job(job: StackJob, service: Any = None, progress: Callable | None 
         if not result:
             done.notes.append(f"{label}: the stack failed (see the log).")
             continue
+        done.notes.extend(f"{label}: {note}" for note in result.notes)
         if result.left_out:
             done.notes.append(f"{label}: {len(result.left_out)} frame(s) were left out.")
         stacks.setdefault(name, []).append(output)

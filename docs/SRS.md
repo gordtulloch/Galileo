@@ -703,6 +703,9 @@ Significant events are announced as brief floating panels instead of being read 
 | LIB-230 | The system shall run the auto-calibration command (`LIB-130`) from a **Library > Calibration** screen: its command-line switches offered as parameters (a switch the chosen operation would ignore not offered), the command run without blocking the UI and stoppable, its output shown on the same screen, and confirmation required before master frames are cleared. | P2 |
 | LIB-240 | The system shall list the master calibration frames on a **Library > Masters** screen and let the user open one in the FITS viewer, recreate it from its source session's frames (keeping its catalog identity, and refused when fewer than two of those frames remain), or delete its file, catalog entry and session references; recreation and deletion shall each require confirmation. | P2 |
 | LIB-250 | One **Stack** action shall register and stack light frames from one or more nights, with mixed exposures and their own masters, using percentile clipping below 6 frames and winsorized sigma from 6, reporting frames left out, in deep or photometric mode, and marking the result `IMAGETYP = STACK`, which a repository scan never treats as a light. | P2 |
+| LIB-260 | A light session's **Set Stretch** action shall show its newest stack with the histogram controls of `IMG-240` and, on Save, recreate the session thumbnail with the chosen stretch, leaving the stack file unchanged. Every other session thumbnail shall use the `IMG-240` autostretch at its default strength; thumbnails of colour stacks shall be in colour. | P2 |
+| LIB-290 | Regenerating all sessions shall keep each light session's thumbnail with the recreated session holding its frames, and make one for a light session that has a stack but no thumbnail. | P2 |
+| LIB-280 | Regenerating sessions shall keep each master frame connected to the recreated calibration session holding its source frames, and shall reconnect one whose source session is already gone when exactly one session matches its type, equipment, settings and date. | P2 |
 
 ### 4.22a `PROC` — Image Processing Engine
 
@@ -727,6 +730,7 @@ Siril is the primary engine; Galileo's own functions are the fallback. Design: S
 | PROC-150 | Optional automatic stacking once every Pier has been idle for a set time, off by default. | P3 |
 | PROC-160 | A Stack session block shall queue a stack and return at once. | P2 |
 | PROC-170 | A stack can be opened in Siril. | P2 |
+| PROC-180 | Every colour stack made by Siril shall be plate solved and photometrically colour calibrated, recorded as `COLORCAL` in its header. When that cannot be done the stack shall be kept uncalibrated and the user told why. A calibrated stack's thumbnail and **Set Stretch** shall start with linked channels, so that the colours are kept. | P2 |
 
 ### 4.23 `VST` / `VST-AN` — Moved
 

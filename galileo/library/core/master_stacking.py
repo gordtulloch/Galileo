@@ -80,6 +80,33 @@ def _wcs_reproject(data, src_header, ref_full, ref_header):
         return None
 
 
+def read_stretch_source(stacked_fits_path: str):
+    """A stacked FITS file, mono or colour, ready to stretch (``galileo.histogram_stretch.Source``). A colour
+    calibrated stack asks for linked channels, which keep its colours."""
+    from dataclasses import replace
+    import numpy as np
+    from astropy.io import fits
+    from galileo.histogram_stretch import prepare
+
+    with fits.open(stacked_fits_path) as hdul:
+        calibrated = bool(hdul[0].header.get('COLORCAL'))
+        data = np.asarray(_extract_stack_data(hdul))
+        if data.ndim == 3:
+            if data.shape[0] in (3, 4):             # FITS stores colour planes first
+                data = np.moveaxis(data, 0, -1)
+            data = data[..., :3]
+        return replace(prepare(data), linked=calibrated)
+
+
+def _extract_stack_data(hdul):
+    """The first HDU's image, of two or three dimensions."""
+    for hdu in hdul:
+        data = getattr(hdu, 'data', None)
+        if data is not None and getattr(data, 'ndim', 0) in (2, 3):
+            return data
+    raise ValueError("No image data found in any HDU")
+
+
 def add_master_cards(header, cal_type: str, n_frames: int, method: str, rejected_percent: float, n_uncovered: int):
     """The header cards every new master or deep stack carries, whichever engine combined it."""
     header['HISTORY'] = f'Master {cal_type} created from {n_frames} files'
@@ -98,96 +125,28 @@ class MasterStackingMixin:
         def __getattr__(self, name: str) -> Any:
             """Type checking only: the attributes this mixin uses are supplied by the class it is mixed into."""
 
-    def _write_light_session_thumbnail(self, stacked_fits_path: str, session_id: str, width_px: int = 150) -> str | None:
+    def _write_light_session_thumbnail(self, stacked_fits_path: str, session_id: str, width_px: int = 150,
+                                       stretch: list | None = None) -> str | None:
         """Write a PNG thumbnail for a stacked FITS file into the repository Thumbnails folder.
 
-        The thumbnail will be width_px wide and preserve aspect ratio. File is named "<session_id>.png".
+        The thumbnail is *width_px* wide, keeps the aspect ratio, is in colour for a colour stack and is named
+        "<session_id>.png". It is stretched as the Histogram window's Autostretch does, or with *stretch*
+        (one ``StretchParams`` per channel) if the user chose their own.
         """
         try:
-            if not stacked_fits_path or not os.path.exists(stacked_fits_path):
-                return None
-            if not session_id:
+            if not stacked_fits_path or not os.path.exists(stacked_fits_path) or not session_id:
                 return None
 
-            from astropy.io import fits
-            import numpy as np
             from PIL import Image
+            from galileo.histogram_stretch import DEFAULT_STRETCH_LEVEL, autostretch, render
 
-            with fits.open(stacked_fits_path) as hdul:
-                data = hdul[0].data
-            if data is None:
-                return None
-
-            arr = np.asarray(data)
-
-            # Normalize to 2D grayscale for thumbnailing.
-            if arr.ndim == 3:
-                # Common FITS conventions are (C,H,W) or (H,W,C)
-                if arr.shape[0] in (3, 4) and arr.shape[1] > 1 and arr.shape[2] > 1:
-                    # (C,H,W) -> luminance-ish mean
-                    arr2 = np.nanmean(arr[:3, :, :].astype(np.float32, copy=False), axis=0)
-                elif arr.shape[-1] in (3, 4) and arr.shape[0] > 1 and arr.shape[1] > 1:
-                    arr2 = np.nanmean(arr[..., :3].astype(np.float32, copy=False), axis=-1)
-                else:
-                    # Fallback: flatten extra dims
-                    arr2 = np.nanmean(arr.astype(np.float32, copy=False), axis=0)
-            elif arr.ndim == 2:
-                arr2 = arr.astype(np.float32, copy=False)
-            else:
-                # Unsupported dimensionality for a quick preview
-                return None
-
-            finite = np.isfinite(arr2)
-            if not np.any(finite):
-                return None
-
-            # Robust thumbnail stretch:
-            # Some stacks can look fine in FITS viewers (auto-stretched) but produce
-            # washed-out/white thumbnails if our normalization chooses a vmax that's
-            # too low. Prefer a high-percentile interval (stable across devices),
-            # then apply a mild gamma (>1) to keep the background from blowing out.
-            try:
-                from astropy.visualization import AsymmetricPercentileInterval
-
-                interval = AsymmetricPercentileInterval(0.5, 99.9)
-                lo, hi = interval.get_limits(arr2[finite])
-
-                if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
-                    raise RuntimeError("Invalid stretch limits")
-
-                scaled = (arr2 - float(lo)) / float(hi - lo)
-                scaled = np.nan_to_num(scaled, nan=0.0, posinf=1.0, neginf=0.0).astype(np.float32, copy=False)
-                scaled = np.clip(scaled, 0.0, 1.0)
-
-                # Gamma correction (display gamma convention):
-                # use scaled^(1/gamma) so gamma > 1 brightens midtones (common expectation).
-                gamma = 0.3
-                if gamma > 0:
-                    scaled = np.power(scaled, 1.0 / float(gamma), dtype=np.float32)
-            except Exception:
-                lo, hi = np.nanpercentile(arr2[finite], [1.0, 99.0])
-                if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
-                    lo = float(np.nanmin(arr2[finite]))
-                    hi = float(np.nanmax(arr2[finite]))
-                    if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
-                        return None
-
-                scaled = (arr2 - lo) / (hi - lo)
-                scaled = np.clip(scaled, 0.0, 1.0)
-                scaled = np.nan_to_num(scaled, nan=0.0, posinf=1.0, neginf=0.0).astype(np.float32, copy=False)
-
-            img8 = (scaled * 255.0).astype(np.uint8)
-
-            im = Image.fromarray(img8, mode='L')
-            w, h = im.size
-            if w <= 0 or h <= 0:
-                return None
-            new_w = int(width_px)
-            new_h = max(1, round((new_w * h) / float(w)))
-            im = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
-
-            thumbs_dir = self._get_thumbnails_directory()
-            out_path = os.path.join(thumbs_dir, f"{session_id}.png")
+            source = read_stretch_source(stacked_fits_path)
+            if stretch is None:
+                stretch = autostretch(source.histograms, DEFAULT_STRETCH_LEVEL, source.linked)
+            im = Image.fromarray(render(source, stretch))
+            height = max(1, round(width_px * im.height / im.width))
+            im = im.resize((width_px, height), Image.Resampling.LANCZOS)
+            out_path = os.path.join(self._get_thumbnails_directory(), f"{session_id}.png")
             im.save(out_path, format='PNG')
             return out_path
 

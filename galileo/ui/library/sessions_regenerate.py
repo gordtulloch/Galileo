@@ -8,10 +8,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 import logging
 import os
+import re
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QProgressDialog, QApplication, QMessageBox
 from galileo.library.core import fitsProcessing
-from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
+from galileo.library.models import Masters, fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,46 @@ else:
     _MixinBase = object
 
 
+
+
+_MASTER_SESSION_NAMES = {'bias': 'Bias', 'dark': 'Dark', 'flat': 'Flat', 'flatdark': 'FlatDark'}
+
+
+def _same(a, b) -> bool:
+    """Whether two catalogued settings are the same, as numbers when both are (``"10.0"`` and ``10``)."""
+    try:
+        return abs(float(a) - float(b)) < 1e-6
+    except (TypeError, ValueError):
+        return str(a or "") == str(b or "")
+
+
+def _frames_by_session() -> dict[str, set]:
+    sessions: dict = {}
+    for file_id, sid in FitsFileModel.select(FitsFileModel.fitsFileId, FitsFileModel.fitsFileSession).where(
+            FitsFileModel.fitsFileSession.is_null(False)).tuples():
+        sessions.setdefault(str(sid), set()).add(file_id)
+    return sessions
+
+
+def _session_for_master(master, sessions: list, frames: dict) -> str | None:
+    """The one session *master* was evidently built from, judged by its settings and the date in its file name:
+    for a master whose source session is already gone, with nothing left to say which frames it had."""
+    dates = re.findall(r"-(\d{8})(?=[-_.])", os.path.basename(master.master_path or ""))
+    if not dates:
+        return None
+    kind = str(master.master_type or "").lower()
+    found = [
+        str(s.fitsSessionId) for s in sessions
+        if s.fitsSessionObjectName == _MASTER_SESSION_NAMES.get(kind)
+        and str(s.fitsSessionDate or "").replace("-", "") == dates[-1]
+        and _same(s.fitsSessionTelescope, master.telescope) and _same(s.fitsSessionImager, master.instrument)
+        and _same(s.fitsSessionBinningX, master.binning_x) and _same(s.fitsSessionBinningY, master.binning_y)
+        and (kind not in ('dark', 'flatdark') or _same(s.fitsSessionExposure, master.exposure_time))
+        and (kind != 'flat' or _same(s.fitsSessionFilter, master.filter_name))
+    ]
+    if len(found) > 1:
+        found = [sid for sid in found if len(frames.get(sid, ())) == master.file_count]
+    return found[0] if len(found) == 1 else None
 
 
 class SessionsRegenerateMixin(_MixinBase):
@@ -170,6 +211,76 @@ class SessionsRegenerateMixin(_MixinBase):
             logger.exception("Error in regenerate_sessions")
             QMessageBox.critical(self, "Error", f"Session regeneration failed: {e}")
 
+    def _thumbnails_by_frames(self) -> dict[str, set]:
+        """``{thumbnail file: ids of its session's frames}``. A thumbnail is named after its session's ID, and
+        regenerating every session gives each a new one, so the frames are what identify it."""
+        found = {}
+        for session in FitsSessionModel.select():
+            path = self._get_thumbnail_path(str(session.fitsSessionId))
+            if path and os.path.exists(path):
+                frames = FitsFileModel.select(FitsFileModel.fitsFileId).where(
+                    FitsFileModel.fitsFileSession == session.fitsSessionId)
+                found[path] = {f.fitsFileId for f in frames}
+        return found
+
+    def _restore_thumbnails(self, remembered: dict[str, set]) -> None:
+        """LIB-290: give each thumbnail to the new session holding most of its old session's frames, which keeps
+        a stretch set by hand. A light session still without one gets one from its stack, if it has a stack."""
+        sessions: dict = {}
+        for row in FitsFileModel.select(FitsFileModel.fitsFileId, FitsFileModel.fitsFileSession).where(
+                FitsFileModel.fitsFileSession.is_null(False)).tuples():
+            sessions.setdefault(str(row[1]), set()).add(row[0])
+
+        matches = sorted(((len(old & new), path, sid) for path, old in remembered.items()
+                          for sid, new in sessions.items() if old & new), reverse=True)
+        moved: set = set()
+        for _count, path, sid in matches:
+            target = self._get_thumbnail_path(sid)
+            if path in moved or os.path.exists(target) or not os.path.exists(path):
+                continue
+            os.replace(path, target)
+            moved.add(path)
+
+        from galileo.library.core.master_manager import get_master_manager
+        for session in FitsSessionModel.select():
+            sid, name = str(session.fitsSessionId), session.fitsSessionObjectName or "Unknown"
+            target = self._get_thumbnail_path(sid)
+            if name in ('Bias', 'Dark', 'Flat', 'FlatDark') or not target or os.path.exists(target):
+                continue
+            folder = self._get_session_stack_output_dir(session)
+            stack = self._find_best_stack_for_session(session, name, folder) if folder else ""
+            if stack:
+                get_master_manager()._write_light_session_thumbnail(stack, sid)
+                QApplication.processEvents()
+
+    def _master_sources_by_frames(self) -> dict[int, set]:
+        """``{master: ids of its source session's frames}``, to find the session again under its new ID."""
+        frames = _frames_by_session()
+        return {m.id: frames[str(m.source_session_id)]
+                for m in Masters.select().where(Masters.source_session_id.is_null(False))
+                if str(m.source_session_id) in frames}
+
+    def _restore_master_sources(self, remembered: dict[int, set]) -> None:
+        """LIB-280: point each master whose source session no longer exists at the one that replaced it, so that
+        View Master and the calibration status still find it."""
+        sessions = list(FitsSessionModel.select())
+        ids = {str(s.fitsSessionId) for s in sessions}
+        frames = _frames_by_session()
+        for master in Masters.select().where(Masters.source_session_id.is_null(False)):
+            if str(master.source_session_id) in ids:
+                continue
+            old = remembered.get(master.id)
+            if old:
+                best = max(frames, key=lambda sid: len(old & frames[sid]), default=None)
+                source = best if best and old & frames[best] else None
+            else:
+                source = _session_for_master(master, sessions, frames)
+            if source:
+                master.source_session_id = source
+                master.save()
+            else:
+                logger.warning("No session found for the source of master %s", master.master_path)
+
     def _do_regenerate_sessions(self):
         """Internal method that performs the actual session regeneration without confirmation dialog"""
         try:
@@ -178,6 +289,9 @@ class SessionsRegenerateMixin(_MixinBase):
             # Step 1: Clear all existing sessions
             logger.info("Step 1: Clearing existing sessions")
             try:
+                thumbnails = self._thumbnails_by_frames()
+                master_sources = self._master_sources_by_frames()
+
                 # Clear session references in files first to avoid foreign key constraints
                 FitsFileModel.update(fitsFileSession=None).execute()
 
@@ -229,6 +343,11 @@ class SessionsRegenerateMixin(_MixinBase):
 
                 light_sessions = processor.createLightSessions(light_progress_callback)
                 progress_dialog.close()
+
+                try:        # before the cancel check: what has been recreated keeps its thumbnail
+                    self._restore_thumbnails(thumbnails)
+                except Exception:
+                    logger.exception("Could not restore the session thumbnails")
 
                 if was_cancelled:
                     logger.info("Session regeneration cancelled during light sessions creation")
@@ -282,6 +401,11 @@ class SessionsRegenerateMixin(_MixinBase):
 
                 cal_sessions = processor.createCalibrationSessions(cal_progress_callback)
                 progress_dialog.close()
+
+                try:
+                    self._restore_master_sources(master_sources)
+                except Exception:
+                    logger.exception("Could not reconnect the masters to their sessions")
 
                 if was_cancelled:
                     logger.info("Session regeneration cancelled during calibration sessions creation")
@@ -478,6 +602,11 @@ class SessionsRegenerateMixin(_MixinBase):
 
                 cal_sessions = processor.createCalibrationSessions(cal_progress_callback)
                 progress_dialog.close()
+
+                try:
+                    self._restore_master_sources({})
+                except Exception:
+                    logger.exception("Could not reconnect the masters to their sessions")
 
                 if was_cancelled:
                     logger.info("New-only session regeneration cancelled during calibration sessions creation")

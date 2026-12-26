@@ -213,7 +213,8 @@ class HistogramPlot(QWidget):
 
 class HistogramWindow(QDialog):
     """A tool window that floats over the Imaging screen. *get_service* returns the displayed Pier's
-    ``ImagingService``; *request_render* redraws the preview from it."""
+    ``ImagingService``; *request_render* redraws the preview from it. The Library's Set Stretch window
+    embeds it over a stacked image, with a stand-in for the service."""
 
     shown_changed = Signal(bool)
 
@@ -312,7 +313,7 @@ class HistogramWindow(QDialog):
         buttons.addStretch(1)
         self.auto_button = QPushButton("Autostretch")
         self.linear_button = QPushButton("Linear")
-        close_button = QPushButton("Close")
+        self.close_button = close_button = QPushButton("Close")
         for button in (self.auto_button, self.linear_button, close_button):
             button.setAutoDefault(False)        # Enter in a number box must not press a button
             buttons.addWidget(button)

@@ -165,6 +165,11 @@ class SirilEngine:
 
         return finish.finish(self, images, recipe, wcs, preview_path, progress)
 
+    def calibrate_colour(self, image: Any, wcs: dict) -> Any:
+        from galileo.processing.siril import finish
+
+        return finish.calibrate_colour(self, image, wcs)
+
     def extract_haoiii(self, files: list[str], out_dir: Path, progress: Progress | None = None) -> tuple[list, list]:
         from galileo.processing.siril import finish
 

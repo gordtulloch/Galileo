@@ -19,7 +19,14 @@ from galileo.dark_master import dark_for_frame, flat_for_frame, subtract
 from galileo.current_object import safe_file_stem
 from galileo.debayer import BAYER_PATTERNS, DEFAULT_PATTERN, debayer, superpixel
 from galileo.frame_display import display_queue
-from galileo.histogram_stretch import Source, StretchParams, autostretch, prepare, render
+from galileo.histogram_stretch import (
+    DEFAULT_STRETCH_LEVEL,
+    Source,
+    StretchParams,
+    autostretch,
+    prepare,
+    render,
+)
 from galileo.livestack import LIVE_STACK_MIN_FRAMES, LIVE_STACK_QUEUE_LIMIT, LiveStacker, MosaicStacker
 from galileo.processing import get_processing_service
 
@@ -28,13 +35,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_GAIN = 110      # what the Imaging page's Gain field starts at (IMG-150)
 UNKNOWN_OBJECT = "Unknown"   # what the Imaging page's Object field shows when nothing is selected
 DEFAULT_OFFSET = 0      # what the Imaging page's Offset field starts at (IMG-150)
-
-# Auto-stretch slider (IMG-190): 0..100, where 0 clips almost nothing of each tail (a flat,
-# close-to-linear preview) and 100 clips the most (the highest-contrast, most "stretched" look).
-# The full range was found by testing to be too coarse — useful settings all sat within the first
-# few clicks — so _auto_stretch's percentile margin only spans half of what it first did, and the
-# default sits at what testing found to be a good, natural-looking setting on that halved scale.
-DEFAULT_STRETCH_LEVEL = 48
 
 PORTRAIT = "portrait"
 LANDSCAPE = "landscape"

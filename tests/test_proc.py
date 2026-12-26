@@ -1836,3 +1836,53 @@ def test_tc_plt_095_a_missing_solver_is_advised_once(library, monkeypatch):
     monkeypatch.setattr(platesolve.SolverBackendRegistry, "offered", classmethod(lambda cls: {}))
     assert platesolve.advise_if_no_solver() and not platesolve.advise_if_no_solver()
     assert len(told) == 1 and "ASTAP" in told[0] and "plugin" in told[0]
+
+
+# ---------------------------------------------------------------------------
+# TC-PROC-180  (Siril colour stacks are colour calibrated)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-PROC-180")
+@pytest.mark.priority("P2")
+def test_tc_proc_180_colour_stack_is_photometrically_colour_calibrated(tmp_path, monkeypatch):
+    """PROC-180: a colour stack Siril makes is plate solved and colour calibrated in place; if either cannot be
+    done the stack is kept as it was and the reason returned. Mono stacks are left alone."""
+    import numpy as np
+    from astropy.io import fits
+
+    from galileo.library.core.master_stacking import read_stretch_source
+    from galileo.processing.service import ProcessingService
+    from galileo.processing.siril.process import SirilCommandError
+
+    class Engine:
+        fail = False
+
+        def calibrate_colour(self, image, wcs):
+            if self.fail:
+                raise SirilCommandError("no catalogue")
+            return image * np.array([2.0, 1.0, 1.5], dtype=np.float32)[:, None, None]
+
+    data = np.full((3, 8, 8), 100.0, dtype=np.float32)
+    data[:, 0, 0] = 0.0                                  # no frame reached this pixel
+    stack = str(tmp_path / "stack.fits")
+    fits.writeto(stack, data)
+    service, engine = ProcessingService(), Engine()
+
+    monkeypatch.setattr(service, "_plate_solution", lambda path, shape: ({}, "no stars"))
+    assert "plate solved" in service._calibrate_colour(engine, stack, None, None)
+    monkeypatch.setattr(service, "_plate_solution", lambda path, shape: ({"CRVAL1": 10.0}, ""))
+    engine.fail = True
+    assert "left out" in service._calibrate_colour(engine, stack, None, None)
+    assert np.array_equal(fits.getdata(stack), data) and not read_stretch_source(stack).linked
+
+    engine.fail = False
+    assert service._calibrate_colour(engine, stack, None, None) == ""
+    made = fits.getdata(stack)
+    assert made[:, 4, 4].tolist() == [200.0, 100.0, 150.0] and made[:, 0, 0].tolist() == [0.0, 0.0, 0.0]
+    assert fits.getheader(stack)["COLORCAL"] == "Photometric"
+    assert read_stretch_source(stack).linked             # linked channels keep the calibrated colours
+
+    mono = str(tmp_path / "mono.fits")
+    fits.writeto(mono, data[0])
+    assert service._calibrate_colour(engine, mono, None, None) == ""
+    assert "COLORCAL" not in fits.getheader(mono)
