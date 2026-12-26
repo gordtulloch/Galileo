@@ -1,9 +1,21 @@
 <!-- order: 72 -->
 # Masters
 
-Masters lists the master calibration frames (bias, dark, flat and flat-dark) in the Library. Select one to see its file, the session it was built from and how many of that session's frames are still on disk. You can open it, build it again or delete it.
+Masters lists the master calibration frames (bias, dark, flat and flat-dark) in the Library. Select one to see its file, the session it was built from and how many of that session's frames are still on disk. You can open it, correct its details, build it again or delete it.
 
 Masters are made on the **Calibration** screen, or registered when you import master files.
+
+## Editing a value
+
+Click a value in the list, type the correct one and press **Enter**. It is saved to the FITS header of the master file and to the Library; **Escape** leaves it as it was. Use this when a master arrives with wrong or missing information, as that information decides which frames the master is used to calibrate.
+
+You can edit Type, Telescope, Camera, Filter, Exposure, Binning, Temp, Gain, Offset and Frames. **Created** and **File** cannot be edited.
+
+- **Type** is Bias, Dark, Flat or Flat-dark. Changing it removes the master from the sessions that used it. The file is not renamed, so its name may still say the old type.
+- **Binning** is written like 2x2; a single number means both directions.
+- Temperature, gain, offset and exposure must be numbers. Clearing a cell removes the value from the header.
+
+A value cannot be edited when the master's file is missing. **Recreate** keeps your corrections.
 
 ## Type
 
@@ -15,7 +27,7 @@ Reads the list again from the Library.
 
 ## View
 
-Opens the selected master in your FITS viewer (set under Options > Library). Double-clicking a row does the same. It is greyed out if the file is missing; the list then shows **(missing)** after the file name.
+Opens the selected master in your FITS viewer (set under Options > Library). Double-clicking the **Created** or **File** column does the same. It is greyed out if the file is missing; the list then shows **(missing)** after the file name.
 
 ## Recreate
 

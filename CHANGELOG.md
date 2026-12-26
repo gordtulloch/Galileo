@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Master details can be corrected on Library > Masters** (`LIB-300`). Click a type, telescope, camera, filter, exposure, binning, temperature, gain, offset or frame count and type the right value; it is saved to the file's FITS header and the Library. Recreating the master keeps the correction. Double-click now opens the viewer only on the Created and File columns. When masters are imported or rescanned, a header naming the master type now takes precedence over the file name.
 - **Library > Images has a Hard Delete right-click action** (`LIB-270`), for one frame or a selection. Unlike **Delete**, which only hides a frame, it removes the file from disk and its Library record. It cannot be undone and always asks first, even with delete warnings turned off. A copy in cloud storage is not touched.
 - **Library > Sessions has a Set Stretch right-click action** (`LIB-260`). It shows the session's newest stack with the Imaging screen's histogram controls; **Save** remakes the thumbnail with that stretch. The stack file is unchanged, and the stretch is not remembered: Regenerate Thumbnail or a new stack replaces the thumbnail.
 

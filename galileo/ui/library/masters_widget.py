@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""Library > Masters: view the master calibration frames, recreate one or delete one (LIB-240)."""
+"""Library > Masters: view, recreate or delete the master calibration frames (LIB-240) and correct them (LIB-300)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import contextlib
 import logging
 import os
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QMessageBox, QProgressBar,
                                QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 TYPE_LABELS = {"bias": "Bias", "dark": "Dark", "flat": "Flat", "flatdark": "Flat-dark"}
 COLUMNS = ["Type", "Created", "Telescope", "Camera", "Filter", "Exposure (s)", "Binning", "Temp (°C)",
            "Gain", "Offset", "Frames", "File"]
+#: Column number -> the field a click on it edits; "Created" and "File" are not header values to correct.
+EDITABLE_COLUMNS = {0: "master_type", 2: "telescope", 3: "instrument", 4: "filter_name", 5: "exposure_time",
+                    6: "binning", 7: "ccd_temp", 8: "gain", 9: "offset", 10: "file_count"}
 
 
 def _values(master: Masters) -> list[str]:
@@ -42,7 +45,7 @@ def _values(master: Masters) -> list[str]:
 
 
 class MastersWidget(QWidget):
-    """A table of masters with View, Recreate and Delete for the selected one."""
+    """A table of masters, editable in place, with View, Recreate and Delete for the selected one."""
 
     masters_changed = Signal()
     _progress = Signal(int, str)       # emitted from the stacking thread, delivered on the UI thread
@@ -85,7 +88,10 @@ class MastersWidget(QWidget):
         self.tree.sortByColumn(1, Qt.SortOrder.DescendingOrder)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.itemSelectionChanged.connect(self._selection_changed)
-        self.tree.itemDoubleClicked.connect(lambda *_: self.view())
+        self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)     # editing starts in _clicked
+        self.tree.itemClicked.connect(self._clicked)
+        self.tree.itemDoubleClicked.connect(self._double_clicked)
+        self.tree.itemChanged.connect(self._edited)
         layout.addWidget(self.tree, 1)
 
         self.details_label = QLabel()
@@ -128,11 +134,14 @@ class MastersWidget(QWidget):
             self.status_label.setText("Could not read the masters; see the log.")
             return
         self.tree.setSortingEnabled(False)
+        self.tree.blockSignals(True)          # filling the table is not the user editing it
         self.tree.clear()
         for master in masters:
             item = QTreeWidgetItem(_values(master))
             item.setData(0, Qt.ItemDataRole.UserRole, master.id)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
             self.tree.addTopLevelItem(item)
+        self.tree.blockSignals(False)
         self.tree.setSortingEnabled(True)
         for column in range(len(COLUMNS) - 1):
             self.tree.resizeColumnToContents(column)
@@ -176,6 +185,42 @@ class MastersWidget(QWidget):
         self.view_button.setEnabled(master is not None and os.path.exists(master.master_path))
         self.recreate_button.setEnabled(idle and blocker is None)
         self.delete_button.setEnabled(idle)
+
+    def _clicked(self, item: QTreeWidgetItem, column: int) -> None:
+        if column in EDITABLE_COLUMNS and not self._busy:
+            self.tree.editItem(item, column)
+
+    def _double_clicked(self, _item: QTreeWidgetItem, column: int) -> None:
+        if column not in EDITABLE_COLUMNS:
+            self.view()
+
+    def _edited(self, item: QTreeWidgetItem, column: int) -> None:
+        """Save a typed value to the file's header and the Library, or put the old one back."""
+        field = EDITABLE_COLUMNS.get(column)
+        master_id = item.data(0, Qt.ItemDataRole.UserRole)
+        master = None if master_id is None else Masters.get_or_none(Masters.id == master_id)
+        if master is None or self._busy:
+            return
+        text = item.text(column)
+        if field is None or text == _values(master)[column]:
+            return
+        error = None
+        try:
+            master_actions.update_master(master_id, field, text)
+        except Exception as exc:
+            logger.warning("Could not edit the master", exc_info=True)
+            error = str(exc)
+        # Rebuilding the table here would delete the item Qt is still committing.
+        QTimer.singleShot(0, self, lambda: self._after_edit(error))
+
+    def _after_edit(self, error: str | None) -> None:
+        self.refresh()
+        if error:
+            self.status_label.setText("Not saved")
+            QMessageBox.warning(self, "Edit master", error)
+        else:
+            self.status_label.setText("Saved to the file header")
+            self.masters_changed.emit()
 
     def view(self) -> None:
         """Open the selected master in the external FITS viewer."""

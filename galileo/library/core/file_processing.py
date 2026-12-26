@@ -414,6 +414,19 @@ class FileProcessor:
         Returns:
             str or None: 'bias', 'dark', 'flat', 'flatdark', or None if undetermined
         """
+        # A header that says what kind of master it is wins over the filename, which keeps
+        # the old type after a correction on the Masters screen (LIB-300)
+        declared = normalize_image_type(hdr.get('IMAGETYP', ''))
+        if 'MASTER' in declared:
+            if 'BIAS' in declared:
+                return 'bias'
+            if is_flat_dark_image_type(declared):
+                return 'flatdark'
+            if is_dark_image_type(declared):
+                return 'dark'
+            if is_flat_image_type(declared):
+                return 'flat'
+
         # Check filename for master type indicators (punctuation-insensitive, so
         # "Master_Flat-Dark" and "masterflatdark" match alike)
         filename = normalize_image_type(os.path.basename(file_path))

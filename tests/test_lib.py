@@ -2412,6 +2412,68 @@ def test_tc_lib_240_masters_screen_lists_and_deletes_with_confirmation(qt_app, l
     assert widget.tree.topLevelItemCount() == 0
 
 
+@pytest.mark.requirement("TC-LIB-300")
+@pytest.mark.priority("P2")
+def test_tc_lib_300_an_edited_master_value_is_written_to_the_header(qt_app, library, monkeypatch):
+    """LIB-300: a value typed into the Masters list is saved to the file header and the catalog, the pixels
+    unchanged; a value that does not fit is refused."""
+    fits = pytest.importorskip("astropy.io.fits")
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QMessageBox
+
+    from galileo.library.models import Masters
+    from galileo.ui.library.masters_widget import MastersWidget
+
+    _session, master = _make_dark_master(library)
+    pixels = fits.getdata(master.master_path).copy()
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(a))
+    widget = MastersWidget()
+
+    def edit(column, text):
+        widget.tree.topLevelItem(0).setText(column, text)
+        QCoreApplication.processEvents()
+
+    edit(3, "Right Camera")
+    edit(6, "2x2")
+    edit(8, "120")
+    edit(8, "lots")
+    header = fits.getheader(master.master_path)
+    assert (header["INSTRUME"], header["XBINNING"], header["YBINNING"], header["GAIN"]) == ("Right Camera", 2, 2, 120)
+    assert (fits.getdata(master.master_path) == pixels).all()
+    saved = Masters.get_by_id(master.id)
+    assert (saved.instrument, saved.binning_x, saved.gain) == ("Right Camera", "2", "120")
+    assert saved.validate_file_integrity()
+    assert len(warnings) == 1 and widget.tree.topLevelItem(0).text(8) == "120"
+
+
+@pytest.mark.requirement("TC-LIB-300")
+@pytest.mark.priority("P2")
+def test_tc_lib_300_type_of_a_compressed_master_can_be_corrected(library):
+    """LIB-300: the type of a gzipped master is corrected in its header, which then outranks the file name,
+    and sessions that used it under the old type are released."""
+    fits = pytest.importorskip("astropy.io.fits")
+    from galileo.library.core import master_actions
+    from galileo.library.core.file_processing import FileProcessor
+    from galileo.library.models import Masters, fitsSession
+
+    session, master = _make_dark_master(library)
+    zipped = master.master_path + ".gz"
+    with fits.open(master.master_path) as hdul:
+        hdul.writeto(zipped)
+    Masters.update(master_path=zipped).where(Masters.id == master.id).execute()
+    session.fitsDarkMaster = master.master_id
+    session.save()
+
+    saved = master_actions.update_master(master.id, "master_type", "flat-dark")
+
+    header = fits.getheader(zipped)
+    assert saved.master_type == "flatdark" and saved.validate_file_integrity()
+    assert header["IMAGETYP"] == "Master Flatdark"
+    assert FileProcessor._determine_master_type(None, zipped, header) == "flatdark"
+    assert fitsSession.get_by_id(session.fitsSessionId).fitsDarkMaster is None
+
+
 @pytest.mark.requirement("TC-LIB-180")
 @pytest.mark.priority("P2")
 def test_tc_lib_180_master_flat_is_calibrated_with_the_flat_dark_before_stacking(library):

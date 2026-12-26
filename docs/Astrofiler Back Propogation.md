@@ -270,3 +270,15 @@ engine.
 **Galileo files:** `galileo/library/core/master_stacking.py`, `galileo/processing/stacking.py`, `galileo/ui/library/`,
 `galileo/commands/stack.py`, `variable_star_photometry.py`.
 
+
+---
+
+## 2026-12-26 — editable master details
+
+**What changed.** The Masters screen edits a master's details in place (`master_actions.update_master` writes them to
+the FITS header and the record). `_determine_master_type` now takes an `IMAGETYP` naming a master type over the
+filename.
+
+**Back-port note.** The header-over-filename rule applies upstream if it ever lets a master's type be edited.
+
+**Galileo files:** `galileo/library/core/master_actions.py`, `file_processing.py`, `galileo/ui/library/masters_widget.py`.
