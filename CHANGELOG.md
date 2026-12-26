@@ -14,11 +14,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Library > Images has a Hard Delete right-click action** (`LIB-270`), for one frame or a selection. Unlike **Delete**, which only hides a frame, it removes the file from disk and its Library record. It cannot be undone and always asks first, even with delete warnings turned off. A copy in cloud storage is not touched.
 - **Library > Sessions has a Set Stretch right-click action** (`LIB-260`). It shows the session's newest stack with the Imaging screen's histogram controls; **Save** remakes the thumbnail with that stretch. The stack file is unchanged, and the stretch is not remembered: Regenerate Thumbnail or a new stack replaces the thumbnail.
 
 ### Changed
 
 - **Colour stacks made with Siril are now photometrically colour calibrated** (`PROC-180`), which removes the green cast of uncalibrated colour-camera data. Galileo plate solves the stack with your solver and runs Siril's colour calibration; this needs a star catalogue, installed for Siril or online. If it cannot be done, the stack is kept and you are told why. Existing stacks are not changed; stack them again. Calibrated stacks are stretched with linked channels.
+- **What Siril prints now goes to Galileo's log**, each line starting `SIRIL:`, from both stacking jobs and a Siril window opened from Galileo. Before, `siril-cli` output was discarded and the window's went to the terminal, so a Siril problem left little to diagnose.
 - **Session thumbnails are stretched like the Histogram window's Autostretch** (`LIB-260`), and colour stacks now give colour thumbnails. This covers stacking and Regenerate Thumbnail; existing thumbnails change when regenerated.
 
 ### Removed
@@ -41,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The Raspberry Pi INDI package was missing the `indi-rpi-gpio` driver.** `scripts/build_indi_package_linux.sh` never installed `libpigpiod-if-dev`, which provides the `pigpiod_if2.h` header that this driver and `indi-asi-power` need, so they failed to compile. It is now one of the build dependencies. Both drivers also need the `pigpiod` daemon running to use the GPIO pins.
 - **A slew straight after Unpark Mount is no longer refused as "parked" (INDI mounts, `EQP-MNT-010`).** Unparking returned as soon as the command was sent, so a session's next Slew To could run before the mount had answered. It now waits for the driver, and an unpark the driver rejects is reported as a failure.
 - **WebConnect's web server starts on a clean install** (plugin, in Galileo-Plugins). It imported `gevent` before adding the plugin's dependency folder to the search path. Reinstall the plugin from its rebuilt zip.
 - **View Master survives regenerating sessions** (`LIB-280`). Masters were left pointing at sessions that no longer existed. They now follow their source frames, and ones disconnected earlier are reconnected on the next regeneration where equipment, settings and date identify the session.

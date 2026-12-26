@@ -706,6 +706,7 @@ Significant events are announced as brief floating panels instead of being read 
 | LIB-260 | A light session's **Set Stretch** action shall show its newest stack with the histogram controls of `IMG-240` and, on Save, recreate the session thumbnail with the chosen stretch, leaving the stack file unchanged. Every other session thumbnail shall use the `IMG-240` autostretch at its default strength; thumbnails of colour stacks shall be in colour. | P2 |
 | LIB-290 | Regenerating all sessions shall keep each light session's thumbnail with the recreated session holding its frames, and make one for a light session that has a stack but no thumbnail. | P2 |
 | LIB-280 | Regenerating sessions shall keep each master frame connected to the recreated calibration session holding its source frames, and shall reconnect one whose source session is already gone when exactly one session matches its type, equipment, settings and date. | P2 |
+| LIB-270 | The Library **Images** screen shall offer **Hard Delete** on one or several selected frames, which, after a confirmation that cannot be suppressed, deletes each file from disk and removes its catalog record; a file that cannot be deleted shall keep its record and be reported. | P2 |
 
 ### 4.22a `PROC` — Image Processing Engine
 

@@ -108,6 +108,7 @@ def main() -> int:
         return 0
     option = {flag: arguments[arguments.index(flag) + 1] for flag in ("-i", "-d", "-r", "-w")}
     record(f"start {os.getpid()}")
+    print("fake siril on stdout", flush=True)
     if CONFIG.get("die_on_start") or (CONFIG.get("no_restart") and crashes_so_far()):
         return 1
     commands, messages = open_pipes(option["-r"], option["-w"])

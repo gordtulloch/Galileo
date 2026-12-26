@@ -618,7 +618,8 @@ Each module lists its responsibility, key design elements, external libraries, a
 - **Calibration screen (`LIB-230`):** `galileo.ui.library.calibration_widget` runs `galileo.commands.auto_calibration` as a child process (`QProcess`), so the UI does not block, a run can be stopped, and the screen cannot drift from the terminal command. From source it uses `python -m`; a frozen build re-launches the executable with `--auto-calibration`, handled in `galileo.app` before any UI starts. A table in the widget records which switches each operation honours.
 - **Masters screen (`LIB-240`):** `galileo.ui.library.masters_widget` lists the `Masters` table; the actions are in `galileo.library.core.master_actions`, free of Qt. Recreation restacks through `MasterFrameManager.create_master_from_session` on a worker thread and then moves the result into the existing record, so `master_id` and session references survive. Deletion removes the file (unless another record names it), clears `fitsSession` references and deletes the record.
 - **Set Stretch** (`LIB-260`): `ui.library.stretch_dialog` embeds the Imaging `HistogramWindow` over a stand-in for the imaging service; `core.master_stacking` reads the stack (`read_stretch_source`) and writes the thumbnail with the chosen `StretchParams`.
-- **Satisfies:** `LIB-010`–`LIB-240`, `LIB-260`, `LIB-290`, `LIB-280`, `EXT-080`, `EXT-090`, `EXT-120`, `EXT-140`.
+- **Hard Delete** (`LIB-270`): `ui.library.images_widget` removes the file first and the `fitsFile` row only if that worked (or the file was already gone); unlike Delete it is not a soft-delete and ignores `suppress_delete_warnings`.
+- **Satisfies:** `LIB-010`–`LIB-240`, `LIB-260`, `LIB-290`, `LIB-280`, `LIB-270`, `EXT-080`, `EXT-090`, `EXT-120`, `EXT-140`.
 
 ### 4.24 / 4.25 `galileo.plugins.vstarget.planning` / `galileo.plugins.vstarget.analysis` — Moved
 

@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from galileo.processing.siril_output import PIPED, log_output
 from galileo.processing.types import EngineError
 
 logger = logging.getLogger(__name__)
@@ -108,8 +109,9 @@ def _child_setup() -> None:  # pragma: no cover -- runs in the child, on POSIX o
 
 
 def _popen(arguments: list[str], options: dict[str, Any]) -> subprocess.Popen:
-    return subprocess.Popen(arguments, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
-                            stderr=subprocess.DEVNULL, **options)
+    process = subprocess.Popen(arguments, stdin=subprocess.DEVNULL, **PIPED, **options)  # noqa: S603
+    log_output(process)
+    return process
 
 
 def _end_with_parent(process: subprocess.Popen) -> None:

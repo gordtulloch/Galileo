@@ -106,6 +106,18 @@ cancelled run). The now-unused `QDialog` import is removed.
 
 ---
 
+## 2026-12-26 — Hard Delete on the Images tab — Status: Pending
+
+**Change:** Library > Images right-click offers **Hard Delete** beside Delete, for one file or a multi-selection.
+`_hard_delete_files(filenames)` always confirms (ignores `suppress_delete_warnings`, default No), then per file
+`os.remove` (a missing file is fine) followed by deleting its `fitsFile` row; a file that cannot be removed keeps
+its row and is reported. The list is reloaded once.
+
+**Galileo-specific to translate:** the `FitsFileModel` alias.
+**Files:** `galileo/ui/library/images_widget.py`.
+
+---
+
 ## 2026-11-10 — Multi-select delete on the Images tab — Status: Pending
 
 **Change:** Library > Images lets you select several frames (Shift = range, Ctrl = toggle) and delete them

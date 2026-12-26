@@ -1007,6 +1007,19 @@ def test_tc_proc_020_siril_loads_after_version_handshake_and_self_test(siril):
 
 @pytest.mark.requirement("TC-PROC-020")
 @pytest.mark.priority("MVP")
+def test_tc_proc_020_siril_output_goes_to_the_log(siril, caplog):
+    """PROC-020: what siril-cli prints is logged with a SIRIL: prefix."""
+    caplog.set_level(logging.INFO, logger="galileo.processing.siril_output")
+    siril.service()
+
+    deadline = time.monotonic() + 5
+    while "SIRIL: fake siril on stdout" not in caplog.messages and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert "SIRIL: fake siril on stdout" in caplog.messages
+
+
+@pytest.mark.requirement("TC-PROC-020")
+@pytest.mark.priority("MVP")
 def test_tc_proc_020_self_test_pass_is_cached_for_the_path_and_version(siril, library):
     """PROC-020: the self-test runs once for a path and version, and again when the version changes."""
     def self_tests():

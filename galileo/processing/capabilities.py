@@ -10,6 +10,8 @@ from pathlib import Path
 
 import re
 
+from galileo.processing.siril_output import PIPED, log_output
+
 Version = tuple[int, int, int]
 
 MINIMUM_VERSION: Version = (1, 2, 0)
@@ -55,7 +57,9 @@ def open_in_siril(siril_cli: str, path: str) -> str:
     if program is None:
         return "The Siril program was not found beside siril-cli."
     try:
-        subprocess.Popen([program, path], cwd=str(Path(path).parent))  # noqa: S603 -- the user's own Siril
+        # restore_signals=False: Siril then ignores SIGPIPE, so it survives Galileo closing while it is open.
+        log_output(subprocess.Popen([program, path], cwd=str(Path(path).parent),  # noqa: S603 -- the user's own Siril
+                                    stdin=subprocess.DEVNULL, restore_signals=False, **PIPED))
     except OSError as e:
         return str(e)
     return ""

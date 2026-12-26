@@ -2535,6 +2535,43 @@ def test_tc_lib_260_set_stretch_shows_the_stack_and_writes_its_thumbnail(tmp_pat
 
 
 # ---------------------------------------------------------------------------
+# TC-LIB-270  (hard delete from the Images screen)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-LIB-270")
+@pytest.mark.priority("P2")
+def test_tc_lib_270_hard_delete_removes_the_file_and_its_record(tmp_path, qt_app, monkeypatch):
+    """LIB-270: Hard Delete asks first, then removes the file and its record; a file that cannot be removed
+    keeps its record."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from galileo.library.database import init_db
+    from galileo.library.models import fitsFile
+    from galileo.ui.library.images_widget import ImagesWidget
+
+    init_db(tmp_path / "lib.db")
+    paths = [tmp_path / n for n in ("a.fits", "gone.fits", "locked.fits")]
+    for path in paths:
+        fitsFile.create(fitsFileId=path.name, fitsFileName=str(path), fitsFileType="LIGHT FRAME")
+    paths[0].write_bytes(b"x")
+    paths[2].mkdir()  # os.remove cannot remove a directory, on any OS
+    widget = ImagesWidget()
+    answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: answers.pop(0))
+    reported = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: reported.append(a[2]))
+    names = [str(p) for p in paths]
+
+    widget._hard_delete_files(names)
+    assert paths[0].exists() and fitsFile.select().count() == 3
+
+    widget._hard_delete_files(names)
+    assert not paths[0].exists()
+    assert [r.fitsFileId for r in fitsFile.select()] == ["locked.fits"]
+    assert "locked.fits" in reported[0]
+
+
+# ---------------------------------------------------------------------------
 # TC-LIB-290  (thumbnails survive regenerating sessions)
 # ---------------------------------------------------------------------------
 

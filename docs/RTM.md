@@ -738,6 +738,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LIB-260` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-260` |
 | `LIB-290` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-290` |
 | `LIB-280` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-280` |
+| `LIB-270` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-270` |
 
 ### `PROC` — Image Processing Engine
 

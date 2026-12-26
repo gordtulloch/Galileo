@@ -253,6 +253,7 @@ OPTIONAL_DEPS=(
     nlohmann-json3-dev libaravis-dev libglib2.0-dev qt6-base-dev libssl-dev libnutclient-dev
     libmosquitto-dev libgpiod-dev libexif-dev libltdl-dev libgd-dev libxml2-dev
     libbluetooth-dev libdbus-1-dev libgpmg1-dev libcamera-dev
+    libpigpiod-if-dev  # indi-rpi-gpio and indi-asi-power (Raspberry Pi GPIO)
 )
 
 install_build_deps() {

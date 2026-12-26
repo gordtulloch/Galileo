@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
+import contextlib
 import os
 import logging
 
@@ -339,7 +340,7 @@ class ImagesWidget(QWidget):
         if not item:
             return
 
-        # Several rows selected: the only action offered is Delete (applies to every selected file row).
+        # Several rows selected: only Delete and Hard Delete are offered (applying to every selected file row).
         selected = self.file_tree.selectedItems()
         if len(selected) > 1 and item in selected:
             files = [
@@ -351,8 +352,13 @@ class ImagesWidget(QWidget):
             multi_menu = QMenu(self)
             multi_delete = multi_menu.addAction(f"Delete ({len(files)} files)")
             multi_delete.setToolTip("Delete the selected files")
-            if multi_menu.exec(self.file_tree.mapToGlobal(position)) == multi_delete:
+            multi_hard = multi_menu.addAction(f"Hard Delete ({len(files)} files)")
+            multi_hard.setToolTip("Permanently delete the selected files from disk")
+            chosen = multi_menu.exec(self.file_tree.mapToGlobal(position))
+            if chosen == multi_delete:
                 self._delete_files(files)
+            elif chosen == multi_hard:
+                self._hard_delete_files(files)
             return
 
         sort_mode = (self.sort_combo.currentText() or "").strip()
@@ -387,6 +393,7 @@ class ImagesWidget(QWidget):
         # File-specific actions (only for child items)
         view_action = None
         delete_action = None
+        hard_delete_action = None
         retrieve_action = None
         frame_id = item.data(0, Qt.ItemDataRole.UserRole) if item.parent() is not None else None
         on_master = item.parent() is not None and item.data(8, Qt.ItemDataRole.UserRole) == "on_master"
@@ -400,7 +407,10 @@ class ImagesWidget(QWidget):
 
             # Add Delete action
             delete_action = context_menu.addAction("Delete")
-            delete_action.setToolTip("Delete file from disk")
+            delete_action.setToolTip("Hide this frame; the file stays on disk")
+
+            hard_delete_action = context_menu.addAction("Hard Delete")
+            hard_delete_action.setToolTip("Permanently delete the file from disk")
 
         if context_menu.isEmpty():
             return
@@ -424,6 +434,10 @@ class ImagesWidget(QWidget):
 
         if delete_action and action == delete_action:
             self._delete_file(filename)
+            return
+
+        if hard_delete_action and action == hard_delete_action:
+            self._hard_delete_files([filename])
             return
 
     def _retrieve_frame(self, frame_id: str, view_after: str = "") -> None:
@@ -510,6 +524,38 @@ class ImagesWidget(QWidget):
         except Exception as e:
             logger.exception("Error deleting selected files")
             QMessageBox.critical(self, "Error", f"Failed to delete files:\n{e!s}")
+
+    def _hard_delete_files(self, filenames):
+        """Delete files from disk and drop their catalog records (LIB-270).
+
+        Always asks first: it cannot be undone, so ``suppress_delete_warnings`` does not apply.
+        """
+        count = len(filenames)
+        subject = os.path.basename(filenames[0]) if count == 1 else f"{count} selected files"
+        reply = QMessageBox.warning(
+            self, "Hard Delete",
+            f"Permanently delete {subject}?\n\nThe file{'' if count == 1 else 's'} will be removed from "
+            "disk and from the Library. This cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        failed = []
+        for filename in filenames:
+            try:
+                # A file already gone from disk still has its record removed.
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(filename)
+                FitsFileModel.delete().where(FitsFileModel.fitsFileName == filename).execute()
+                logger.info("Hard-deleted %s", filename)
+            except Exception as e:
+                logger.exception("Error hard-deleting %s", filename)
+                failed.append(f"{os.path.basename(filename)}: {e}")
+        self.load_fits_data()
+        if failed:
+            QMessageBox.critical(self, "Hard Delete",
+                                 "These files could not be deleted:\n\n" + "\n".join(failed[:10]))
 
     def _delete_file(self, filename):
         """Delete file from disk"""

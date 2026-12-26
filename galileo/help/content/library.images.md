@@ -5,7 +5,7 @@ Images lists every file in the Library as a tree: a row for each object (or date
 
 **Double-click** a frame to open it in your FITS viewer (set the viewer in Options › Library; otherwise the system default is used). **Right-click** a frame or object for more actions.
 
-Select several frames with **Shift**-click (a range) or **Ctrl**-click (individual frames). With more than one row selected, right-click offers only **Delete**, which hides all the selected frames after a single confirmation.
+Select several frames with **Shift**-click (a range) or **Ctrl**-click (individual frames). With more than one row selected, right-click offers only **Delete**, which hides all the selected frames, and **Hard Delete**, which removes their files; each asks once for the whole selection.
 
 ## Regenerate
 
@@ -37,7 +37,7 @@ Which kinds of frame appear: **Light Frames Only** (the default), **All Frames**
 
 ## Show Deleted
 
-Reveals frames you have deleted. Deleting only hides a frame: the file stays on disk, so it can be shown again here.
+Reveals frames you have deleted. Deleting only hides a frame: the file stays on disk, so it can be shown again here. Frames removed with **Hard Delete** are gone and are not listed.
 
 ## Add Variable Star
 
@@ -50,6 +50,10 @@ Right-click menu on a frame: opens it in the external viewer, as double-click do
 ## Delete
 
 Right-click menu on a frame: marks the frame as deleted and hides it. The file is kept on disk. You are asked to confirm unless you ticked "Do not ask again".
+
+## Hard Delete
+
+Right-click menu on a frame: permanently deletes the file from disk and removes it from the Library. It cannot be undone, so you are always asked to confirm, even if you turned delete warnings off. Use it on a frame shown by **Show Deleted** to remove one you deleted earlier. A copy already in cloud storage is not removed.
 
 ## Retrieve
 
