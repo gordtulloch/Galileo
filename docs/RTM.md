@@ -734,6 +734,9 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LIB-230` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-230` |
 | `LIB-240` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-240` |
 | `LIB-250` | P2 | SDD 4.34 `galileo.processing` / 4.23 `galileo.library` | Test | `TC-LIB-250` |
+| `LIB-260` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-260` |
+| `LIB-290` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-290` |
+| `LIB-280` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-280` |
 
 ### `PROC` — Image Processing Engine
 
@@ -756,6 +759,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `PROC-150` | P3 | SDD 4.34 `galileo.processing` | Test | `TC-PROC-150` |
 | `PROC-160` | P2 | SDD 4.34 `galileo.processing` | Test | `TC-PROC-160` |
 | `PROC-170` | P2 | SDD 4.34 `galileo.processing` | Test | `TC-PROC-170` |
+| `PROC-180` | P2 | SDD 4.34 `galileo.processing` | Test | `TC-PROC-180` |
 
 ### `VST` / `VST-AN` — Moved
 

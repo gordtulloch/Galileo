@@ -12,6 +12,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 *Two tests that had fallen behind earlier changes (auto-calibration result status, guiding notice signature) are corrected; no change to the application.*
 
+### Added
+
+- **Library > Sessions has a Set Stretch right-click action** (`LIB-260`). It shows the session's newest stack with the Imaging screen's histogram controls; **Save** remakes the thumbnail with that stretch. The stack file is unchanged, and the stretch is not remembered: Regenerate Thumbnail or a new stack replaces the thumbnail.
+
+### Changed
+
+- **Colour stacks made with Siril are now photometrically colour calibrated** (`PROC-180`), which removes the green cast of uncalibrated colour-camera data. Galileo plate solves the stack with your solver and runs Siril's colour calibration; this needs a star catalogue, installed for Siril or online. If it cannot be done, the stack is kept and you are told why. Existing stacks are not changed; stack them again. Calibrated stacks are stretched with linked channels.
+- **Session thumbnails are stretched like the Histogram window's Autostretch** (`LIB-260`), and colour stacks now give colour thumbnails. This covers stacking and Regenerate Thumbnail; existing thumbnails change when regenerated.
+
 ### Removed
 
 - **Some features are held back from the initial release** (`PLUG-260`), to return in later versions. The code stays in the repository and under test, switched off by `galileo/features.py`:
@@ -28,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **View Master survives regenerating sessions** (`LIB-280`). Masters were left pointing at sessions that no longer existed. They now follow their source frames, and ones disconnected earlier are reconnected on the next regeneration where equipment, settings and date identify the session.
+- **Regenerating all sessions no longer loses their thumbnails** (`LIB-290`). Each thumbnail now follows its frames to the recreated session, and a session with a stack but no thumbnail gets one, which recovers ones lost earlier.
 - **The background picture now shows through the Planning > Search and Targets result lists and the Planning > History table, chart and session log**, which were solid panels hiding it. Result tiles keep their outline, and the failed-session error banner stays red.
 - **Autofocus no longer moves the focuser to a position far outside the range it sampled** (`FOC-030`). On a nearly flat HFR curve the fitted minimum could fall anywhere, and the focuser was sent there, limited only by its travel: the soak test saw it go from about 50,000 to 0. Such a run now fails, says which side best focus lies, and returns the focuser to where it started. A run that begins far from focus therefore reports a failure instead of jumping towards an estimate.
 - **A remote capture now finishes only once the frame's statistics and histogram are ready** (`CSURF-120`). A phone or browser reading them straight away got nothing, or the previous frame's. Also corrected a test that still expected a session with a failed block to count as completed (`SES-380`), and one that didn't expect the `status` now listed for each recorded session.

@@ -313,6 +313,8 @@ class SessionsStackingMixin(_MixinBase):
                     QMessageBox.information(self, "Finishing", "\n\n".join(finished.notes))
                 if finished.outputs:
                     output_path = finished.outputs[-1]
+            if result.notes:
+                QMessageBox.information(self, "Stack", "\n\n".join(result.notes))
             if result.left_out:
                 listed = "\n".join(f"{os.path.basename(path)}: {why}" for path, why in result.left_out[:15])
                 more = f"\n... and {len(result.left_out) - 15} more (see the log)" if len(result.left_out) > 15 else ""

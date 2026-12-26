@@ -2480,3 +2480,142 @@ def test_tc_lib_160_auto_calibration_command_reports_success(monkeypatch):
     assert command.run_complete_workflow(None) is True
     outcome["status"] = "error"
     assert command.run_complete_workflow(None) is False
+
+
+# ---------------------------------------------------------------------------
+# TC-LIB-260  (set a session stack's stretch)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-LIB-260")
+@pytest.mark.priority("P2")
+def test_tc_lib_260_set_stretch_shows_the_stack_and_writes_its_thumbnail(tmp_path, qt_app, monkeypatch):
+    """LIB-260: the stretch chosen in Set Stretch makes the thumbnail, in colour for a colour stack, and the
+    stack is left unchanged."""
+    import numpy as np
+    from astropy.io import fits
+    from PIL import Image
+
+    from galileo.library.core.master_stacking import MasterStackingMixin, read_stretch_source
+    from galileo.ui.library.stretch_dialog import StretchDialog
+
+    stack = tmp_path / "stack.fits"
+    planes = np.random.default_rng(1).normal(1000, 50, (3, 200, 300)).astype(np.float32)
+    fits.writeto(stack, planes)
+    before = stack.read_bytes()
+
+    dialog = StretchDialog(read_stretch_source(str(stack)), stack.name)
+    assert not dialog.picture.pixmap.isNull()
+    dialog.histogram.linear_button.click()
+    linear = dialog.params()
+    assert len(linear) == 3 and linear[0].midtones == 0.5
+    dialog.histogram.stretch_slider.setValue(90)
+    assert dialog.params() != linear
+
+    writer = MasterStackingMixin()
+    writer._get_thumbnails_directory = lambda: str(tmp_path)
+    brightness = []
+    for params in (linear, dialog.params()):
+        out = writer._write_light_session_thumbnail(str(stack), "sess", stretch=params)
+        with Image.open(out) as image:
+            assert image.mode == "RGB" and image.size == (150, 100)
+            brightness.append(np.asarray(image).mean())
+    assert brightness[1] > brightness[0] + 50
+
+    # With no stretch chosen, every thumbnail gets the Histogram window's Autostretch.
+    from galileo.histogram_stretch import DEFAULT_STRETCH_LEVEL, autostretch
+
+    def pixels(stretch):
+        out = writer._write_light_session_thumbnail(str(stack), "sess", stretch=stretch)
+        with Image.open(out) as image:
+            return np.asarray(image).copy()
+
+    histograms = read_stretch_source(str(stack)).histograms
+    assert np.array_equal(pixels(None), pixels(autostretch(histograms, DEFAULT_STRETCH_LEVEL)))
+    assert stack.read_bytes() == before
+
+
+# ---------------------------------------------------------------------------
+# TC-LIB-290  (thumbnails survive regenerating sessions)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-LIB-290")
+@pytest.mark.priority("P2")
+def test_tc_lib_290_regenerated_sessions_keep_their_thumbnails(library, tmp_path, qt_app, monkeypatch):
+    """LIB-290: after every session is recreated under a new ID, each thumbnail belongs to the session that has
+    its frames."""
+    from galileo.library.models import fitsFile, fitsSession
+    from galileo.ui.library.sessions_widget import SessionsWidget
+
+    widget = SessionsWidget()
+    monkeypatch.setattr(widget, "_get_thumbnail_path", lambda sid: str(tmp_path / f"{sid}.png"))
+
+    def make(sid, name, frames):
+        fitsSession.create(fitsSessionId=sid, fitsSessionObjectName=name)
+        for frame in frames:
+            fitsFile.update(fitsFileSession=sid).where(fitsFile.fitsFileId == frame).execute()
+
+    for frame in ("a1", "a2", "b1"):
+        fitsFile.create(fitsFileId=frame, fitsFileName=str(tmp_path / f"{frame}.fits"))
+    make("old-a", "M42", ["a1", "a2"])
+    make("old-b", "M31", ["b1"])
+    (tmp_path / "old-a.png").write_bytes(b"A")
+    (tmp_path / "old-b.png").write_bytes(b"B")
+    remembered = widget._thumbnails_by_frames()
+
+    fitsFile.update(fitsFileSession=None).execute()
+    fitsSession.delete().execute()
+    make("new-a", "M42", ["a1", "a2"])
+    make("new-b", "M31", ["b1"])
+    widget._restore_thumbnails(remembered)
+
+    assert (tmp_path / "new-a.png").read_bytes() == b"A"
+    assert (tmp_path / "new-b.png").read_bytes() == b"B"
+    assert not (tmp_path / "old-a.png").exists()
+
+
+# ---------------------------------------------------------------------------
+# TC-LIB-280  (masters stay connected to their sessions)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-LIB-280")
+@pytest.mark.priority("P2")
+def test_tc_lib_280_masters_follow_their_regenerated_source_session(library, tmp_path, qt_app):
+    """LIB-280: after sessions are recreated under new IDs a master points at the session with its source frames,
+    or, when those links were lost earlier, at the one session matching its settings and date."""
+    import datetime
+
+    from galileo.library.models import Masters, fitsFile, fitsSession
+    from galileo.ui.library.sessions_widget import SessionsWidget
+
+    widget = SessionsWidget()
+    common = {"fitsSessionObjectName": "Dark", "fitsSessionTelescope": "T", "fitsSessionImager": "C",
+              "fitsSessionBinningX": "1", "fitsSessionBinningY": "1",
+              "fitsSessionDate": datetime.date(2026, 10, 2)}
+
+    def session(sid, exposure, frames=()):
+        fitsSession.create(fitsSessionId=sid, fitsSessionExposure=exposure, **common)
+        for frame in frames:
+            fitsFile.update(fitsFileSession=sid).where(fitsFile.fitsFileId == frame).execute()
+
+    def master(name, source, exposure):
+        return Masters.create(master_id=name, master_type="dark", telescope="T", instrument="C", binning_x="1",
+                              binning_y="1", exposure_time=exposure, source_session_id=source, file_count=1,
+                              master_path=str(tmp_path / f"C-20261002-{exposure}s.fits"),
+                              creation_date=datetime.datetime(2026, 12, 1))
+
+    fitsFile.create(fitsFileId="d1", fitsFileName=str(tmp_path / "d1.fits"))
+    session("old", "10.0", ["d1"])
+    known = master("known", "old", "10.0")
+    lost = master("lost", "gone-long-ago", "20.0")
+    unmatched = master("unmatched", "also-gone", "99.0")
+    remembered = widget._master_sources_by_frames()
+
+    fitsFile.update(fitsFileSession=None).execute()
+    fitsSession.delete().execute()
+    session("new-10", "10.0", ["d1"])
+    session("new-20", "20.0")
+    widget._restore_master_sources(remembered)
+
+    assert Masters.get_by_id(known.id).source_session_id == "new-10"
+    assert Masters.get_by_id(lost.id).source_session_id == "new-20"
+    assert Masters.get_by_id(unmatched.id).source_session_id == "also-gone"

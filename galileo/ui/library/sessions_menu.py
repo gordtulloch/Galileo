@@ -203,6 +203,10 @@ class SessionsMenuMixin(_MixinBase):
             actions["calibrate"] = context_menu.addAction("⚙️ Calibrate")
             actions["calibrate"].setToolTip("Calibrate light frames in this session using available master frames")
 
+            actions["set_stretch"] = context_menu.addAction("🎚️ Set Stretch")
+            actions["set_stretch"].setToolTip(
+                "Adjust the stretch of this session's stacked image and remake the thumbnail with it.")
+
             actions["regenerate_thumbnail"] = context_menu.addAction("🖼️ Regenerate Thumbnail")
             actions["regenerate_thumbnail"].setToolTip(
                 "Recreate the session thumbnail from the most recent stack file (photometric/deep/sample) if available."
@@ -286,6 +290,8 @@ class SessionsMenuMixin(_MixinBase):
             self.stack_sessions(light_sessions)
         elif action == actions.get("open_siril"):
             self._open_stack_in_siril(light_sessions[0])
+        elif action == actions.get("set_stretch"):
+            self._set_session_stretch(light_sessions[0])
         elif action == actions.get("regenerate_thumbnail"):
             self._regenerate_session_thumbnail(light_sessions[0])
         elif action == view_master_action:
@@ -315,37 +321,76 @@ class SessionsMenuMixin(_MixinBase):
         if problem:
             QMessageBox.warning(self, "Open in Siril", problem)
 
+    def _session_stack(self, item) -> tuple[str, str] | None:
+        """``(session id, newest stack)`` for a light session's row, or ``None`` after saying why not."""
+        session_id = item.data(0, Qt.ItemDataRole.UserRole)
+        if not session_id:
+            QMessageBox.warning(self, "Error", "Session ID not found")
+            return None
+
+        parent_item = item.parent()
+        object_name = parent_item.text(0) if parent_item else "Unknown"
+        if object_name in ['Bias', 'Dark', 'Flat', 'FlatDark']:
+            QMessageBox.information(self, "Not Applicable", "Thumbnails are only generated for light sessions.")
+            return None
+
+        try:
+            session = FitsSessionModel.get_by_id(str(session_id))
+        except Exception:
+            session = None
+        if not session:
+            QMessageBox.warning(self, "Error", "Session not found in database")
+            return None
+
+        out_dir = self._get_session_stack_output_dir(session)
+        if not out_dir:
+            QMessageBox.information(self, "No Stack", "No stack location found for this session.")
+            return None
+
+        stack_path = self._find_best_stack_for_session(session=session, object_name=object_name, out_dir=out_dir)
+        if not stack_path:
+            QMessageBox.information(self, "No Stack", "No stacked FITS file found for this session.")
+            return None
+        return str(session_id), stack_path
+
+    def _set_session_stretch(self, item) -> None:
+        """LIB-260: stretch the session's stack by hand, and remake its thumbnail when saved."""
+        from .stretch_dialog import StretchDialog, load_stretch_source
+
+        try:
+            found = self._session_stack(item)
+            if found is None:
+                return
+            session_id, stack_path = found
+            source = load_stretch_source(self, stack_path)
+            dialog = StretchDialog(source, os.path.basename(stack_path), self)
+            if dialog.exec() != StretchDialog.DialogCode.Accepted:
+                return
+
+            from galileo.library.core.master_manager import get_master_manager
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                out_thumb = get_master_manager()._write_light_session_thumbnail(
+                    stack_path, session_id, stretch=dialog.params())
+            finally:
+                QApplication.restoreOverrideCursor()
+            if not out_thumb:
+                QMessageBox.warning(self, "Thumbnail Failed", "Failed to recreate the thumbnail.")
+                return
+            logger.info(f"Thumbnail recreated with a set stretch for session {session_id}: {out_thumb}")
+            self.load_sessions_data()
+
+        except Exception as e:
+            logger.exception("Error setting the stretch")
+            QMessageBox.critical(self, "Error", f"Failed to set the stretch:\n{e!s}")
+
     def _regenerate_session_thumbnail(self, item) -> None:
         """Recreate a light session's thumbnail from its most recent stack, reporting problems to the user."""
         try:
-            session_id = item.data(0, Qt.ItemDataRole.UserRole)
-            if not session_id:
-                QMessageBox.warning(self, "Error", "Session ID not found")
+            found = self._session_stack(item)
+            if found is None:
                 return
-
-            parent_item = item.parent()
-            object_name = parent_item.text(0) if parent_item else "Unknown"
-            if object_name in ['Bias', 'Dark', 'Flat', 'FlatDark']:
-                QMessageBox.information(self, "Not Applicable", "Thumbnails are only generated for light sessions.")
-                return
-
-            try:
-                session = FitsSessionModel.get_by_id(str(session_id))
-            except Exception:
-                session = None
-            if not session:
-                QMessageBox.warning(self, "Error", "Session not found in database")
-                return
-
-            out_dir = self._get_session_stack_output_dir(session)
-            if not out_dir:
-                QMessageBox.information(self, "No Stack", "No stack location found for this session.")
-                return
-
-            stack_path = self._find_best_stack_for_session(session=session, object_name=object_name, out_dir=out_dir)
-            if not stack_path:
-                QMessageBox.information(self, "No Stack", "No stacked FITS file found for this session.")
-                return
+            session_id, stack_path = found
 
             from galileo.library.core.master_manager import get_master_manager
             master_manager = get_master_manager()

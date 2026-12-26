@@ -77,11 +77,13 @@ class StackRequest:
 
 @dataclass(frozen=True)
 class StackResult:
-    """True when the stack was made. ``left_out`` is ``(path, why)`` for each frame not in it."""
+    """True when the stack was made. ``left_out`` is ``(path, why)`` for each frame not in it; ``notes`` says
+    what else the user should know, such as colour calibration that could not be done."""
 
     success: bool
     used: int = 0
     left_out: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return self.success

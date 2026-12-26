@@ -11,6 +11,30 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-26 — Masters survive Regenerate — Status: Pending
+
+`Masters.source_session_id` was orphaned when sessions were recreated. `_restore_master_sources` and
+`_session_for_master` in `ui/library/sessions_regenerate.py` reconnect them by frames, else by settings and date.
+
+## 2026-12-26 — Thumbnails survive Regenerate All — Status: Pending
+
+Regenerating every session gave each a new ID and orphaned its `<id>.png`. `_thumbnails_by_frames` /
+`_restore_thumbnails` in `ui/library/sessions_regenerate.py` move each thumbnail to the new session holding its frames.
+
+## 2026-12-26 — Colour calibrated stacks — Status: Nothing to port
+
+Siril colour stacks are plate solved and colour calibrated by `galileo/processing/` (Galileo's own). In
+`library/core/master_stacking.py`, `read_stretch_source` asks for linked channels when the header has `COLORCAL`.
+
+## 2026-12-26 — Set Stretch on the Sessions tree — Status: Pending
+
+A light session's right-click menu has **Set Stretch**: the newest stack beside histogram and stretch controls; Save
+remakes the thumbnail with that stretch (colour for a colour stack). `ui/library/stretch_dialog.py` (new),
+`ui/library/sessions_menu.py` (also factors finding the stack into `_session_stack`), and `read_stretch_source` /
+`_write_light_session_thumbnail` (now autostretched like the histogram tool, colour for colour stacks, replacing the
+percentile and gamma stretch) in `library/core/master_stacking.py`. The dialog uses Galileo's
+`galileo/histogram_stretch.py`, `galileo/ui/histogram_window.py` and help system, which AstroFiler would need.
+
 ## 2026-12-24 — Library settings save as they are edited — Status: Pending
 
 The settings screen has no Save button: text boxes save when editing finishes, check boxes, lists and number boxes

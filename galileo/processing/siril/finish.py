@@ -48,6 +48,39 @@ def _scale_for(peak: float) -> float:
     return max(jobs.FULL_SCALE, 2.0 ** math.ceil(math.log2(peak))) if peak > 0 else jobs.FULL_SCALE
 
 
+def _colour_calibrate(engine: SirilEngine, run: Any) -> tuple[bool, str]:
+    """Photometric colour calibration of ``image.fit`` in the work folder: ``(True, "")``, or why not. Siril 1.4's
+    spectrophotometric method is tried first, then PCC."""
+    catalogues = user_catalogues()
+    reason = ""
+    for method in (["spcc"] if "spcc" in engine.features else []) + ["pcc"]:
+        try:
+            run(*catalogues, "load image", method, "save image")
+            return True, ""
+        except SirilCommandError as e:
+            reason = str(e)
+            logger.warning("Siril %s failed: %s", method, e)
+    return False, ("It needs a star catalogue, either installed for Siril or online. "
+                   f"{reason}")
+
+
+def calibrate_colour(engine: SirilEngine, image: Any, wcs: dict) -> Any:
+    """*image* (``(3, H, W)``, plate solved as *wcs*) colour calibrated, in the same units. Raises
+    :class:`SirilCommandError` if Siril cannot."""
+    import numpy as np
+    from astropy.io import fits
+
+    scale = _scale_for(float(np.nanmax(image)))
+    with jobs._staging(engine, "colour", image.nbytes * 8) as folder:
+        hdu = fits.PrimaryHDU(np.clip(np.nan_to_num(image) / scale, 0.0, 1.0).astype(np.float32))
+        hdu.header.update(wcs)
+        hdu.writeto(folder / "image.fit")
+        done, why = _colour_calibrate(engine, lambda *commands: jobs._commands(engine, folder, *commands))
+        if not done:
+            raise SirilCommandError(why)
+        return np.array(fits.getdata(folder / "image.fit"), dtype=np.float32) * scale
+
+
 def finish(engine: SirilEngine, images: list[Any], recipe: Any, wcs: dict, preview_path: str | None,
            progress: Any = None) -> tuple[Any, list[str]]:
     """``(finished, notes)``: apply *recipe* to *images* — one ``(C, H, W)`` array, or three mono ones in red, green,
@@ -105,20 +138,9 @@ def finish(engine: SirilEngine, images: list[Any], recipe: Any, wcs: dict, previ
                 notes.append("Colour calibration was left out: the image could not be plate solved.")
             else:
                 step(50, "Calibrating colour...")
-                catalogues = user_catalogues()
-                methods = (["spcc"] if "spcc" in engine.features else []) + ["pcc"]
-                reason = ""
-                for method in methods:
-                    try:
-                        run(*catalogues, "load image", method, "save image")
-                        calibrated = True
-                        break
-                    except SirilCommandError as e:
-                        reason = str(e)
-                        logger.warning("Siril %s failed: %s", method, e)
+                calibrated, why = _colour_calibrate(engine, run)
                 if not calibrated:
-                    notes.append("Colour calibration was left out. It needs a star catalogue, either installed for "
-                                 f"Siril or online. {reason}")
+                    notes.append(f"Colour calibration was left out. {why}")
 
         if recipe.denoise:
             step(70, "Removing noise...")

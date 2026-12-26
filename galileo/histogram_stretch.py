@@ -24,6 +24,8 @@ MAX_LEVEL = LEVELS - 1
 
 #: Siril's autostretch: shadows sit this many normalised median absolute deviations below the median.
 SHADOWS_SIGMA = 2.8
+#: The stretch slider's starting place, and the strength of Autostretch.
+DEFAULT_STRETCH_LEVEL = 48
 #: The stretch slider's ends, as the brightness (0..1) the sky background is brought to.
 MIN_BACKGROUND, MAX_BACKGROUND = 0.02, 0.50
 
@@ -45,6 +47,7 @@ class Source:
     levels: np.ndarray
     histograms: np.ndarray
     full_scale: float
+    linked: bool = False        # autostretch the channels together: the colours are already calibrated
 
 
 def prepare(data: np.ndarray) -> Source:

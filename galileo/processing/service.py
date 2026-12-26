@@ -266,6 +266,10 @@ class ProcessingService:
             def job(part: str, report: Any) -> bool:
                 nonlocal result
                 result = engine.stack(replace(request, output_path=part), report)
+                if result.success and engine is not self._internal:
+                    note = self._calibrate_colour(engine, part, request.thumbnail_id, report)
+                    if note:
+                        result = replace(result, notes=[*result.notes, note])
                 return result.success
 
             return self._produce(engine, f"{request.mode} stack", request.output_path, progress, job,
@@ -276,6 +280,42 @@ class ProcessingService:
         for path, why in result.left_out:
             logger.warning("Left out of %s: %s -- %s", request.output_path, path, why)
         return replace(result, success=ok)
+
+    def _calibrate_colour(self, engine: Any, path: str, thumbnail_id: str | None, report: Any) -> str:
+        """Photometric colour calibration of a colour stack Siril has just made (PROC-180), in place. Returns why
+        it was not done, or ``""``. The stack is kept either way."""
+        import numpy as np
+        from astropy.io import fits
+
+        from galileo.processing import stacking
+
+        data, _ = stacking.read_image(path)
+        if data.ndim != 3:
+            return ""
+        if report:
+            report(99, 100, "Calibrating colour...")
+        wcs, problem = self._plate_solution(path, data.shape[1:])
+        if problem:
+            return f"Colour calibration was left out: the stack could not be plate solved. {problem}"
+        try:
+            calibrated = engine.calibrate_colour(data, wcs)
+        except SirilCommandError as e:
+            logger.warning("Siril could not calibrate the colour of %s: %s", path, e)
+            return ("Colour calibration was left out: Siril could not do it. It needs a star catalogue, either "
+                    "installed for Siril or online; the log has Siril's reason.")
+        covered = data != 0                  # zero means no frame reached the pixel, and stays so
+        with fits.open(path, mode="update") as hdul:
+            header = hdul[0].header
+            hdul[0].data = np.where(covered, calibrated, 0.0).astype(np.float32)
+            for key in ("CDELT1", "CDELT2", "CROTA1", "CROTA2", "PC1_1", "PC1_2", "PC2_1", "PC2_2"):
+                header.remove(key, ignore_missing=True)
+            header.update(wcs)
+            header["COLORCAL"] = ("Photometric", "Colour calibrated by Siril")
+        if thumbnail_id:
+            from galileo.library.core.master_manager import get_master_manager
+
+            get_master_manager()._write_light_session_thumbnail(path, str(thumbnail_id))
+        return ""
 
     def calibrate_light(self, request: CalibrationRequest, progress: Callable[[str], None] | None = None, *,
                         use_internal: bool = False) -> dict[str, Any]:
