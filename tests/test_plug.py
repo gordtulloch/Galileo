@@ -1678,3 +1678,48 @@ def test_tc_plug_190_equipment_page_tab_is_replaced_without_a_restart(tmp_path, 
         assert shown() == (["Devices"], [])
     finally:
         db.close()
+
+
+@pytest.mark.requirement("TC-PLUG-260")
+@pytest.mark.priority("MVP")
+def test_tc_plug_260_held_back_features_are_not_offered_or_loaded(tmp_path, monkeypatch):
+    """PLUG-260: a held-back plugin is recorded but never imported, and its screens are not offered;
+    the development override turns it back on."""
+    from galileo import features
+    from galileo.plugins import PluginManager, PluginManifest, PluginRecord
+
+    monkeypatch.delenv("GALILEO_ENABLE_DEFERRED", raising=False)
+    assert not features.is_screen_enabled("connect_link_outreach")
+    assert features.is_screen_enabled("options.connect_link")     # MobileConnect pairs there
+    assert features.is_enabled("mobileconnect")
+    assert not features.is_screen_enabled("notifications")
+
+    from galileo.notify import NotificationService
+    from galileo.notify_settings import configure_service
+    service = MagicMock(spec=NotificationService)
+    configure_service(service, {"email_enabled": True, "email_address": "observer@example.com"})
+    service.add_channel.assert_not_called()
+    assert features.is_screen_enabled("options.plugins")
+    for screen in ("schedule", "planning.schedule", "cloud", "library.cloud"):
+        assert not features.is_screen_enabled(screen)
+    for name in ("finishing", "dual_band", "auto_stack"):
+        assert not features.is_enabled(name)
+
+    from galileo import help as help_content
+    text = "# T\n\n## Kept\n\nk\n\n## Held\n<!-- deferred: finishing -->\n\nh\n"
+    assert "Held" not in help_content._drop_deferred(text)
+    assert "Kept" in help_content._drop_deferred(text)
+    assert features.is_enabled("wandererbox")
+
+    manifest = PluginManifest.from_toml_text(
+        'name = "generic_relay"\nversion = "1.0.0"\napi_min = "1.0"\napi_max = "1.0"\n'
+        'author = "a"\ndescription = "d"\ntier = "first_party"\n')
+    record = PluginRecord(manifest=manifest, install_dir=tmp_path, enabled=True)
+    with patch("galileo.plugins.importlib.import_module") as import_module:
+        PluginManager()._load_from_record(record)
+        import_module.assert_not_called()
+    assert not record.loaded and not record.faulted
+
+    monkeypatch.setenv("GALILEO_ENABLE_DEFERRED", "generic_relay")
+    assert features.is_enabled("generic_relay")
+    assert not features.is_enabled("switchbot_bot")

@@ -350,6 +350,7 @@ class AppWindowPlanningPageMixin:
         content_layout.addWidget(heading)
 
         results = QListWidget()
+        results.setObjectName("TransparentList")   # shows the content-area background picture (theme.py)
         results.setProperty("helpKey", "results")
         results.setSpacing(4)
         results.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

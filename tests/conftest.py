@@ -402,6 +402,12 @@ def _astropy_iers_offline():
 
 
 @pytest.fixture(autouse=True)
+def _enable_deferred_features(monkeypatch):
+    """Features held back from the release (galileo.features) stay under test."""
+    monkeypatch.setenv("GALILEO_ENABLE_DEFERRED", "all")
+
+
+@pytest.fixture(autouse=True)
 def _no_flat_panel_waits(monkeypatch):
     """The Flats Assistant waits for a panel's cover and light to settle; tests have no panel to wait for."""
     monkeypatch.setattr("galileo.calibration._PANEL_COVER_SETTLE_S", 0.0)

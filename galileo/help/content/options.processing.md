@@ -35,45 +35,56 @@ Which engine is in use and, if Siril is not, why. Siril is loaded in the backgro
 Loads Siril again, without restarting Galileo. Use it after installing or updating Siril.
 
 ## Stack automatically when idle
+<!-- deferred: auto_stack -->
 
 Off unless you tick it. Once every Pier has been idle for the **Idle time** — no session running and no frame captured — Galileo stacks the light sessions of the last two days that it has not already stacked automatically, one stack per object and filter, calibrating them first. A notice says what was made. A session that gains more frames is stacked again.
 
 ## Idle time
+<!-- deferred: auto_stack -->
 
 How long nothing must have been captured before automatic stacking starts.
 
 ## Recipe for automatic stacks
+<!-- deferred: finishing -->
 
 The finishing recipe applied to those stacks, or none. Needs Siril.
 
 ## Recipe
+<!-- deferred: finishing -->
 
 A finishing recipe is a named set of steps applied to a finished stack. Pick one to change it, or type a new name, set the steps and save. Recipes need Siril. The linear stack is always kept: a recipe writes `…_finished.fits` (still linear) and, for the preview, `…_preview.jpg` beside it.
 
 ## Combine filters
+<!-- deferred: finishing -->
 
 Makes one colour image from stacks of one object through separate filters, matched by the first letter of the filter's name: R, G, B; or S, H, O for the Hubble palette; or H and O for HOO. Used from a **Stack** session block, automatic stacking, or by selecting the sessions of all the filters on the Sessions screen.
 
 ## Remove background
+<!-- deferred: finishing -->
 
 Takes off a sky gradient, such as from light pollution or the Moon.
 
 ## Calibrate colour
+<!-- deferred: finishing -->
 
 For colour images. The stack is plate solved with the solver set up under Options > Solve, then star colours are matched to a catalogue: one installed for Siril on this computer, or else Siril's online one. If it cannot be solved or no catalogue can be reached, this step is left out and you are told.
 
 ## Denoise
+<!-- deferred: finishing -->
 
 Siril's noise reduction. It is slow on large images.
 
 ## Stretched preview
+<!-- deferred: finishing -->
 
 Also writes a JPEG with a stretch applied, to look at or share.
 
 ## Save recipe
+<!-- deferred: finishing -->
 
 Saves the steps above under the name in **Recipe**.
 
 ## Delete recipe
+<!-- deferred: finishing -->
 
 Removes the named recipe.

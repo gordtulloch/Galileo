@@ -9,6 +9,8 @@ from galileo.ui.qt_helpers import need
 from typing import TYPE_CHECKING, Any
 
 import logging
+
+from galileo import features
 from contextlib import nullcontext
 
 from ._common import _new_form_layout, _NEW_OBSERVATORY_LABEL, _NEW_PIER_LABEL
@@ -191,15 +193,18 @@ class AppWindowObservatoryPierMixin:
 
         notif_combo = QComboBox()
         notif_combo.addItems(["None", "Email", "Text", "Both"])
-        form.addRow("Notification Type", notif_combo)
 
         email_edit = QLineEdit()
         email_edit.setPlaceholderText("e.g. observer@example.com")
-        form.addRow("Email Address", email_edit)
 
         cell_edit = QLineEdit()
         cell_edit.setPlaceholderText("e.g. +1-555-555-5555")
-        form.addRow("Cell Number", cell_edit)
+
+        # Held back (PLUG-260): the rows are left out, and the unshown fields keep any saved values.
+        if features.is_enabled("notifications"):
+            form.addRow("Notification Type", notif_combo)
+            form.addRow("Email Address", email_edit)
+            form.addRow("Cell Number", cell_edit)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(dialog.accept)

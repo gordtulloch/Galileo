@@ -65,6 +65,15 @@ ignore = [
     "E402",     # GUI tests call pytest.importorskip("PySide6") / set QT_QPA_PLATFORM before importing the code under test
 ]
 
+"scripts/soak/*.py" = [
+    "S101",     # asserts stop a run that would touch the real configuration
+    "S311",     # seeded random choice of targets and screens, so runs repeat
+    "S608",     # table names come from a fixed list
+    "B023",     # step() calls its lambda at once, inside the loop iteration
+    "SIM115",   # logs held open for the life of the process
+    "RUF012",
+]
+
 [tool.mypy]
 python_version = "3.11"    # type-check against 3.11's stdlib, so a 3.12+-only API (itertools.batched, ...) is flagged;
                            # ruff's target-version only catches newer *syntax*. Keep both in step with requires-python.

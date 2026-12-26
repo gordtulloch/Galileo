@@ -10,13 +10,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+*Two tests that had fallen behind earlier changes (auto-calibration result status, guiding notice signature) are corrected; no change to the application.*
+
+### Removed
+
+- **Some features are held back from the initial release** (`PLUG-260`), to return in later versions. The code stays in the repository and under test, switched off by `galileo/features.py`:
+  - **NodeConnect and WebConnect**, and the **Options > Outreach** page. MobileConnect and Options > Connect Link remain.
+  - **External notifications** (phone push, e-mail and text message): **Options > Notifications** and the Observatory dialog's notification type, e-mail and cell number fields are hidden, and nothing is sent even if it was set up earlier. Saved settings are kept. Notifications still go to the log and on screen.
+  - **Generic Relay and SwitchBot Bot.**
+  - **Schedule and Autoschedule.** The Planning > Schedule screen and the **Schedule** button on sessions are hidden, and no session starts by itself, including ones scheduled earlier (their **Deschedule** button stays, to unlock them). **Restart scheduled sessions** is hidden.
+  - **Library cloud sync:** the Cloud page, its Options > Library tab and the `galileo-cloud-sync` command.
+  - **Siril finishing recipes, dual-band (Ha/OIII) stacking and idle auto-stacking.** A recipe already stored on a session's Stack block is not applied.
+
+  Field derotation on the Rotator page was already left out; manual rotator control is unaffected.
+
+  Held-back plugins are no longer listed in the marketplace, and a copy already installed is not loaded (it can still be removed). In Galileo-Plugins, `build_plugins.py` builds them but leaves them out of `plugins.json`; that takes effect when pushed. Developers can set `GALILEO_ENABLE_DEFERRED=all` to switch everything back on.
+
 ### Fixed
 
+- **The background picture now shows through the Planning > Search and Targets result lists and the Planning > History table, chart and session log**, which were solid panels hiding it. Result tiles keep their outline, and the failed-session error banner stays red.
+- **Autofocus no longer moves the focuser to a position far outside the range it sampled** (`FOC-030`). On a nearly flat HFR curve the fitted minimum could fall anywhere, and the focuser was sent there, limited only by its travel: the soak test saw it go from about 50,000 to 0. Such a run now fails, says which side best focus lies, and returns the focuser to where it started. A run that begins far from focus therefore reports a failure instead of jumping towards an estimate.
 - **A remote capture now finishes only once the frame's statistics and histogram are ready** (`CSURF-120`). A phone or browser reading them straight away got nothing, or the previous frame's. Also corrected a test that still expected a session with a failed block to count as completed (`SES-380`), and one that didn't expect the `status` now listed for each recorded session.
 - **A phone or browser can now see and acknowledge a safety stop when the desktop is the Master** (`CSURF-220`). The operations were only offered by a headless Master. As there, other remote operations are refused until the stop is acknowledged.
 - **A meridian flip no longer starts guiding in a session that wasn't guiding** (`MFLIP-030`). With PHD2 merely connected, an unguided session ran a calibration after the flip and left guiding running.
-- **Theme changes freeze the window for about half as long** (`UI-010`). Galileo's own event hooks no longer run while every screen is restyled. A pause remains, which is Qt restyling thousands of controls.
-- **Rank Tonight no longer freezes the window** (`WUT-010`). The ranking and the forecast fetch run in the background; clicks made meanwhile act when it finishes.
+- **Theme changes freeze the window for about 40% less time** (`UI-010`). Galileo's own event hooks no longer run while every screen is restyled. A pause remains, which is Qt restyling thousands of controls.
+- **Rank Tonight freezes the window for less time** (`WUT-010`). The ranking and the forecast fetch run in the background and clicks made meanwhile act when it finishes, but pauses of up to about 6 s remain.
 - **Remote control: choosing a filter and setting the camera temperature work**, and the remote Imaging screen receives the flat panel's state (`CSURF-120`). All three failed against real devices.
 - **Flat Panel flats work on a light panel with no dust cover** (`CAL-040`). They failed with "no 'CAP_PARK' property". Dark Capture's Close Cover now carries on without a cover on such a panel.
 - **The auto-calibration command exits successfully when it succeeds** (`LIB-160`); it always exited 1. Its summary now shows the number of opportunities found.
@@ -38,6 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Pop-up notices are for the selected Pier only** (`NOTE-080`). With several Piers imaging at once their notices were mixed together; now you see those of the Pier chosen in the top bar, plus application-wide ones. This includes errors: another Pier's errors no longer pop up (they are still in View Log and the session history). The mobile apps still receive every notice. The "Exposure 4 of 99" count is also now kept separately for each Pier.
 
 ### Added
+- **The soak-test scripts are in `scripts/soak/`**, so a run can be repeated: they drive the real desktop for hours against INDI simulators and PHD2 on a throw-away copy of the configuration. Host, Observatory, Pier and output folder are settings; `scripts/soak/README.md` says how to run it. Not part of `pytest`. Windows only.
+- **Soak-test re-run report** in `docs/Soak Test.md`: 8 h against the INDI simulators after the fixes, with no crash or hang. Ten of the twelve earlier defects did not recur and two freezes are shorter but remain. New: autofocus can drive the focuser far outside the swept range on a flat curve, a stopped remote capture is logged as an error, and the Solve screen can freeze the window.
 - **Stars for the INDI CCD and guide simulators.** The INDI package build scripts now compile the small `gsc` program into the package (`scripts/indi_package/gsc.sh`: pinned source archive, and a star query that must succeed), and the INDI Server plugin 0.4.0 can optionally download the Guide Star Catalog (about 236 MB) from its settings page. **A new INDI package has to be built and installed before the simulators show stars**; the build step has not been run yet. The original CDS download is gone, so a mirror on GitHub is used; AURA's notice on the catalog grants no explicit licence.
 - **The INDI Server plugin (0.3.2, in Galileo-Plugins) has a server per Pier with an Ekos-style driver picker.** Drivers move between **Available drivers** (a tree by category) and **Selected drivers**, two columns of half the page each, with the ◀ ▶ arrows between them or a double-click, and a line under the right column says when they are not running yet (press **Start**), for the Pier selected in the top bar. Each Pier gets its own port (7624, then 7625, …), drivers and log, several servers can run at once, and the plugin's settings page now has **Start** and **Stop** too. Because `indiserver` processes would otherwise collide, extra servers get their own local socket (Linux) and their drivers keep saved settings in a folder of their own. A camera or other USB driver selected on two Piers still sees every such device on both, and the page says so. Tried with two real servers and the simulators on macOS; not yet on Linux or with hardware. Needs the plugin zip reinstalled and this Galileo.
 - **Plugins can list every Pier and offer a Pier's INDI server (`PLUG-240`, `PLUG-250`).** A Pier's Equipment pages and Autoconfigure now default to the server a plugin is running for that Pier when nothing is saved, so a second Pier is not silently pointed at the first Pier's server on port 7624. A saved device's server is never replaced.

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from galileo import features
 from galileo.processing import get_processing_service
 from galileo.processing.recipes import Recipe, find_recipe, load_recipes, save_recipes
 from galileo.processing.settings import AUTOMATIC, INTERNAL_ONLY, load_settings, save_settings
@@ -144,6 +145,11 @@ class ProcessingSettingsPage(QWidget):
         self.auto_recipe.setToolTip("Finishing steps for the automatic stacks. Needs Siril.")
         self._fill_auto_recipes(settings.auto_stack_recipe)
         form.addRow("Recipe for automatic stacks", self.auto_recipe)
+        # Held back (PLUG-260): the widgets are built and saved as before, but not shown.
+        stacking = features.is_enabled("auto_stack")
+        for widget in (self.auto_check, self.auto_minutes):
+            form.setRowVisible(widget, stacking)
+        form.setRowVisible(self.auto_recipe, stacking and features.is_enabled("finishing"))
         self.auto_check.toggled.connect(self._save_auto_stack)
         self.auto_minutes.editingFinished.connect(self._save_auto_stack)
         self.auto_recipe.activated.connect(self._save_auto_stack)
@@ -166,11 +172,16 @@ class ProcessingSettingsPage(QWidget):
     # -- finishing recipes (PROC-140) -----------------------------------------------------------
 
     def _build_recipes(self, layout: QVBoxLayout) -> None:
+        section = QWidget()
+        section_layout = QVBoxLayout(section)
+        section_layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(section)
+        section.setVisible(features.is_enabled("finishing"))
         heading = QLabel("Finishing recipes (Siril only)")
         heading.setObjectName("StatusHint")
-        layout.addWidget(heading)
+        section_layout.addWidget(heading)
         form = QFormLayout()
-        layout.addLayout(form)
+        section_layout.addLayout(form)
         self.recipe_combo = QComboBox()
         self.recipe_combo.setEditable(True)
         self.recipe_combo.setToolTip("Pick a recipe to change it, or type a new name and save.")

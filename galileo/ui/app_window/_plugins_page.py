@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from ._common import QWidget
 import contextlib
+from galileo import features
 from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
@@ -189,6 +190,10 @@ class AppWindowPluginsPageMixin:
                     toggle = QCheckBox("Enabled")
                     toggle.setChecked(record.enabled)
                     toggle.setStyleSheet("border: none;")
+                    if not features.is_enabled(plugin_name):     # installed earlier; Remove still works
+                        toggle.setChecked(False)
+                        toggle.setEnabled(False)
+                        toggle.setText("Not available in this release")
                     remove_btn = QPushButton("Remove")
                     remove_btn.setFixedWidth(70)
 
@@ -273,10 +278,13 @@ class AppWindowPluginsPageMixin:
                 QMessageBox.warning(page, "Plugin Manager", "Plugin manager not available.")
                 return
             try:
-                mgr.install(path)
+                record = mgr.install(path)
                 _refresh_installed()
                 tabs.setCurrentIndex(0)
-                installed_status.setText("Plugin installed — it is available now, no restart needed.")
+                installed_status.setText(
+                    "Plugin installed — it is available now, no restart needed."
+                    if features.is_enabled(record.manifest.name) else
+                    "Plugin installed, but it is not available in this release and has not been loaded.")
                 installed_status.setVisible(True)
             except PluginInstallError as exc:
                 QMessageBox.critical(page, "Install failed", str(exc))
@@ -398,7 +406,7 @@ class AppWindowPluginsPageMixin:
             container_layout.setContentsMargins(2, 2, 2, 2)
             container_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-            for entry in entries:
+            for entry in (e for e in entries if features.is_enabled(e.name)):
                 card = QFrame()
                 card.setObjectName("MarketplaceCard")
                 card.setStyleSheet(

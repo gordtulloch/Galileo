@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from ._common import _NEW_OBSERVATORY_LABEL, _MANUAL_URL, PRIMARY_SECTIONS, OPTIONS_ITEMS, OPTIONS_SECTION, PLANNING_ITEMS, SCIENCE_ITEMS, _HAS_QT, QWidget
 from ._widgets import _NavColumn
-from galileo import community
+from galileo import community, features
 from galileo.ui.help import SCREEN_PROPERTY, HelpController, tag_help_screen
 from galileo.ui import fonts
 if _HAS_QT:
@@ -361,7 +361,7 @@ class AppWindowCoreMixin:
             "equipment": self._build_equipment_page,
             "star_atlas": self._build_star_atlas_page,
             "planning": lambda: self._build_submenu_page(
-                PLANNING_ITEMS, {"whats_up": self._build_whats_up_page,
+                [i for i in PLANNING_ITEMS if features.is_screen_enabled(i[0])], {"whats_up": self._build_whats_up_page,
                                   "search": self._build_sky_atlas_page,
                                   "targets": lambda: self._build_sky_atlas_page(saved_mode=True),
                                   "sessions": self._build_sessions_page,
@@ -413,7 +413,7 @@ class AppWindowCoreMixin:
         option_builders["connect_link_outreach"] = self._build_outreach_settings_page
         option_builders["plugins"] = self._build_plugins_settings_page
         # Plugins that offer an options page (PLUG-170) get an item after Plugins.
-        options_items = list(OPTIONS_ITEMS)
+        options_items = [item for item in OPTIONS_ITEMS if features.is_screen_enabled(item[0])]
         # Option items and the plugin instance each was built from, so a live install, update or
         # removal (PLUG-190) only touches what changed.
         self._plugin_options_built: dict[str, Any] = {}

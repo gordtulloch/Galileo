@@ -406,6 +406,12 @@ class ThemeManager:
             background: {p['surface']};
         }}
         {ps} QAbstractItemView#TransparentList {{ background: transparent; }}
+        {ps} QPlainTextEdit#TransparentText {{ background: transparent; }}
+        {ps} QTableView#TransparentList QHeaderView,
+        {ps} QTableView#TransparentList QTableCornerButton::section {{ background: transparent; }}
+        {ps} QTableView#TransparentList QHeaderView::section {{
+            background: transparent; border: none; border-bottom: 1px solid {p['border']}; padding: 3px 6px;
+        }}
         {ps} QWidget[pictureViews="true"] QAbstractItemView, {ps} QWidget[pictureViews="true"] QTextEdit,
         {ps} QWidget[pictureViews="true"] QPlainTextEdit {{ background: transparent; }}
         {ps} QWidget[pictureViews="true"] QAbstractItemView {{ alternate-background-color: rgba(255, 255, 255, 10); }}

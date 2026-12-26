@@ -205,6 +205,8 @@ Installers for all platforms are a first-class deliverable, not an afterthought 
 
 ## 8. Functional Requirement Domains (Scope-Level)
 
+**Initial release scope (2026-12-26).** Held back to later versions, with the code kept and switched off (`PLUG-260`): the NodeConnect and WebConnect plugins and Outreach (MobileConnect and Connect Link are in); external notification delivery (phone push, e-mail, text message); the Generic Relay and SwitchBot Bot plugins; the Schedule screen and Autoschedule; Library cloud sync; Siril finishing recipes, dual-band stacking and idle auto-stacking; and field derotation.
+
 Each domain below will decompose into individually numbered SRS requirements under the given ID prefix. "Priority" indicates intended release phase, subject to refinement during SRS authoring.
 
 | ID Prefix | Domain | Scope Description | Priority |

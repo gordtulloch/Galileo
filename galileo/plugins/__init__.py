@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from galileo import features
+
 logger = logging.getLogger(__name__)
 
 _CURRENT_API_VERSION = "1"
@@ -606,6 +608,9 @@ class PluginManager:
         """Import a plugin package, discover its ``PluginBase`` subclasses,
         and activate each one."""
         install_dir = record.install_dir
+        if not features.is_enabled(record.manifest.name):
+            logger.info("Plugin %r is not available in this release; not loaded", record.manifest.name)
+            return
         deps_dir = install_dir / _DEPS_DIR
         if deps_dir.is_dir() and str(deps_dir) not in sys.path:
             sys.path.insert(0, str(deps_dir))

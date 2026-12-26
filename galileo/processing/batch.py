@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from galileo import features
 from galileo.processing.types import DEEP, ProcessingError, StackRequest, StackResult
 
 logger = logging.getLogger(__name__)
@@ -159,7 +160,7 @@ def run_stack_job(job: StackJob, service: Any = None, progress: Callable | None 
         stacks.setdefault(name, []).append(output)
         done.outputs.append(output)
 
-    if job.recipe:
+    if job.recipe and features.is_enabled("finishing"):
         for outputs in stacks.values():
             finished = finish_stacks(service, outputs, job.recipe, progress)
             done.outputs += finished.outputs

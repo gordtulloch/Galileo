@@ -32,6 +32,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
+from galileo import features
 from galileo.engine.runner import run_session
 from galileo.notices import pier_scope
 from galileo.roof import SafetySnapshot
@@ -500,6 +501,8 @@ class SessionRunController(QObject):
                 return
         except RuntimeError:                                # its C++ object is already gone
             self._timer.stop()
+            return
+        if not features.is_enabled("schedule"):   # PLUG-260: nothing starts by itself
             return
         for pier in self._observatory_piers():
             try:

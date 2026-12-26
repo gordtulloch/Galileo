@@ -727,6 +727,27 @@ async def test_tc_foc_030_an_error_mid_sweep_returns_the_focuser_to_the_start(mo
     assert motion.position == 5000
 
 
+@pytest.mark.requirement("TC-FOC-030")
+@pytest.mark.priority("MVP")
+@pytest.mark.parametrize("hfr", [[1.83, 1.78, 1.74, 1.71, 1.69], [1.69, 1.71, 1.74, 1.78, 1.83]],
+                         ids=["beyond-the-top", "beyond-the-bottom"])
+async def test_tc_foc_030_a_minimum_outside_the_sweep_is_not_moved_to(mock_focuser, foc_service, hfr):
+    """FOC-030: a nearly flat curve can put the fitted minimum far outside the positions sampled; the run fails
+    and the focuser is never sent there."""
+    initial_position = mock_focuser.position
+    foc_service._measure_hfr = AsyncMock(side_effect=[*hfr, hfr[-1]])     # one more for a confirmation frame
+
+    result = await foc_service.run(step_size=250, num_points=5)
+
+    assert result.success is False
+    assert "outside" in result.failure_reason, result.failure_reason
+    positions = [p for p, _ in result.sample_points]
+    moves = [c.args[0] for c in mock_focuser.move_to.call_args_list]
+    lowest = min(positions) - foc_service.overshoot      # each move starts this far below its target
+    assert all(lowest <= m <= max(positions) for m in moves), moves
+    assert moves[-1] == initial_position
+
+
 @pytest.mark.requirement("TC-EQP-FOC-010")
 @pytest.mark.priority("MVP")
 async def test_tc_eqp_foc_010_alpaca_relative_focuser_is_sent_the_difference():

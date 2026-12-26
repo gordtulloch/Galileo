@@ -9,11 +9,18 @@ import logging
 from datetime import datetime
 from typing import Any
 
+from galileo import features
 from ._common import _new_form_layout, QWidget
 
 logger = logging.getLogger(__name__)
 
 REFRESH_MS = 2000
+
+
+def _offered_plugins() -> str:
+    """The Connect plugins this release offers, as "A, B or C" (PLUG-260)."""
+    names = [n for n in ("NodeConnect", "MobileConnect", "WebConnect") if features.is_enabled(n.lower())]
+    return " or ".join(filter(None, [", ".join(names[:-1]), *names[-1:]]))
 
 
 def describe_status(status: dict[str, Any]) -> str:
@@ -24,7 +31,7 @@ def describe_status(status: dict[str, Any]) -> str:
         return "Off. Nothing is listening and nothing is advertised."
     if not status["plugins"]:
         return ("Enabled, but no installed plugin uses it yet, so nothing is listening. "
-                "Install NodeConnect, MobileConnect or WebConnect.")
+                f"Install {_offered_plugins()}.")
     return "Enabled but not listening. See the log."
 
 

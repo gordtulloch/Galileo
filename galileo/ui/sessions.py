@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from galileo import features
 from galileo.session_estimate import estimate_run, format_duration
 from galileo.ui.session_runner import get_session_controller
 from galileo.ui.session_blocks import (
@@ -1060,6 +1061,8 @@ class _RegionWidget(QFrame):
         self.setStyleSheet(
             f"QFrame#SessionRegion {{ border: {'2px solid #cc3333' if scheduled else plain}; }}")
         self._schedule_btn.setText("Deschedule" if scheduled else "Schedule")
+        # Held back (PLUG-260), except to release a session that was scheduled before.
+        self._schedule_btn.setVisible(scheduled or features.is_enabled("schedule"))
         self._camera_combo.setEnabled(not scheduled)
         self._template_btn.setEnabled(not scheduled)
         self._load_btn.setEnabled(not scheduled and self._region.can_load_from_template())

@@ -1,6 +1,79 @@
 # Soak tests
 
-Two 8-hour runs against INDI simulators, newest first.
+Three 8-hour runs against INDI simulators, newest first. The harness is in [`scripts/soak/`](../scripts/soak/README.md).
+
+---
+
+## 2026-12-26: re-run after the fixes
+
+**Run:** 8 h 23 m, 22:07 on 2026-12-25 to 06:30
+**Result:** no crash and no hang, and Galileo exited cleanly. 32 sessions and 1,739 frames. Ten of the twelve defects of the previous run did not recur; the two freezes are shorter but still there. **Three new problems found**, one of which can drive the focuser to the end of its travel.
+
+### Set-up
+
+The same as [the previous run](#2026-12-25-whole-application-soak), at commit `b38b2f0`, with the same harness. No captured image was stored and no screenshot taken. Three measurements were added: how long Stop and a weather abort take to end a session, a safety acknowledge sent through the remote channel, and PHD2's state after an unguided session with a meridian flip.
+
+### Results
+
+| | Previous run | This run |
+|---|---|---|
+| Harness steps passed | 1,988 of 2,084 | 2,083 of 2,141 |
+| Sessions | 30 | 32: 12 completed, 8 stopped on purpose, 12 ended with errors (7 guiding, 5 roof sync) |
+| Frames that never arrived | 2 | 0 |
+| Manual, looped and remote live-stack captures | 5 of 5 each | 5 of 5 each |
+| Scheduled sessions started and finished | 4 of 4 | 5 of 5 |
+| Safety stop: new session refused, then acknowledged | 4 of 4 | 4 of 4, acknowledged remotely |
+| Polar alignment started, emergency stop, emergency park and roof close | 4 of 4 | 4 of 4 |
+| Library ingest and auto-calibration | ingest 4 of 4, command exited 1 | 5 of 5 each |
+
+The remaining failed steps are the harness pressing controls that were disabled or not shown (Star Atlas, Imaging Park and Photometry, Solve Stop), or asking for something that did not apply (connecting a connected guider, dithering before guiding had settled).
+
+### The previous run's defects
+
+| # | Defect | This run |
+|---|---|---|
+| 1 | Abort does not end the wait | **Fixed.** Stop ended a session within 0.5 s, four times (was 95 to 103 s) |
+| 2 | Protective stop reports "NOT complete" | **Fixed.** Four weather aborts, sessions ended within 1.2 to 2.6 s, every stop completed |
+| 3 | Safety stop cannot be acknowledged remotely | **Fixed.** 4 of 4 |
+| 4 | Meridian flip starts guiding | **Fixed.** PHD2 stayed stopped, 5 of 5 |
+| 5 | Theme change freezes the window | **Still open.** 10.4 to 11.9 s, 15 changes out of 15 (was 18.5 to 19.5 s) |
+| 6 | Rank Tonight freezes the window | **Still open.** Two pauses, up to 6 s and 3 s (was one of 10 to 11 s). The first run of the day paused for less |
+| 7, 8, 9 | Remote filter, camera temperature, flat panel state | **Fixed.** 25, 5 and 5 calls |
+| 10 | Flat Panel flats with no dust cover | **Fixed.** 5 of 5 |
+| 11 | Auto-calibration exits 1 | **Fixed.** 5 of 5 |
+| 12 | Slew after Unpark refused | **Not seen** |
+
+### New problems
+
+| # | Problem | Effect | Cause |
+|---|---|---|---|
+| 1 | **Fixed after the run** (unit test; not re-soaked). **Autofocus can move the focuser far outside the range it swept** | Twice (in a session and on the Focus screen) it moved to 0 after sampling around 50,000, failed with "stopped at ... instead of 0", and in the session could not return to its start. On real optics this could drive a focuser to the end of its travel | `_sweep` in `galileo/autofocus.py` takes the vertex of the fitted parabola wherever it falls, limited only by the focuser's travel. A nearly flat curve, as the simulator gives, puts it far away. The target of 0 is in the log; the fit values are not |
+| 2 | An aborted exposure is logged as an error | Each of the 4 emergency stops logged "Control Surface operation failed" with a traceback | A remote capture that is stopped now raises "the exposure was aborted" (a result of fix 1), and `galileo/control_surface/registry.py` logs any exception as a failure |
+| 3 | Opening or using the Solve screen can freeze the window | 3 to 12 s, growing later in the night. Not seen in the previous run | Not established |
+
+### Resource use
+
+| | Start | Hour 2 | Hour 4 | Hour 6 | End |
+|---|---|---|---|---|---|
+| Private memory (MB, hourly average) | 788 | 959 | 1,012 | 1,044 | 1,080 |
+| Handles | 1,565 | 1,768 | 1,755 | 1,753 | 1,733 |
+| GDI objects | 30 | 69 | 81 | 91 | 93 |
+| Python threads | 17 | 37 | 36 | 35 | 30 |
+
+Much the same as before. **Memory was still rising** by about 17 MB an hour over the last three hours, and **GDI objects rose** from 30 to 93. Handles and threads levelled off.
+
+### Open observations
+
+- **Guiding still often failed to settle:** 31 settles succeeded and 39 failed. Cause unknown, as before.
+- **Devices connect on the UI thread:** each reconnect again froze the window about eight times for 2.6 to 3.7 s.
+- **Stop does not stop guiding.** A guided session stopped by the user left PHD2 running.
+- **Capture & Solve with the mount parked** logs "Plate-solve workflow failed" with a traceback when it tries to sync.
+- Autofocus also failed three times with "HFR curve is inverted".
+- Dome Sync on a roll-off roof, the VSX and VizieR errors, and the `psutil` warning are unchanged.
+
+### Not covered
+
+The same as the previous run.
 
 ---
 

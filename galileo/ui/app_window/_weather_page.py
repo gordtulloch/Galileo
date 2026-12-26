@@ -16,6 +16,7 @@ import time
 
 from ._autosave import install_autosave
 from ._common import _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
+from galileo import features
 from galileo.device_ops import disconnect_all, scan_devices
 from galileo.weather_ops import banner_text, format_value, read_device, run_blocking, violations
 
@@ -719,6 +720,7 @@ class AppWindowWeatherPageMixin:
         stop_row.addGroup(QLabel("Lost device grace"), grace_spin)
         stop_row.addGroup(QLabel("Safe for"), stable_spin)
         stop_row.addWidget(restart_check)
+        restart_check.setVisible(features.is_enabled("schedule"))
         stop_row.addStretch(1)
         layout.addWidget(stop_box)
 

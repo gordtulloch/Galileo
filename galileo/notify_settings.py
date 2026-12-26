@@ -12,6 +12,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from galileo import features
+
 from galileo.notify import (
     EmailChannel, NotificationEvent, NotificationService, NtfyChannel, SmsChannel, valid_ntfy_topic,
 )
@@ -205,6 +207,8 @@ def build_channels(
 
 def configure_service(service: NotificationService, settings: dict[str, Any], contacts: Any = None) -> None:
     """Add the configured external channels to *service*, with the per-event switches applied."""
+    if not features.is_enabled("notifications"):      # PLUG-260: nothing leaves this computer
+        return
     for kind, channel in build_channels(settings, contacts):
         service.add_channel(channel)
         for value in settings.get(f"{kind}_disabled_events", []):

@@ -299,7 +299,14 @@ class AutofocusService:
                 # has a maximum, not a focus point, so moving to its vertex would be worst focus.
                 raise ValueError("HFR curve is inverted (no minimum in the sampled range) — "
                                  "widen the step size or check the star measurements")
-            best = self._within_travel(round(vertex_of_parabola(coeffs)))
+            vertex = vertex_of_parabola(coeffs)
+            if not min(positions) <= vertex <= max(positions):
+                # A nearly flat curve puts its minimum far from anything measured; moving there would be a
+                # guess, and can drive the focuser to the end of its travel (FOC-030).
+                side = "below" if vertex < min(positions) else "above"
+                raise ValueError(f"Best focus is outside the swept range ({min(positions)} to {max(positions)}), "
+                                 f"{side} it — move the focuser that way or widen the step size")
+            best = self._within_travel(round(vertex))
             self._last_best_position = best
         except Exception as exc:
             await self._return_to(initial_position)
