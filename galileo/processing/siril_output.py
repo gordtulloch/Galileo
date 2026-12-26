@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 import threading
 from typing import Any
 
 logger = logging.getLogger(__name__)
+_TERMINAL_CODES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 # For a Popen whose output is to be logged; read as text, so that "\r" progress updates also end a line.
 PIPED: dict[str, Any] = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "encoding": "utf-8",
@@ -27,8 +29,9 @@ def log_output(process: subprocess.Popen) -> None:
         try:
             with stream:
                 for line in stream:
-                    if line.strip():
-                        logger.info("SIRIL: %s", line.rstrip())
+                    text = _TERMINAL_CODES.sub("", line).rstrip()
+                    if text:
+                        logger.info("SIRIL: %s", text)
         except (OSError, ValueError):
             logger.debug("Siril's output pipe closed", exc_info=True)
 

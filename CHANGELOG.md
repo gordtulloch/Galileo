@@ -43,6 +43,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **INDI Server plugin 0.4.2 removes the Package web address field** from its settings page; its requirements and design documents (`docs/plugins/indi_server/`) say the address is now fixed.
+- **The INDI package's system install step used the Linux distribution's name as your user name.** `install.sh --system` loaded `/etc/os-release`, which overwrote the user and INDI version, so it suggested `sudo usermod -aG dialout Debian GNU/Linux` and recorded the wrong owner and version of the installed system files. Packages need rebuilding to carry the fix.
 - **The Raspberry Pi INDI package was missing the `indi-rpi-gpio` driver.** `scripts/build_indi_package_linux.sh` never installed `libpigpiod-if-dev`, which provides the `pigpiod_if2.h` header that this driver and `indi-asi-power` need, so they failed to compile. It is now one of the build dependencies. Both drivers also need the `pigpiod` daemon running to use the GPIO pins.
 - **A slew straight after Unpark Mount is no longer refused as "parked" (INDI mounts, `EQP-MNT-010`).** Unparking returned as soon as the command was sent, so a session's next Slew To could run before the mount had answered. It now waits for the driver, and an unpark the driver rejects is reported as a failure.
 - **WebConnect's web server starts on a clean install** (plugin, in Galileo-Plugins). It imported `gevent` before adding the plugin's dependency folder to the search path. Reinstall the plugin from its rebuilt zip.

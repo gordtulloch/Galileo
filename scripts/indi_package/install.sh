@@ -122,11 +122,13 @@ system_install() {
         home="$(getent passwd "$NAME" | cut -d: -f6)"
         [ -n "$home" ] || die "there is no user named $NAME"
         home="${DIR:-$home/.indiserver}"
-        # shellcheck disable=SC1091
-        . /etc/os-release
         if [ "$FORCE" -eq 0 ]; then
-            [ "${ID:-}" = "$OS_ID" ] && [ "${VERSION_ID:-}" = "$OS_VERSION" ] ||
-                die "this package is for $OS_ID $OS_VERSION (this is ${ID:-?} ${VERSION_ID:-?}); --force overrides"
+            # Read in a subshell: os-release sets NAME and VERSION, which are ours.
+            local this_os
+            # shellcheck disable=SC1091
+            this_os="$(. /etc/os-release && printf '%s %s' "${ID:-?}" "${VERSION_ID:-?}")"
+            [ "$this_os" = "$OS_ID $OS_VERSION" ] ||
+                die "this package is for $OS_ID $OS_VERSION (this is $this_os); --force overrides"
             [ "$(dpkg --print-architecture)" = "$ARCH" ] || die "this package is for $ARCH; --force overrides"
         fi
         if [ "$DEPS" -eq 1 ]; then

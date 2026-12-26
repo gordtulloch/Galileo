@@ -115,7 +115,7 @@ Covers the `ISRV` domains from [PSD Section 7](PSD.md). IDs are `ISRV-<SUB>-<###
 | ID | Requirement | Priority |
 |---|---|---|
 | ISRV-UI-010 | A panel on Equipment > Control Panel (`panel_level = "equipment:aux"`) shall show state, source, Start/Stop, the driver list and the log. | MVP |
-| ISRV-UI-020 | An Options page shall set the channel, port, auto-start, lifetime and package web address (HTTPS), and offer package download, update check and the install command. It shall say that Nightly INDI sources are not reviewed before they are built. | MVP |
+| ISRV-UI-020 | An Options page shall set the channel, port, auto-start, lifetime, and offer package download, update check and the install command. It shall say that Nightly INDI sources are not reviewed before they are built. | MVP |
 | ISRV-UI-030 | Every control shall have inline help, and the wiki shall describe the feature. | MVP |
 | ISRV-UI-040 | The Options page shall also show the selected Pier's server state and start and stop it. | MVP |
 

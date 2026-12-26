@@ -74,7 +74,7 @@ The plugin attaches to core only through `galileo.plugins` (`PluginBase`, `Plugi
 | Module | Responsibility | Satisfies |
 |---|---|---|
 | `plugin` (`__init__`) | `PluginBase`: `panel_level = "equipment:aux"`, `options_label`; starts the service; stops it on disable, removal and Galileo exit (`atexit`); inert on Windows | ISRV-NFR-010, ISRV-NFR-040, ISRV-PROC-010 |
-| `settings` | Typed, checked view of `PluginSettings`: channel, port, auto-start, lifetime, drivers, package web address, highest index serial, last PID | ISRV-BIN-010, ISRV-NFR-020, ISRV-DRV-030 |
+| `settings` | Typed, checked view of `PluginSettings`: channel, port, auto-start, lifetime, drivers, highest index serial, last PID | ISRV-BIN-010, ISRV-NFR-020, ISRV-DRV-030 |
 | `packages` | Fetch the index and signature, verify the signature with `ssh-keygen -Y verify` and the shipped `allowed_signers`, reject a lower serial, then parse; select the entry for channel/OS/arch, download to the cache directory with size and SHA-256 checks, re-check before showing the command, check for `ssh-keygen` and `sudo` (1.7), safe extraction (`tarfile` `data` filter), installed-version detection from `/opt/galileo-indi/.galileo-indi/build-info.json`, install command string | ISRV-BIN-040, -050, -080, -090, -100, -110, -130, -140 |
 | `discovery` | The Galileo package's `indiserver` (and nothing else), its version from the program's usage text; the install path is never shown | ISRV-DISC-010 … -030 |
 | `catalogue` | Parse `share/indi/*.xml` (`devGroup`/`device`/`driver`), tolerate bad files | ISRV-DRV-010, -040 |
@@ -119,7 +119,7 @@ stopped ──Start──▶ starting ──port answers──▶ running ──
 
 ### 3.1 Settings
 
-Namespace `plugin.IndiServerPlugin` in Galileo's database (`PluginContext.settings()`). `piers` maps a Pier key to its `port`, `drivers`, `last_pid` and `own_home`; `port` is the first Pier's starting port. Defaults: `channel="stable"`, `port=7624`, `auto_start=false`, `lifetime="with_galileo"`, `drivers=[]`, `index_url="https://www.galileo-imaging.com/indi/index.json"`, `last_index_serial=0`, `last_pid=0`. The FIFO and downloaded packages are under Galileo's cache directory, the server log under its log directory (`galileo.platform`); the log is truncated above 2 MB.
+Namespace `plugin.IndiServerPlugin` in Galileo's database (`PluginContext.settings()`). `piers` maps a Pier key to its `port`, `drivers`, `last_pid` and `own_home`; `port` is the first Pier's starting port. Defaults: `channel="stable"`, `port=7624`, `auto_start=false`, `lifetime="with_galileo"`, `drivers=[]`, `last_index_serial=0`, `last_pid=0`. The FIFO and downloaded packages are under Galileo's cache directory, the server log under its log directory (`galileo.platform`); the log is truncated above 2 MB.
 
 ### 3.2 Package index (`/var/www/galileo/indi/index.json`)
 
@@ -214,6 +214,6 @@ Uploads use `ssh` and `scp` to `--host` (default `www.galileo-imaging.com`; the 
 ## 6. Interfaces and testing
 
 - **Plugin boundary:** `galileo.plugins`, `galileo.bus`, `galileo.platform`. The public key is shipped as `indi_server/allowed_signers`, which `build_plugins.py` includes in the zip and warns about when missing.
-- **Package address:** HTTPS only, plain HTTP accepted from this computer for testing; the signature is checked whatever the address.
+- **Package address:** fixed to `https://www.galileo-imaging.com/indi/index.json` (not a setting). HTTPS only, plain HTTP accepted from this computer for testing; the signature is checked whatever the address.
 - **External:** the website index, signature and packages (HTTPS); `ssh-keygen`; `indiserver` (process, TCP port, FIFO).
 - **Testing:** plugin logic against a fake `indiserver` and a local HTTP server, in the plugin's own `tests/`. The build script needs a supported release; its helper functions can be exercised by sourcing it, and the installer with `--root`.
