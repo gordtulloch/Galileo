@@ -114,8 +114,12 @@ class IndiMountAdapter(IndiAdapter):
             )
 
     async def unpark(self) -> None:
+        """Unpark, returning once the driver has answered: until then the mount still reads as parked and the next
+        movement command would be refused. Raises ``DeviceError`` with the driver's reason if it refuses."""
         self._log_interaction("unpark")
+        seq = self._c().blob_seq(self.device_name, "TELESCOPE_PARK")
         self._set_sw("TELESCOPE_PARK", {"PARK": False, "UNPARK": True})
+        await self._wait_not_busy("TELESCOPE_PARK", 60.0, "unpark", after_seq=seq)
 
     async def set_park_position(self) -> None:
         """Make the mount's current position its park position (TELESCOPE_PARK_OPTION). Waits for the driver's

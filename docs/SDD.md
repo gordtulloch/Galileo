@@ -582,7 +582,8 @@ Each module lists its responsibility, key design elements, external libraries, a
 - **Imaging layout (`UI-020`):** `galileo.ui.imaging_layout` holds a Qt-free `ImagingLayout` (panel order + hidden set, tolerant `from_dict`) and `ImagingLayoutStore`, which persists it through `LayoutManager` (`app_settings`, namespace `panel_layouts`). The Imaging page applies it at build time and after each orientation change (IMG-120); there is no in-app editor for it. Dock/float is out of scope.
 - **Text size (`UI-040`):** `galileo.ui.fonts` keeps one point size (`app_settings`, namespace `general`), 9 by default and 12 on macOS, whose points are 72 to the inch rather than 96. The stylesheet uses it for body text; headings, painted labels, widget-level styles, the top bar and the sidebars scale from it. Set on Options > General and applied once the value stops changing (restyling is slow, so it is debounced), except widget-level styles, which follow on restart.
 - **Fitting the screen (`UI-040`):** `galileo.ui.screen_fit` limits the main window and every dialog to the screen's available area (an explicit minimum size overrides the layout's), scrolls the page area and each sidebar separately when they do not fit, sizes page stacks to the page on view, and provides the top bar's `ElidedComboBox`.
-- **Satisfies:** `UI-010`–`UI-040`.
+- **Closing (`UI-050`):** `galileo.ui.shutdown.shut_down` runs once the event loop has ended, under the compact progress panel a Pier switch uses: the hosted engine, then each plugin (`PluginManager.shutdown`, which calls `deactivate`, so the INDI server stops here rather than in an unseen `atexit` hook), then Connect Link and the CPU workers. A failed step does not stop the rest.
+- **Satisfies:** `UI-010`–`UI-050`.
 
 ### 4.22 `galileo.diagnostics` — Logging & Diagnostics
 

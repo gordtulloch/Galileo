@@ -665,6 +665,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `UI-020` | P2 | SDD 4.21 `galileo.ui.theme` | Test | `TC-UI-020` |
 | `UI-030` | P3 | SDD 4.21 `galileo.ui.theme` | Test | `TC-UI-030` |
 | `UI-040` | P2 | SDD 4.21 `galileo.ui.fonts` / `galileo.ui.screen_fit` | Test | `TC-UI-040` |
+| `UI-050` | P2 | SDD 4.21 `galileo.ui.shutdown` | Test | `TC-UI-050` |
 | `HELP-010` | P2 | SDD 4.27 `galileo.help` / `galileo.ui.help` | Test | `TC-HELP-010` |
 | `HELP-020` | P2 | SDD 4.27 `galileo.help` / `galileo.ui.help` | Test | `TC-HELP-020` |
 | `HELP-030` | P2 | SDD 4.27 `galileo.help` / `galileo.ui.help` | Test | `TC-HELP-030` |

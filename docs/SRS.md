@@ -624,6 +624,7 @@ Plugins are divided into two tiers: **first-party** (authored by the Galileo pro
 | UI-020 | The system shall allow the imaging-tab panel arrangement to be customized (e.g. dockable/resizable panels) and persisted across restarts. | P2 |
 | UI-030 | The system shall allow accent-color customization within a theme, except the night-vision theme (UI-011), whose accent is fixed to preserve UI-011's no-green/blue guarantee. | P3 |
 | UI-040 | The system shall let the user set the size of its text, keep the choice across restarts, and default to a size that reads alike on Windows, Linux and macOS. No window or dialog shall be larger than the screen it is on. | P2 |
+| UI-050 | While Galileo is closing, it shall show a status panel, like the one for a Pier switch, naming each thing being stopped (including each plugin, such as the INDI server) until it has exited. | P2 |
 
 ### 4.20a `HELP` — In-App Help
 

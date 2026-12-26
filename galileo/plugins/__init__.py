@@ -750,6 +750,26 @@ class PluginManager:
         self._ui_registry._options_plugins = [p for p in self._ui_registry._options_plugins if p is not plugin]
         self._ui_registry._dashboard_plugins = [p for p in self._ui_registry._dashboard_plugins if p is not plugin]
 
+    def loaded_names(self) -> list[str]:
+        """The class names of the loaded plugins."""
+        return list(self._loaded)
+
+    def shutdown(self, report: Callable[[str], None] | None = None) -> None:
+        """Galileo is closing: deactivate every loaded plugin, telling *report* which one first (UI-050).
+
+        Unlike :meth:`unload` the registries and screens are left alone. A second call does nothing.
+        """
+        for name in list(self._loaded):
+            plugin = self._loaded.pop(name)
+            label = next((text for attr in ("options_label", "panel_label", "dock_label", "dashboard_label")
+                          if (text := getattr(plugin, attr, ""))), name)
+            if report is not None and self._active.get(name, False):
+                report(f"Stopping {label}")
+            try:
+                plugin.deactivate()
+            except Exception:
+                logger.exception("Plugin %r raised during shutdown", name)
+
     def class_names(self, name: str) -> list[str]:
         """Public form of :meth:`_class_names`: the plugin class names behind a manifest name."""
         return self._class_names(name)

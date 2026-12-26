@@ -1043,3 +1043,32 @@ async def test_tc_eqp_090_failed_serial_connect_searches_the_ports(found):
     finally:
         connect_status.remove_listener(said.append)
         srv.close()
+
+
+@pytest.mark.requirement("TC-EQP-MNT-010")
+@pytest.mark.priority("MVP")
+async def test_tc_eqp_mnt_010_slew_right_after_unpark_is_not_refused(server):
+    """EQP-MNT-010: unpark() returns only once the driver has answered, so a slew issued next is accepted."""
+    mount = make(indi.IndiMountAdapter, server, MOUNT)
+    await mount.connect()
+    try:
+        await mount.unpark()
+        await mount.slew_to_coordinates(ra=180.0, dec=45.0)
+        await sent(server, MOUNT, "EQUATORIAL_EOD_COORD", {"RA": "12", "DEC": "45"})
+    finally:
+        await mount.disconnect()
+
+
+@pytest.mark.requirement("TC-EQP-MNT-010")
+@pytest.mark.priority("MVP")
+async def test_tc_eqp_mnt_010_refused_unpark_raises(server):
+    """EQP-MNT-010: an unpark the driver rejects raises with its reason instead of reporting success."""
+    from galileo.exceptions import DeviceError
+    server.refusals["TELESCOPE_PARK"] = "[ERROR] Mount refused to unpark."
+    mount = make(indi.IndiMountAdapter, server, MOUNT)
+    await mount.connect()
+    try:
+        with pytest.raises(DeviceError, match="refused to unpark"):
+            await mount.unpark()
+    finally:
+        await mount.disconnect()

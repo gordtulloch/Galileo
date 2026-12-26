@@ -1,3 +1,67 @@
+# Soak test, 2026-12-25 (macOS)
+
+**Run:** 8 hours, 21:39 on 2026-12-25 to 05:40 on 2026-12-26
+**Result:** no crashes and no hangs, and Galileo quit cleanly. **Imaging ran for only the first 1.7 hours** (565 frames): a fault in the test harness left a safety stop unacknowledged, so every later session was refused. The other 6.3 hours exercised screens, equipment connections and settings. This run is not an 8-hour imaging soak.
+
+## Set-up
+
+| Part | Used |
+|---|---|
+| Galileo | 0.9.13alpha from source (68bfe0f plus uncommitted work in the tree), Python 3.11, macOS, with a throw-away home folder and database |
+| Plugins | All 13, built from current Galileo-Plugins source and installed from zips. WebConnect carried a test-only fix (see below) |
+| INDI server | Started by the INDI Server plugin, simulators only (camera, guide camera, mount, filter wheel, focuser, rotator, roll-off roof, light panel, weather) |
+| Guiding | PHD2 on the same computer, simulator camera and mount |
+| Frames | 1280 x 1024, 16-bit; deleted about two minutes after saving. No screenshots |
+
+## Sessions before the safety stop
+
+| Session | Result | Frames | Minutes |
+|---|---|---|---|
+| LRGB M 81 | Error: autofocus failed | 80 | 46.3 |
+| Short M 52 | Error: guide settle timed out, autofocus failed | 400 | 16.8 |
+| Narrowband NGC 281 | Error: slew refused, mount still parked | 0 | 0.0 |
+| Close roof, Park, Unpark under closed roof | Completed | 0 | |
+| Unpark then slew | Error: slew refused, mount still parked (a deliberate probe) | 0 | 0.0 |
+| Objects NGC 6946 | Completed | 32 | 12.8 |
+| Stop during imaging | Error: slew refused, mount still parked | 0 | 0.0 |
+| Skip test | Completed | 1 | 1.7 |
+| Scheduled | Completed | 5 | 0.2 |
+| Safety stop | Stopped | 47 | 8.6 |
+
+## What ran for the whole 8 hours
+
+Screen tour, theme switching, imaging and mount controls, focus and solve, equipment controls, Library screens, and 25 disconnect and reconnect cycles (camera and guider reconnected every time). WebConnect's web server served its home page when probed by hand.
+
+## Defects found (both fixed after the run, not yet re-soaked)
+
+- **Unpark Mount does not wait for the mount.** The INDI adapter's `unpark()` (`galileo/adapters/indi/mount.py`) sends the command and returns, so a following Slew To can be refused with "The mount is parked". This ended three sessions (one of them the probe). A block in between, such as Cool Camera, hides it only when that block takes a while. Alpaca was not tested.
+- **WebConnect's web server does not start from a clean install.** `webconnect/supervisor.py` (Galileo-Plugins) imports `gevent` before adding the plugin's dependency folder to `sys.path`, in a process started with `-I`. It fails with `ModuleNotFoundError`. Adding the path first fixed it in the test copy.
+
+## Open observations
+
+- **Memory grew steadily:** 816 MB at 1.5 hours, 924 MB at 4 hours, 1,199 MB at 7.6 hours, peak 1,337 MB (resident). That is roughly 60 to 90 MB an hour, mostly with no imaging. Threads (about 97), file descriptors and child-process memory did not grow. The data does not show which action is responsible.
+- **Changing theme freezes the window,** typically 5 to 7 s and up to 39 s. Times crept up from about 4.8 s to 6.6 s during the run, which fits widgets accumulating (some may be the harness's). Other pauses were under 5 s.
+- **Installing plugins can freeze the window** while pip fetches dependencies: 31 s and 48 s in the short trial runs.
+- **Autofocus failed with "HFR curve is inverted"** repeatedly, as in the previous run.
+- **Guide Start timed out once** waiting for PHD2 to settle. Cause not established.
+- **VSTarget's online lookups failed every time:** VSX 504, VizieR 404, AAVSO VSP 403. Not investigated.
+- **The built plugin zips in Galileo-Plugins are older than the source** for allskycam, mobileconnect, nodeconnect, skyshot_solver, vstarget and webconnect.
+
+## Harness faults that limited this run
+
+- The weather rule it saved did not set `safety_related`, so Galileo rightly ignored it. The stop came only after the harness deleted the rule and the default wind rule applied to the reading still showing 40 km/h.
+- It never acknowledged that stop. Galileo correctly refused 259 later session starts, and all 24 later scheduled sessions failed for the same reason.
+- An earlier attempt hung in the harness's own stack dump (`faulthandler.dump_traceback_later`) and was restarted.
+
+## Not covered
+
+- Calibration blocks (flats, darks, meridian flip, binning, stacking, notification, warm-up): their session came after the safety stop.
+- Stopping a session during imaging, and recovery after acknowledging a safety stop.
+- The Guiding screen's buttons after the first pass (unavailable to the harness; cause not established).
+- MobileConnect and NodeConnect connections, real hardware, and services needing an API key.
+
+---
+
 # Overnight imaging soak test
 
 **Run:** 8 hours, 00:41 to 08:43 on 2026-12-20

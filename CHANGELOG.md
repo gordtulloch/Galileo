@@ -12,6 +12,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A slew straight after Unpark Mount is no longer refused as "parked" (INDI mounts, `EQP-MNT-010`).** Unparking returned as soon as the command was sent, so a session's next Slew To could run before the mount had answered. It now waits for the driver, and an unpark the driver rejects is reported as a failure.
+- **WebConnect's web server starts on a clean install** (plugin, in Galileo-Plugins). It imported `gevent` before adding the plugin's dependency folder to the search path. Reinstall the plugin from its rebuilt zip.
+
+### Changed
+
+- **The soak test record has a new run (2026-12-25, macOS)** in [`docs/Soak Test.md`](docs/Soak%20Test.md). It found two unfixed defects (Unpark Mount returns before the mount has unparked; the WebConnect web server cannot import `gevent`) and steady memory growth. Imaging covered only the first 1.7 of 8 hours because of a test-harness fault.
+
+### Fixed
+
 - **Galileo crashed after a plugin was removed.** The help system's look through screen layouts left stale objects behind, so a button could be handed the wrong one as its style when it was repainted. The error then repeated on every repaint, stacking error dialogs until the app segfaulted. The help lookups no longer create those objects, the button painter falls back to the native look if it fails, and only one fatal-error dialog is shown at a time.
 - **INDI Server plugin 0.4.1: the simulators now get the whole star catalog.** 0.4.0 skipped the catalog's two index tables, so `gsc` failed with `regions.bin: No such file or directory`. Download the catalog again after updating.
 - **Galileo could crash (segmentation fault) shortly after a plugin was installed or updated.** Python's garbage collector runs on whichever thread happens to be allocating, and on a background thread it could destroy Qt objects while the screen was still handling an event for them. A live install leaves many such objects behind, but any busy moment could trigger it. The desktop app now collects only on its GUI thread (`galileo/ui/gc_guard.py`).

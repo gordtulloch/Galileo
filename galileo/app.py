@@ -167,20 +167,8 @@ def main() -> None:
         logger.exception("Could not give the hosted engine the desktop's job queue")
 
     exit_code = app.exec()
-    if engine_attachment is not None:
-        try:
-            engine_attachment.close(confirmed=True)       # the desktop's own exit prompts already ran
-        except Exception:
-            logger.exception("The hosted engine did not stop cleanly")
-    # Close Connect Link's listener and loop if it was ever started (LINK-270); pairings are kept.
-    try:
-        from galileo.connect_link.host import shutdown_host
-        shutdown_host()
-    except Exception:
-        logger.exception("Connect Link did not shut down cleanly")
-    # Stop the CPU worker pool (SDD §2.3) now rather than leaving atexit to do it after Qt is gone.
-    from galileo.core.compute import shutdown_cpu_executor
-    shutdown_cpu_executor(wait=False)
+    from galileo.ui.shutdown import shut_down
+    shut_down(window, engine_attachment)          # UI-050: says what is being stopped
     sys.exit(exit_code)
 
 
