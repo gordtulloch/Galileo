@@ -21,7 +21,7 @@ def find_duplicate_hashes() -> list[tuple[str, int]]:
     count = fn.COUNT(fitsFile.fitsFileId)
     query = (
         fitsFile.select(fitsFile.fitsFileHash, count.alias("n"))
-        .where(fitsFile.fitsFileHash.is_null(False))
+        .where(fitsFile.fitsFileHash.is_null(False) & fitsFile.visible())
         .group_by(fitsFile.fitsFileHash)
         .having(count > 1)
         .tuples()
@@ -32,7 +32,8 @@ def find_duplicate_hashes() -> list[tuple[str, int]]:
 def files_with_hash(content_hash: str) -> list[fitsFile]:
     """Every catalogued file with *content_hash*, oldest id first (the one to keep)."""
     return list(
-        fitsFile.select().where(fitsFile.fitsFileHash == content_hash).order_by(fitsFile.fitsFileId)
+        fitsFile.select().where((fitsFile.fitsFileHash == content_hash) & fitsFile.visible())
+        .order_by(fitsFile.fitsFileId)
     )
 
 
@@ -50,7 +51,7 @@ def verify_integrity() -> list[IntegrityProblem]:
     calculator = get_file_hash_calculator()
     problems: list[IntegrityProblem] = []
     query = fitsFile.select().where(
-        fitsFile.fitsFileHash.is_null(False) & (fitsFile.fitsFileSoftDelete != True)
+        fitsFile.fitsFileHash.is_null(False) & (fitsFile.fitsFileHidden != True)
         & (fitsFile.fitsFileLocation == 'local'))          # an On Master frame is deliberately not here
     for record in query:
         path = record.fitsFileName

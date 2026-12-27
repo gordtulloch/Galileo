@@ -5,9 +5,13 @@ A **session** is a set of frames of one object taken on one night with one setup
 
 Sessions are updated automatically after you load or download images. **Right-click** one for the actions below. **Double-click** a session's thumbnail to open its stacked image in your viewer.
 
+## Images
+
+The number of frames in the session that are not hidden. Lights replaced by calibrated copies, frames stacked into a master and frames you deleted are not counted. A session whose frames are all hidden shows **0 (+*n* hidden)**.
+
 ## Regenerate
 
-Rebuilds the sessions. You choose **All Sessions** (clear every session and recreate them from all the files) or **New Only** (only add sessions for files that do not belong to one yet). The steps are: update light sessions, update calibration sessions, link calibration to lights. Session thumbnails are kept, and a session that has a stack but no thumbnail gets one. Master frames stay connected to their sessions, so **View Master** keeps working; ones disconnected by an earlier regeneration are reconnected where their equipment, settings and date identify the session.
+Rebuilds the sessions. You choose **All Sessions** (clear every session and recreate them from all the files, leaving out frames you deleted) or **New Only** (only add sessions for files that do not belong to one yet). The steps are: update light sessions, update calibration sessions, link calibration to lights. Session thumbnails are kept, and a session that has a stack but no thumbnail gets one. Master frames stay connected to their sessions, so **View Master** keeps working; ones disconnected by an earlier regeneration are reconnected where their equipment, settings and date identify the session.
 
 ## Resources
 
@@ -37,7 +41,7 @@ Right-click an object that shows a color image: goes back to each session's own 
 
 ## Calibrate
 
-Right-click menu: calibrates this session's light frames using the master bias, dark and flat frames that match it. It subtracts the dark, or the bias when there is no dark, then divides by the flat. The `cal_…` results take the place of the originals in the Library; the originals stay on disk, unchanged. If the session is already calibrated, the existing `cal_…` files are deleted and replaced with new ones made from the original frames with the masters that match now; if a frame cannot be redone (its original is gone, say), its old file is kept. Frames that were already calibrated when you imported them are left alone. When Siril is in use it does the whole calibration with its own command; it levels the flat by the average of its middle rather than the whole frame's median, so the results can differ by a few percent in overall brightness from Galileo's own. If it cannot calibrate some frames, its reason is shown and you can choose **Try with the internal engine** for those.
+Right-click menu: calibrates this session's light frames using the master bias, dark and flat frames that match it. It subtracts the dark, or the bias when there is no dark, then divides by the flat. Each calibrated frame keeps its original's file name and takes its place; the original is moved, unchanged, to the same place under the repository's `Archive` folder. If the session is already calibrated, the calibrated files are replaced with new ones made from the originals in `Archive` with the masters that match now; if a frame cannot be redone (its original is gone, say), its old file is kept. Frames that were already calibrated when you imported them are left alone. When Siril is in use it does the whole calibration with its own command; it levels the flat by the average of its middle rather than the whole frame's median, so the results can differ by a few percent in overall brightness from Galileo's own. If it cannot calibrate some frames, its reason is shown and you can choose **Try with the internal engine** for those.
 
 ## Stack
 

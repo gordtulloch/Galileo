@@ -20,10 +20,10 @@ keeps the catalog, whichever engine does the arithmetic.
 import os
 import logging
 import hashlib
+import tempfile
 import numpy as np
 from datetime import UTC, datetime
 import time
-import uuid
 from collections.abc import Callable
 from functools import partial
 from astropy.io import fits
@@ -31,6 +31,9 @@ from galileo.processing.types import EngineError, ProcessingJobFailed
 
 from ..models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 from ..models.masters import Masters
+from ..models.source_file import CALIBRATED_FROM, CALIBRATED_WITH
+from . import archive, galuid, lineage
+from .compress_files import get_fits_compressor
 from .utils import (
     fits_image_data as _fits_image_data,
     is_calibrated,
@@ -302,64 +305,143 @@ def _save_with_retries(operation) -> None:
             time.sleep(0.1 * (attempt + 1))
 
 
-def _catalogue_calibrated(record, output_path: str) -> None:
-    """Catalog the calibrated file at *output_path* as its own record and soft-delete *record*, its source. When
-    *record* is itself a calibrated frame that was redone, it is updated in place."""
-    name = normalize_file_path(output_path)
-    now = datetime.now(UTC).replace(tzinfo=None)
-    digest = _file_md5(output_path)
+#: Columns a calibrated frame does not take from its source: they describe the file or its own state.
+_OWN_COLUMNS = frozenset({
+    "fitsFileId", "fitsFileName", "fitsFileHash", "fitsFileOriginalHash", "fitsFileHidden", "fitsFileHiddenReason",
+    "fitsFileCalibrated", "fitsFileCalibrationDate", "fitsFileCloudURL", "fitsFileOriginalFile",
+    "fitsFileOriginalCloudURL", "fitsFileLocation", "fitsFileHolderNode", "fitsFileWCS", "fitsFileCompressed"})
+
+
+def _master_links(masters: dict[str, str | None]) -> list[tuple[str, str]]:
+    """``(ID, path)`` of each cataloged master among the paths that were applied."""
+    links = []
+    for path in filter(None, masters.values()):
+        master = Masters.get_or_none(Masters.master_path == path)
+        if master is not None and master.galuid:
+            links.append((master.galuid, path))
+    return links
+
+
+def _describe_output(output_path: str) -> dict:
+    """The columns that depend on the calibrated file itself."""
+    header = fits.getheader(output_path, 0)
+    return {"fitsFileWCS": galuid.has_wcs(header),
+            "fitsFileCompressed": get_fits_compressor().is_compressed(output_path)}
+
+
+def _plain_name(path: str) -> str:
+    """The calibrated frame's name: the source's, without any external compression suffix."""
+    stem, extension = os.path.splitext(path)
+    return stem if extension.lower() in (".gz", ".xz", ".bz2", ".zip") else path
+
+
+def _verify_output(output_path: str, source_path: str) -> None:
+    """Refuse a calibrated file that cannot be read or is not the shape of its source."""
+    def shape(path):
+        with fits.open(path, memmap=False) as hdul:
+            return next(hdu.data.shape for hdu in hdul if hdu.data is not None)
+
+    made, expected = shape(output_path), shape(source_path)
+    if made[-2:] != expected[-2:]:
+        raise ProcessingJobFailed(f"The calibrated image is {made} but its source is {expected}")
+
+
+def _recalibrated(record, made: str, output: str, masters: dict[str, str | None]) -> None:
+    """Put the redone file *made* in place of the calibrated frame *record*."""
+    galuid.stamp(made, record.fitsFileId, lineage.source_ids(record.fitsFileId, CALIBRATED_FROM))
+    described = _describe_output(made)
+    digest = _file_md5(made)
+    os.replace(made, output)
 
     def write() -> None:
-        existing = FitsFileModel.get_or_none((FitsFileModel.fitsFileName == name)
-                                             & (FitsFileModel.fitsFileSoftDelete == False))
-        if existing is not None:
-            existing.fitsFileCalibrated, existing.fitsFileCalibrationDate = 1, now
-            existing.fitsFileHash = digest
-            existing.save()
-        else:
-            fields = {f: getattr(record, f) for f in (
-                "fitsFileDate", "fitsFileType", "fitsFileStacked", "fitsFileObject", "fitsFileExpTime",
-                "fitsFileXBinning", "fitsFileYBinning", "fitsFileCCDTemp", "fitsFileTelescop", "fitsFileInstrument",
-                "fitsFileGain", "fitsFileOffset", "fitsFileFilter", "fitsFileSession")}
-            FitsFileModel.create(
-                **fields, fitsFileId=str(uuid.uuid4()), fitsFileName=name, fitsFileCalibrated=1,
-                fitsFileHash=digest, fitsFileSoftDelete=False, fitsFileCalibrationDate=now,
-                fitsFileOriginalFile=normalize_file_path(record.fitsFileName),
-                fitsFileOriginalCloudURL=record.fitsFileCloudURL)
-        if record.fitsFileName != name:
-            # An earlier version could flag the original without changing it; it is not calibrated.
-            record.fitsFileCalibrated, record.fitsFileCalibrationDate = 0, None
-            record.fitsFileSoftDelete = True
-            record.save()
+        record.fitsFileCalibrated = 1
+        record.fitsFileCalibrationDate = datetime.now(UTC).replace(tzinfo=None)
+        record.fitsFileHash = digest
+        for column, value in described.items():
+            setattr(record, column, value)
+        record.save()
+        lineage.record(record.fitsFileId, CALIBRATED_WITH, _master_links(masters))
 
     _save_with_retries(write)
+
+
+def _first_calibration(record, made: str, output: str, masters: dict[str, str | None]) -> str:
+    """Move the source *record* to ``Archive``, put the calibrated file *made* under its name and catalog it
+    (LIB-350). Returns the calibrated frame's path. The raw file exists in full at every step."""
+    result_id = galuid.new_id()
+    lineage.stamp_frame(record)
+    galuid.stamp(made, result_id, [record.fitsFileId])
+    digest = _file_md5(made)
+    described = _describe_output(made)
+
+    source = os.path.abspath(record.fitsFileName)
+    hidden_at = archive.unused_path(archive.archive_path(source))
+    if os.path.normcase(output) != os.path.normcase(source):
+        output = archive.unused_path(output)
+    with archive.operation([(source, hidden_at), (made, output)], [made]) as move:
+        move.run()
+
+        def write() -> None:
+            fields = {f: getattr(record, f) for f in FitsFileModel._meta.fields if f not in _OWN_COLUMNS}
+            record.fitsFileName = normalize_file_path(hidden_at)
+            # An earlier version could flag the original without changing it; it is not calibrated.
+            record.fitsFileCalibrated, record.fitsFileCalibrationDate = 0, None
+            record.fitsFileHidden, record.fitsFileHiddenReason = True, 'calibrated'
+            record.save()
+            FitsFileModel.create(
+                **fields, **described, fitsFileId=result_id, fitsFileName=normalize_file_path(output),
+                fitsFileCalibrated=1, fitsFileHash=digest, fitsFileHidden=False,
+                fitsFileCalibrationDate=datetime.now(UTC).replace(tzinfo=None),
+                fitsFileOriginalCloudURL=record.fitsFileCloudURL)
+            lineage.record(result_id, CALIBRATED_FROM, [(record.fitsFileId, output)])
+            lineage.record(result_id, CALIBRATED_WITH, _master_links(masters))
+
+        move.commit(write)
+    return output
 
 
 def calibrate_catalogued_light(record, masters: dict[str, str | None],
                                progress_callback: Callable | None = None) -> dict:
     """Calibrate the cataloged light *record* with *masters* and catalog the result.
 
-    A frame that is already a calibrated copy is redone from its original, never calibrated a second time.
+    The calibrated frame takes the source's name and the source moves to ``Archive``. A frame that is already a
+    calibrated copy is redone from its source, never calibrated a second time.
     """
     from galileo.processing import CalibrationRequest, get_processing_service
 
     source = record.fitsFileName
     if not source:
         return {"error": "The catalog entry has no file"}
-    output = os.path.join(os.path.dirname(source), f"cal_{os.path.basename(source)}")
-    if record.fitsFileOriginalFile and is_calibrated(record):
-        if not os.path.exists(record.fitsFileOriginalFile):
+    output = os.path.abspath(_plain_name(source))
+    redo_from = lineage.calibration_source(record) if is_calibrated(record) else None
+    if redo_from:
+        if not os.path.exists(redo_from):
             return {"error": "The original frame is no longer on disk, so it cannot be calibrated again"}
-        source, output = record.fitsFileOriginalFile, record.fitsFileName
+        source, output = redo_from, os.path.abspath(record.fitsFileName)
 
     try:
-        result = get_processing_service().calibrate_light(CalibrationRequest(
-            light_path=source, output_path=output, dark_master=masters.get("dark"), flat_master=masters.get("flat"),
-            bias_master=masters.get("bias"), flat_dark_master=masters.get("flat_dark")), progress_callback)
+        os.makedirs(os.path.dirname(output), exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=archive.WORK_PREFIX, dir=os.path.dirname(output),
+                                         ignore_cleanup_errors=True) as work:
+            made = os.path.join(work, os.path.basename(output))
+            result = get_processing_service().calibrate_light(CalibrationRequest(
+                light_path=source, output_path=made, dark_master=masters.get("dark"),
+                flat_master=masters.get("flat"), bias_master=masters.get("bias"),
+                flat_dark_master=masters.get("flat_dark")), progress_callback)
+            if not result.get("success"):
+                return result
+            made = result["output_path"]
+            _verify_output(made, source)
+            if redo_from:
+                _recalibrated(record, made, output, masters)
+            else:
+                output = _first_calibration(record, made, output, masters)
+            result["output_path"] = output
     except ProcessingJobFailed as e:
         return {"error": str(e)}             # one frame's failure must not end the session
-    if result.get("success"):
-        _catalogue_calibrated(record, result["output_path"])
+    except (OSError, archive.ArchiveError) as e:
+        logger.exception("Calibrating %s failed; its files are as they were", source)
+        return {"error": str(e)}
     return result
 
 
@@ -394,7 +476,7 @@ def calibrate_session_lights(session_id: str, progress_callback: Callable | None
         # Get light frames from session
         light_files = FitsFileModel.select().where(
             (FitsFileModel.fitsFileSession == session_id) &
-            (FitsFileModel.fitsFileSoftDelete == False) &
+            (FitsFileModel.fitsFileHidden == False) &
             (~FitsFileModel.fitsFileType.contains('BIAS')) &
             (~FitsFileModel.fitsFileType.contains('DARK')) &
             (~FitsFileModel.fitsFileType.contains('FLAT'))
@@ -483,7 +565,7 @@ def get_session_master_frames(session_id: str) -> dict[str, str | None]:
                 (Masters.instrument == criteria.get('instrument')) &
                 (Masters.binning_x == criteria.get('binning_x')) &
                 (Masters.binning_y == criteria.get('binning_y')) &
-                (Masters.soft_delete == False)
+                (Masters.hidden == False)
             )
 
             # Additional criteria for specific master types
@@ -694,7 +776,7 @@ def get_calibration_statistics() -> dict:
         calibration_types = ['BIAS', 'DARK', 'FLAT', 'FLATDARK', 'DARKFLAT']
         all_lights = FitsFileModel.select().where(
             (~FitsFileModel.fitsFileType.in_(calibration_types)) &
-            (FitsFileModel.fitsFileSoftDelete == False)
+            (FitsFileModel.fitsFileHidden == False)
         )
 
         total_lights = all_lights.count()
@@ -702,7 +784,7 @@ def get_calibration_statistics() -> dict:
         # Count calibrated frames
         calibrated_lights = FitsFileModel.select().where(
             (~FitsFileModel.fitsFileType.in_(calibration_types)) &
-            (FitsFileModel.fitsFileSoftDelete == False) &
+            (FitsFileModel.fitsFileHidden == False) &
             (FitsFileModel.fitsFileCalibrated == 1)
         )
 

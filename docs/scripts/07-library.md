@@ -100,11 +100,11 @@ Double-click a frame to open it in your viewer.
 
 ## 8. Deleting safely
 
-> SCREEN: Shift-select several frames, right-click, Delete. Then tick Show Deleted.
+> SCREEN: Shift-select several frames, right-click, Delete. Then tick Show Hidden.
 
 Right-click gives you View and Delete. Select several with Shift or Control and delete them together.
 
-Delete in the Library hides a frame. The file stays on disk. Show Deleted brings them back into view. That's forgiving, but remember it also means deleting here does not free disk space.
+Delete in the Library hides a frame. The file stays on disk. Show Hidden brings them back into view. That's forgiving, but remember it also means deleting here does not free disk space.
 
 > PAUSE: 23
 

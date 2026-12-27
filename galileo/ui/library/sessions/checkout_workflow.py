@@ -63,7 +63,8 @@ def _find_flat_files(session, light_files, *, log_counts: bool = False) -> list:
             & (FitsSessionModel.fitsSessionFilter == filter_name)
         )
         for flat_session in flat_sessions:
-            these_flats = FitsFileModel.select().where(FitsFileModel.fitsFileSession == flat_session.fitsSessionId)
+            these_flats = FitsFileModel.select().where(
+                (FitsFileModel.fitsFileSession == flat_session.fitsSessionId) & FitsFileModel.not_user_hidden())
             flat_files.extend(list(these_flats))
             if log_counts:
                 logger.info(f"Found {these_flats.count()} flat files for filter {filter_name}")
@@ -75,11 +76,13 @@ def _calibration_frames(session, light_files, *, log_counts: bool = False):
     dark_files: Any = []  # a list until the session has darks/bias, then a Peewee query
     bias_files: Any = []
     if session.fitsBiasSession:
-        bias_files = FitsFileModel.select().where(FitsFileModel.fitsFileSession == session.fitsBiasSession)
+        bias_files = FitsFileModel.select().where(
+            (FitsFileModel.fitsFileSession == session.fitsBiasSession) & FitsFileModel.not_user_hidden())
         if log_counts:
             logger.info(f"Found {bias_files.count()} bias files")
     if session.fitsDarkSession:
-        dark_files = FitsFileModel.select().where(FitsFileModel.fitsFileSession == session.fitsDarkSession)
+        dark_files = FitsFileModel.select().where(
+            (FitsFileModel.fitsFileSession == session.fitsDarkSession) & FitsFileModel.not_user_hidden())
         if log_counts:
             logger.info(f"Found {dark_files.count()} dark files")
     return dark_files, bias_files, _find_flat_files(session, light_files, log_counts=log_counts)
@@ -204,9 +207,11 @@ def checkout_single_session(parent: QWidget, item) -> None:
 
         light_files = FitsFileModel.select().where(FitsFileModel.fitsFileSession == session.fitsSessionId)
         if object_name not in _CALIBRATION_OBJECTS:
-            # A soft-deleted light has been replaced by its calibrated copy. (Calibration sessions keep theirs: the
-            # frames are soft-deleted once a master holds them.)
-            light_files = light_files.where(FitsFileModel.fitsFileSoftDelete == False)
+            # A hidden light has been replaced by its calibrated copy, or was hidden by the user.
+            light_files = light_files.where(FitsFileModel.visible())
+        else:
+            # Calibration frames are hidden once a master holds them; only the user's own hiding leaves one out.
+            light_files = light_files.where(FitsFileModel.not_user_hidden())
         lights_calibrated = all(lf.fitsFileCalibrated for lf in light_files)
         is_calibration_session = object_name in _CALIBRATION_OBJECTS
 
@@ -313,7 +318,9 @@ def _checkout_one_of_many(session_item, checkout_dir: str, dirs: dict[str, str |
 
     light_files = FitsFileModel.select().where(FitsFileModel.fitsFileSession == session.fitsSessionId)
     if object_name not in _CALIBRATION_OBJECTS:
-        light_files = light_files.where(FitsFileModel.fitsFileSoftDelete == False)
+        light_files = light_files.where(FitsFileModel.visible())
+    else:
+        light_files = light_files.where(FitsFileModel.not_user_hidden())
     lights_calibrated = all(lf.fitsFileCalibrated for lf in light_files)
     dark_files, bias_files, flat_files = _calibration_frames(session, light_files)
 

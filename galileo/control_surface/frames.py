@@ -180,7 +180,7 @@ def recent_library_frames(limit: int = 30) -> list[dict[str, Any]]:
     from galileo.library.models.base import db
     from galileo.library.models.fits_file import fitsFile
     db.connect(reuse_if_open=True)
-    rows = (fitsFile.select().where((fitsFile.fitsFileSoftDelete == False) | (fitsFile.fitsFileSoftDelete.is_null()))
+    rows = (fitsFile.select().where((fitsFile.fitsFileHidden == False) | (fitsFile.fitsFileHidden.is_null()))
             .order_by(fitsFile.fitsFileDate.desc(), fitsFile.fitsFileId.desc()).limit(max(1, min(RECENT_MAX, limit))))
     return [{"id": r.fitsFileId, "name": Path(r.fitsFileName or "").name, "object": r.fitsFileObject or "",
              "type": r.fitsFileType or "", "filter": r.fitsFileFilter or "", "exposure": r.fitsFileExpTime or "",

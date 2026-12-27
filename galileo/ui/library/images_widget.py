@@ -12,6 +12,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QWidget, QVBoxLayout, QLabel, 
 from PySide6.QtGui import QTextCursor
 
 from galileo.ui.screen_fit import WrapLayout
+from galileo.library.core import archive, lineage
+from galileo.library.models.fits_file import HIDDEN_BY_USER
+from galileo.library.models.source_file import CALIBRATED_FROM
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 from ._worker import run_in_worker
 from .download_dialog import SmartTelescopeDownloadDialog
@@ -19,6 +22,25 @@ from galileo.library.config import load_config as load_library_config, save_conf
 from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
+
+
+def _hidden_among(filenames) -> list[str]:
+    """Those of *filenames* whose frame is hidden."""
+    return [r.fitsFileName for r in FitsFileModel.select(FitsFileModel.fitsFileName).where(
+        FitsFileModel.fitsFileName.in_(list(filenames)) & (FitsFileModel.fitsFileHidden == True))]
+
+
+def _hidden_original(record):
+    """The hidden source of the calibrated frame *record*, or ``None``."""
+    if record is None:
+        return None
+    for source_id in lineage.source_ids(record.fitsFileId, CALIBRATED_FROM):
+        source = FitsFileModel.get_or_none((FitsFileModel.fitsFileId == source_id)
+                                           & (FitsFileModel.fitsFileHidden == True))
+        if source is not None:
+            return source
+    return None
+
 
 class ImagesWidget(QWidget):
     """
@@ -66,7 +88,7 @@ class ImagesWidget(QWidget):
     def _catalog_signature():
         """A cheap fingerprint of the catalog: total and soft-deleted row counts."""
         total = FitsFileModel.select().count()
-        deleted = FitsFileModel.select().where(FitsFileModel.fitsFileSoftDelete == True).count()
+        deleted = FitsFileModel.select().where(FitsFileModel.fitsFileHidden == True).count()
         return total, deleted
 
     def setup_icons(self):
@@ -137,10 +159,10 @@ class ImagesWidget(QWidget):
         self.frame_filter_combo.addItems(["Light Frames Only", "All Frames", "Calibration Frames Only"])
         self.frame_filter_combo.setCurrentText("Light Frames Only")
 
-        # Add Show Deleted checkbox
-        self.show_deleted_checkbox = QCheckBox("Show Deleted")
-        self.show_deleted_checkbox.setToolTip("Show or hide soft-deleted frames")
-        self.show_deleted_checkbox.setChecked(False)
+        # Add Show Hidden checkbox
+        self.show_hidden_checkbox = QCheckBox("Show Hidden")
+        self.show_hidden_checkbox.setToolTip("Include hidden frames in the list")
+        self.show_hidden_checkbox.setChecked(False)
 
         controls_layout.addWidget(self.regenerate_button)
         controls_layout.addWidget(self.load_new_button)
@@ -150,7 +172,7 @@ class ImagesWidget(QWidget):
         controls_layout.addWidget(self.clear_search_button)
         controls_layout.addGroup(sort_label, self.sort_combo)
         controls_layout.addGroup(filter_label, self.frame_filter_combo)
-        controls_layout.addWidget(self.show_deleted_checkbox)
+        controls_layout.addWidget(self.show_hidden_checkbox)
         controls_layout.addStretch()
 
         # File list
@@ -187,7 +209,7 @@ class ImagesWidget(QWidget):
         self.clear_search_button.clicked.connect(self.clear_search)
         self.sort_combo.currentTextChanged.connect(self.load_fits_data)
         self.frame_filter_combo.currentTextChanged.connect(self.load_fits_data)
-        self.show_deleted_checkbox.stateChanged.connect(self.load_fits_data)
+        self.show_hidden_checkbox.stateChanged.connect(self.load_fits_data)
         self.file_tree.itemDoubleClicked.connect(self.on_item_double_clicked)
 
     # ...existing code for other methods...
@@ -201,7 +223,7 @@ class ImagesWidget(QWidget):
         self.file_tree.setColumnHidden(4, sort_method == "Filter")
 
         # Read the controls here, on the UI thread; the worker only sees plain values.
-        show_deleted = self.show_deleted_checkbox.isChecked()
+        show_hidden = self.show_hidden_checkbox.isChecked()
         frame_filter = self.frame_filter_combo.currentText()
         search_term = self.search_term
 
@@ -212,7 +234,7 @@ class ImagesWidget(QWidget):
 
         def query():
             signature = self._safe_signature()
-            return signature, self._query_groups(sort_method, show_deleted, frame_filter, search_term)
+            return signature, self._query_groups(sort_method, show_hidden, frame_filter, search_term)
 
         def done(result):
             if generation != self._load_generation:
@@ -238,11 +260,11 @@ class ImagesWidget(QWidget):
             return None
 
     @staticmethod
-    def _files_query(show_deleted, frame_filter, search_term):
+    def _files_query(show_hidden, frame_filter, search_term):
         """The catalog query for the given filter settings (pure; safe on any thread)."""
         query = FitsFileModel.select()
-        if not show_deleted:
-            query = query.where((FitsFileModel.fitsFileSoftDelete == False) | (FitsFileModel.fitsFileSoftDelete.is_null()))
+        if not show_hidden:
+            query = query.where((FitsFileModel.fitsFileHidden == False) | (FitsFileModel.fitsFileHidden.is_null()))
         if frame_filter == "Light Frames Only":
             query = query.where(FitsFileModel.fitsFileType.contains('Light'))
         elif frame_filter == "Calibration Frames Only":
@@ -257,19 +279,19 @@ class ImagesWidget(QWidget):
 
     def _get_fits_files_query(self, include_search=True):
         """The query for the current frame filter, deleted toggle and (optionally) search term."""
-        return self._files_query(self.show_deleted_checkbox.isChecked(),
+        return self._files_query(self.show_hidden_checkbox.isChecked(),
                                  self.frame_filter_combo.currentText(),
                                  self.search_term if include_search else "")
 
     @classmethod
-    def _query_groups(cls, sort_method, show_deleted, frame_filter, search_term):
+    def _query_groups(cls, sort_method, show_hidden, frame_filter, search_term):
         """One query, grouped in Python: ``[(heading, [row, ...]), ...]`` in display order.
 
         A row is a plain tuple ``(object, type, date, exptime, filter, telescope, instrument,
         ccdtemp, filename, cloud_url, frame_id, location)``. (The earlier code ran one query per group.)"""
         from peewee import fn
         M = FitsFileModel
-        query = cls._files_query(show_deleted, frame_filter, search_term)
+        query = cls._files_query(show_hidden, frame_filter, search_term)
         cols = (M.fitsFileObject, M.fitsFileType, M.fitsFileDate, M.fitsFileExpTime, M.fitsFileFilter,
                 M.fitsFileTelescop, M.fitsFileInstrument, M.fitsFileCCDTemp, M.fitsFileName, M.fitsFileCloudURL,
                 M.fitsFileId, M.fitsFileLocation)
@@ -354,11 +376,18 @@ class ImagesWidget(QWidget):
             multi_delete.setToolTip("Delete the selected files")
             multi_hard = multi_menu.addAction(f"Hard Delete ({len(files)} files)")
             multi_hard.setToolTip("Permanently delete the selected files from disk")
+            multi_restore = None
+            hidden = _hidden_among(files)
+            if hidden:
+                multi_restore = multi_menu.addAction(f"Restore ({len(hidden)} files)")
+                multi_restore.setToolTip("Show these hidden frames again and move them back out of Archive")
             chosen = multi_menu.exec(self.file_tree.mapToGlobal(position))
             if chosen == multi_delete:
                 self._delete_files(files)
             elif chosen == multi_hard:
                 self._hard_delete_files(files)
+            elif multi_restore and chosen == multi_restore:
+                self._restore_files(hidden)
             return
 
         sort_mode = (self.sort_combo.currentText() or "").strip()
@@ -394,6 +423,7 @@ class ImagesWidget(QWidget):
         view_action = None
         delete_action = None
         hard_delete_action = None
+        restore_action = None
         retrieve_action = None
         frame_id = item.data(0, Qt.ItemDataRole.UserRole) if item.parent() is not None else None
         on_master = item.parent() is not None and item.data(8, Qt.ItemDataRole.UserRole) == "on_master"
@@ -407,7 +437,10 @@ class ImagesWidget(QWidget):
 
             # Add Delete action
             delete_action = context_menu.addAction("Delete")
-            delete_action.setToolTip("Hide this frame; the file stays on disk")
+            delete_action.setToolTip("Hide this frame; the file moves to the Archive folder")
+            if _hidden_among([filename]):
+                restore_action = context_menu.addAction("Restore")
+                restore_action.setToolTip("Show this hidden frame again and move it back out of Archive")
 
             hard_delete_action = context_menu.addAction("Hard Delete")
             hard_delete_action.setToolTip("Permanently delete the file from disk")
@@ -432,6 +465,8 @@ class ImagesWidget(QWidget):
             self._view_file(filename)
             return
 
+        if restore_action and action == restore_action:
+            self._restore_files([filename])
         if delete_action and action == delete_action:
             self._delete_file(filename)
             return
@@ -512,11 +547,8 @@ class ImagesWidget(QWidget):
                 if not reply:
                     return
 
-            updated = (FitsFileModel
-                       .update(fitsFileSoftDelete=True)
-                       .where(FitsFileModel.fitsFileName.in_(list(filenames)))
-                       .execute())
-            logger.info("Soft-deleted %d of %d selected files", updated, len(filenames))
+            updated = archive.hide_paths(filenames, HIDDEN_BY_USER)
+            logger.info("Hid %d of %d selected files", updated, len(filenames))
             self.load_fits_data()
             if updated < len(filenames):
                 QMessageBox.warning(self, "Delete",
@@ -542,7 +574,10 @@ class ImagesWidget(QWidget):
             return
 
         failed = []
+        originals = []
         for filename in filenames:
+            record = FitsFileModel.get_or_none(FitsFileModel.fitsFileName == filename)
+            originals += [r for r in [_hidden_original(record)] if r is not None]
             try:
                 # A file already gone from disk still has its record removed.
                 with contextlib.suppress(FileNotFoundError):
@@ -552,10 +587,35 @@ class ImagesWidget(QWidget):
             except Exception as e:
                 logger.exception("Error hard-deleting %s", filename)
                 failed.append(f"{os.path.basename(filename)}: {e}")
+        originals = [r for r in originals if archive.calibrated_copy(r) is None]
+        if originals and QMessageBox.question(
+                self, "Hard Delete",
+                f"Show the uncalibrated original{'' if len(originals) == 1 else 's'} of the deleted calibrated "
+                f"frame{'' if len(originals) == 1 else 's'} again?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes:
+            self._restore_files([r.fitsFileName for r in originals], reload=False)
         self.load_fits_data()
         if failed:
             QMessageBox.critical(self, "Hard Delete",
                                  "These files could not be deleted:\n\n" + "\n".join(failed[:10]))
+
+    def _restore_files(self, filenames, reload: bool = True):
+        """Make hidden frames visible again, moving them back out of Archive (LIB-350)."""
+        failed = []
+        for filename in filenames:
+            record = FitsFileModel.get_or_none(FitsFileModel.fitsFileName == filename)
+            if record is None or not record.fitsFileHidden:
+                continue
+            try:
+                archive.restore(record)
+            except archive.ArchiveError as e:
+                logger.exception("Error restoring %s", filename)
+                failed.append(str(e))
+        if reload:
+            self.load_fits_data()
+        if failed:
+            QMessageBox.critical(self, "Restore", "\n".join(failed[:10]))
 
     def _delete_file(self, filename):
         """Delete file from disk"""
@@ -583,13 +643,10 @@ class ImagesWidget(QWidget):
                     return
             # If warnings are suppressed, proceed directly without confirmation
 
-            # Soft-delete the file (mark as deleted in database, don't remove from disk)
+            # Hide the frame: its file moves to Archive (LIB-350)
             try:
                 # Update the database record to mark as soft-deleted
-                update_count = (FitsFileModel
-                               .update(fitsFileSoftDelete=True)
-                               .where(FitsFileModel.fitsFileName == filename)
-                               .execute())
+                update_count = archive.hide_paths([filename], HIDDEN_BY_USER)
 
                 if update_count > 0:
                     logger.info(f"Soft-deleted file in database: {filename}")
@@ -601,8 +658,8 @@ class ImagesWidget(QWidget):
                     if not config.getboolean('DEFAULT', 'suppress_delete_warnings', fallback=False):
                         QMessageBox.information(self, "File Soft-Deleted",
                                               f"File marked as deleted:\n{os.path.basename(filename)}\n\n"
-                                              f"The file remains on disk but is hidden from view.\n"
-                                              f"Check 'Show Deleted' to see it again.")
+                                              f"The file is hidden and has moved to the Archive folder.\n"
+                                              f"Check 'Show Hidden' to see it again.")
                     logger.info(f"Successfully soft-deleted file: {filename}")
                 else:
                     logger.warning(f"File not found in database: {filename}")
@@ -633,7 +690,7 @@ class ImagesWidget(QWidget):
         # Message label
         subject = ("this file" if count == 1 else f"these {count} files")
         shown = os.path.basename(filename) if count == 1 else f"{count} selected files"
-        message = QLabel(f"Are you sure you want to delete {subject}?\n\n{shown}\n\nThe file will be marked as deleted but will remain on disk.\nYou can view deleted files using the 'Show Deleted' checkbox.")
+        message = QLabel(f"Are you sure you want to delete {subject}?\n\n{shown}\n\nThe file will be hidden and moved to the repository's Archive folder, not removed.\nYou can view deleted files using the 'Show Hidden' checkbox.")
         message.setWordWrap(True)
         layout.addWidget(message)
 
@@ -899,9 +956,9 @@ class ImagesWidget(QWidget):
             # Show information dialog first
             info_msg = ("This function will synchronize the repository database with existing files.\n\n"
                        "This operation will:\n"
-                       "• Clear the current database\n"
-                       "• Scan your repository directory for FITS files\n"
-                       "• Update the database with file information\n"
+                       "• Scan your repository directory for FITS files, except the Archive folder\n"
+                       "• Add files that are new and update those that have changed or moved\n"
+                       "• Keep every existing record, including hidden frames, notes and sessions\n"
                        "• Will NOT move or rename any files\n\n"
                        "Do you want to continue?")
 
@@ -914,23 +971,6 @@ class ImagesWidget(QWidget):
             )
 
             if reply != QMessageBox.Ok:
-                return
-
-            # Clear repository first before syncing
-            try:
-                # Clear the tree widget
-                self.file_tree.clear()
-
-                # Delete all fitsSession records from the database
-                deleted_sessions = FitsSessionModel.delete().execute()
-
-                # Delete all fitsFile records from the database
-                deleted_files = FitsFileModel.delete().execute()
-
-                logger.info(f"Cleared repository before sync: {deleted_sessions} sessions, {deleted_files} files")
-            except Exception as e:
-                logger.exception("Error clearing repository before sync")
-                QMessageBox.warning(self, "Error", f"Failed to clear repository before sync: {e}")
                 return
 
             progress_dialog = None
@@ -1025,7 +1065,8 @@ class ImagesWidget(QWidget):
             result = fits_processor.registerFitsImages(
                 moveFiles=False,
                 progress_callback=update_progress,
-                source_folder=fits_processor.repoFolder
+                source_folder=fits_processor.repoFolder,
+                refresh=True
             )
 
             # Handle the new tuple return format (registered_files, duplicate_count)
@@ -1039,6 +1080,12 @@ class ImagesWidget(QWidget):
             # Close progress dialog
             if progress_dialog:
                 progress_dialog.close()
+
+            missing = fits_processor.missingFiles()
+            missing_note = (f"\n\n{missing} catalogued file(s) could not be found. Their records have been kept."
+                            if missing else "")
+            if missing:
+                logger.warning("%d catalogued file(s) were not found on disk; their records were kept", missing)
 
             # Check if operation was cancelled or completed normally
             if was_cancelled:
@@ -1059,9 +1106,9 @@ class ImagesWidget(QWidget):
                 logger.info("No FITS files found to process")
             else:
                 if duplicate_count > 0:
-                    QMessageBox.information(self, "Success", f"Repository synchronization completed successfully! Processed {len(registered_files)} files, skipped {duplicate_count} duplicates.")
+                    QMessageBox.information(self, "Success", f"Repository synchronization completed successfully! Processed {len(registered_files)} files, skipped {duplicate_count} duplicates.{missing_note}")
                 else:
-                    QMessageBox.information(self, "Success", f"Repository synchronization completed successfully! Processed {len(registered_files)} files.")
+                    QMessageBox.information(self, "Success", f"Repository synchronization completed successfully! Processed {len(registered_files)} files.{missing_note}")
                 self.load_fits_data()  # Refresh the display
                 logger.info("Repository synchronization completed successfully")
 

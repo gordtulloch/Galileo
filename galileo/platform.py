@@ -8,6 +8,7 @@ All platform-specific code is isolated here per NFR-PORT-010.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -106,3 +107,29 @@ def power_command(action: str) -> list[str]:
         # System Events asks the logged-in user's session, so it needs no root and lets apps close cleanly.
         return ["osascript", "-e", f'tell application "System Events" to {"restart" if action == "restart" else "shut down"}']
     return ["systemctl", "reboot" if action == "restart" else "poweroff"]
+
+
+def process_alive(pid: int) -> bool:
+    """Whether a process with *pid* is running. (``os.kill(pid, 0)`` cannot be used on Windows: it ends it.)"""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        query_limited, still_active = 0x1000, 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(query_limited, False, pid)
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True

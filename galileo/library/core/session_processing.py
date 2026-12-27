@@ -19,6 +19,13 @@ from .utils import exposures_match
 logger = logging.getLogger(__name__)
 
 
+def _same_or_unrecorded(field, value):
+    """Gain/offset match: equal, or not recorded on one side (sessions made before they were read, LIB-340)."""
+    if value is None:
+        return field.is_null() | field.is_null(False)
+    return (field == value) | field.is_null()
+
+
 class SessionProcessor:
     """
     Handles FITS file session processing operations including session creation and linking.
@@ -45,7 +52,8 @@ class SessionProcessor:
         # Query for all fits files that are not assigned to a session, sort by object, date, filter
         unassigned_files = FitsFileModel.select().where(
             FitsFileModel.fitsFileSession.is_null(True),
-            FitsFileModel.fitsFileType.contains("Light")
+            FitsFileModel.fitsFileType.contains("Light"),
+            FitsFileModel.not_user_hidden()
         ).order_by(
             FitsFileModel.fitsFileObject,
             FitsFileModel.fitsFileDate,
@@ -139,7 +147,7 @@ class SessionProcessor:
             try:
                 # Get all files in this session with quality metrics
                 session_files = FitsFileModel.select().where(
-                    FitsFileModel.fitsFileSession == session_id
+                    (FitsFileModel.fitsFileSession == session_id) & FitsFileModel.not_user_hidden()
                 )
 
                 # Collect quality metrics
@@ -337,7 +345,8 @@ class SessionProcessor:
         # Order by telescope, instrument, date, then binning so grouping is stable
         unassignedBiases = FitsFileModel.select().where(
             FitsFileModel.fitsFileSession.is_null(True),
-            FitsFileModel.fitsFileType.contains("BIAS")
+            FitsFileModel.fitsFileType.contains("BIAS"),
+            FitsFileModel.not_user_hidden()
         ).order_by(
             FitsFileModel.fitsFileTelescop,
             FitsFileModel.fitsFileInstrument,
@@ -350,7 +359,8 @@ class SessionProcessor:
         unassignedDarks = FitsFileModel.select().where(
             FitsFileModel.fitsFileSession.is_null(True),
             FitsFileModel.fitsFileType.contains("DARK"),
-            ~FitsFileModel.fitsFileType.contains("FLAT")
+            ~FitsFileModel.fitsFileType.contains("FLAT"),
+            FitsFileModel.not_user_hidden()
         ).order_by(
             FitsFileModel.fitsFileTelescop,
             FitsFileModel.fitsFileInstrument,
@@ -364,7 +374,8 @@ class SessionProcessor:
         unassignedFlats = FitsFileModel.select().where(
             FitsFileModel.fitsFileSession.is_null(True),
             FitsFileModel.fitsFileType.contains("FLAT"),
-            ~FitsFileModel.fitsFileType.contains("DARK")
+            ~FitsFileModel.fitsFileType.contains("DARK"),
+            FitsFileModel.not_user_hidden()
         ).order_by(
             FitsFileModel.fitsFileTelescop,
             FitsFileModel.fitsFileInstrument,
@@ -378,7 +389,8 @@ class SessionProcessor:
         unassignedFlatDarks = FitsFileModel.select().where(
             FitsFileModel.fitsFileSession.is_null(True),
             FitsFileModel.fitsFileType.contains("FLAT"),
-            FitsFileModel.fitsFileType.contains("DARK")
+            FitsFileModel.fitsFileType.contains("DARK"),
+            FitsFileModel.not_user_hidden()
         ).order_by(
             FitsFileModel.fitsFileTelescop,
             FitsFileModel.fitsFileInstrument,
@@ -742,8 +754,8 @@ class SessionProcessor:
                                          fitsSessionModel.fitsSessionDate <= light_session.fitsSessionDate,
                                          fitsSessionModel.fitsSessionBinningX == light_x_binning,
                                          fitsSessionModel.fitsSessionBinningY == light_y_binning,
-                                         fitsSessionModel.fitsSessionGain == light_gain,
-                                         fitsSessionModel.fitsSessionOffset == light_offset)
+                                         _same_or_unrecorded(fitsSessionModel.fitsSessionGain, light_gain),
+                                         _same_or_unrecorded(fitsSessionModel.fitsSessionOffset, light_offset))
                                    .order_by(fitsSessionModel.fitsSessionDate.desc())
                                    .first())
 
@@ -775,8 +787,8 @@ class SessionProcessor:
                                          fitsSessionModel.fitsSessionBinningX == light_x_binning,
                                          fitsSessionModel.fitsSessionBinningY == light_y_binning,
                                          fitsSessionModel.fitsSessionFilter == light_filter,
-                                         fitsSessionModel.fitsSessionGain == light_gain,
-                                         fitsSessionModel.fitsSessionOffset == light_offset)
+                                         _same_or_unrecorded(fitsSessionModel.fitsSessionGain, light_gain),
+                                         _same_or_unrecorded(fitsSessionModel.fitsSessionOffset, light_offset))
                                    .order_by(fitsSessionModel.fitsSessionDate.desc())
                                    .first())
 
@@ -847,8 +859,8 @@ class SessionProcessor:
                 fitsSessionModel.fitsSessionDate <= target_session.fitsSessionDate,
                 fitsSessionModel.fitsSessionBinningX == target_session.fitsSessionBinningX,
                 fitsSessionModel.fitsSessionBinningY == target_session.fitsSessionBinningY,
-                fitsSessionModel.fitsSessionGain == target_session.fitsSessionGain,
-                fitsSessionModel.fitsSessionOffset == target_session.fitsSessionOffset
+                _same_or_unrecorded(fitsSessionModel.fitsSessionGain, target_session.fitsSessionGain),
+                _same_or_unrecorded(fitsSessionModel.fitsSessionOffset, target_session.fitsSessionOffset)
             )
             .order_by(fitsSessionModel.fitsSessionDate.desc())
         )

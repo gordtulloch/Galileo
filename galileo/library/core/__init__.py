@@ -28,6 +28,7 @@ from .enhanced_quality import EnhancedQualityAnalyzer
 from .repository import RepositoryManager
 from .master_manager import MasterFrameManager, get_master_manager
 from .compress_files import get_fits_compressor, compress_fits_file, is_compression_enabled
+from .utils import skip_archive
 from .session_processing import SessionProcessor
 from .utils import (
     normalize_file_path,
@@ -86,9 +87,9 @@ class fitsProcessing:
         return self.file_processor.calculateFileHash(filePath)
 
     def registerFitsImage(self, root: str, file: str, moveFiles: bool,
-                          precalibrated: bool = False) -> str | Literal[False]:
+                          precalibrated: bool = False, refresh: bool = False) -> str | Literal[False]:
         """Register FITS image - original signature from astrofiler_file (+ *precalibrated*)."""
-        return self.file_processor.registerFitsImage(root, file, moveFiles, precalibrated)
+        return self.file_processor.registerFitsImage(root, file, moveFiles, precalibrated, refresh)
 
     def registerMasters(
         self,
@@ -149,12 +150,14 @@ class fitsProcessing:
         try:
             registered = self.registerFitsImages(
                 moveFiles=False, progress_callback=progress_callback, source_folder=folder,
-                recursive=scan_subdirectories,
+                recursive=scan_subdirectories, refresh=True,
             ) or []
         except Exception as exc:
             errors.append(f"Registering images failed: {exc}")
 
-        calibrated = [p for p in registered if os.path.basename(str(p)).lower().startswith("cal_")]
+        calibrated = [r for r in fitsFile.select(fitsFile.fitsFileName).where(fitsFile.fitsFileCalibrated == 1)
+                      if os.path.normcase(os.path.abspath(r.fitsFileName or "")) in
+                      {os.path.normcase(os.path.abspath(str(p))) for p in registered}]
         return {
             "summary": {
                 "total_files_processed": len(master_ids) + len(registered),
@@ -165,8 +168,21 @@ class fitsProcessing:
             "errors": errors,
         }
 
-    def registerFitsImages(self, moveFiles=True, progress_callback=None, source_folder=None, recursive=True):
-        """Register multiple FITS images from source folder (sub-folders too unless *recursive* is False)."""
+    def missingFiles(self) -> int:
+        """Visible frames held on this node whose file is no longer where the catalog says. Regenerate keeps
+        their records (LIB-330), so this is how they are reported."""
+        from galileo.library.models import fitsFile
+
+        rows = fitsFile.select(fitsFile.fitsFileName, fitsFile.fitsFileLocation).where(fitsFile.visible())
+        return sum(1 for r in rows if (r.fitsFileLocation or "local") == "local"
+                   and r.fitsFileName and not os.path.exists(r.fitsFileName))
+
+    def registerFitsImages(self, moveFiles=True, progress_callback=None, source_folder=None, recursive=True,
+                           refresh=False):
+        """Register multiple FITS images from source folder (sub-folders too unless *recursive* is False).
+
+        With *refresh* (a repository re-scan) the catalog is brought up to date with the files: see
+        ``submitFileToDB``. The repository's Archive folder is never entered."""
         import os
         processed_files = []
 
@@ -191,6 +207,7 @@ class fitsProcessing:
                 return False
 
         for root, dirs, files in os.walk(scan_folder):
+            skip_archive(root, dirs, self.repoFolder)
             if not recursive:
                 dirs[:] = []
             for file in files:
@@ -203,6 +220,7 @@ class fitsProcessing:
 
         current_file = 0
         for root, dirs, files in os.walk(scan_folder):
+            skip_archive(root, dirs, self.repoFolder)
             if not recursive:
                 dirs[:] = []
             for file in files:
@@ -213,7 +231,8 @@ class fitsProcessing:
                         continue
                     current_file += 1
                     try:
-                        result = self.registerFitsImage(root, file, moveFiles)
+                        result = (self.registerFitsImage(root, file, moveFiles, refresh=True) if refresh
+                                  else self.registerFitsImage(root, file, moveFiles))
                         if result:  # If registration was successful
                             processed_files.append(file_path)
                         # Call with expected signature: current, total, filename

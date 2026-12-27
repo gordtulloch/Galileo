@@ -10,10 +10,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-*Two tests that had fallen behind earlier changes (auto-calibration result status, guiding notice signature) are corrected; no change to the application.*
+*Two tests that had fallen behind earlier changes (auto-calibration result status, guiding notice signature) are corrected; no change to the application.* *A register-existing test now marks its sample calibrated frame in the header, as Galileo does.*
 
 ### Added
 
+- **The wiki's Imaging article now explains how to stretch an image**: the quick slider, setting the points by hand, colour frames, reading the histogram for exposure, and Set Stretch in the Library. The control-by-control reference stays in the built-in help.
+- **Restore on Library > Images** (`LIB-350`): right-click a hidden frame to show it again and move it back.
+- **Every file in the Library now has a permanent ID in its header** (`LIB-340`), and calibrated frames and masters record which frames they were made from, both in their headers and in a new `sourceFiles` table. Adding the ID rewrites the file's header once (never the image); it is done on a copy that is checked before it replaces the original. **Recreate Master** now finds its frames by these links. Files already cataloged get their ID when they are next calibrated or stacked.
+- **The Library records why a frame is hidden** (`LIB-320`): deleted by you, replaced by a calibrated copy, or stacked into a master. Frames hidden before this have no reason recorded and are treated as before; if a calibration frame you deleted earlier should stay out of masters, turn on **Show Hidden** and delete it again.
+- **A plan for reworking calibration file handling**, in [`docs/Calibration Update.md`](docs/Calibration%20Update.md). It covers hidden source frames, the `Archive` folder, source-to-result lineage and a Regenerate that keeps the catalog. Phase 1 of it is in this release; the rest is still a proposal.
 - **LRGB and SHO color images from Library > Sessions** (`LIB-310`). Right-click an object and choose **LRGB Color Image** or **SHO Color Image**: each filter is stacked from its subs and Siril aligns and combines them. The color thumbnail replaces the component sessions' thumbnails, spanning their rows. Needs Siril; an LRGB image is colour calibrated when it can be plate solved.
 - **Right-click a row on Library > Masters and choose View** to open the master in your FITS viewer (`LIB-240`).
 - **Master details can be corrected on Library > Masters** (`LIB-300`). Click a type, telescope, camera, filter, exposure, binning, temperature, gain, offset or frame count and type the right value; it is saved to the file's FITS header and the Library. Recreating the master keeps the correction. Double-click now opens the viewer only on the Created and File columns. When masters are imported or rescanned, a header naming the master type now takes precedence over the file name.
@@ -22,6 +27,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Hidden frames are moved to the repository's `Archive` folder** (`LIB-350`), whether you deleted them, calibration replaced them or a master holds them. The files are not rewritten. Moves never overwrite, and one interrupted part-way is undone the next time Galileo starts.
+- **Calibrated frames keep their original file name** instead of gaining `cal_`; the original is in `Archive`. Scripts that look for `cal_` files will not find new ones. Frames calibrated earlier are not renamed.
+- **`PROC-110` is narrowed:** an original's pixels and capture headers are never changed, but Galileo writes its permanent ID into the header once, when the file is cataloged.
+- **"Soft delete" is now "hidden" in the database** (`fitsFile.fitsFileHidden`, `Masters.hidden`). The database is upgraded at start-up and AstroFiler can no longer use it afterwards, so back it up first. **Reinstall the VSTarget plugin** from its new zip: older copies still use the old name.
+- **The Show Deleted checkbox on Library > Images is now Show Hidden.** Such frames are only hidden, never removed from disk, so the old name was misleading. The **Delete** action keeps its name for now.
 - **Library > Sessions has a little more space between the thumbnails and the dates.**
 - **The version number is now 0.9.14alpha.**
 - **Siril now does all of light calibration** when it is in use, with its own `calibrate` command; before, Galileo prepared the flat and Siril only did the subtraction and division. Siril levels the flat by the average of its middle, not the whole frame's median, so calibrated frames can differ by a few percent in overall brightness from Galileo's own engine and from frames calibrated earlier. Recalibrate a session if you want all its frames on one scale. Galileo still chooses the masters, and Siril is self-tested again on first start.
@@ -50,6 +60,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Gain, offset and observer were never read into the Library** although sessions are grouped by gain and offset. New files record them, and **Regenerate** fills them in for files already cataloged.
+- **Session frame counts no longer include hidden frames** (`LIB-320`), so a calibrated session is not counted twice. A session whose frames are all hidden shows `0 (+n hidden)`. Session file lists and check-out leave hidden lights out too.
+- **Regenerate no longer empties the catalog** (`LIB-330`). It used to delete every record and rescan, which brought hidden frames back, lost notes and links to original frames, and dropped frames held only on the Master. It now adds new files, updates changed and moved ones, keeps every record, says how many files it could not find, and does not scan the repository's `Archive` folder. `galileo-sync-repo --clear` is ignored with a warning.
+- **Frames you deleted are no longer stacked into masters** or grouped into new sessions.
 - **Stacks of different filters no longer overwrite each other.** A stack made on Library > Sessions was named after the object and date only, so each filter of a night replaced the last one's file, and **Set Stretch** or **Regenerate Thumbnail** could use another filter's stack. Names now include the filter, such as `stack_IC_342_Red_2026-12-26.fits` (the stacking commands too). Existing stacks keep their names; stack again any filter whose file was overwritten.
 - **Dry run and Force can be ticked for All on the Calibration screen.** Both were greyed out for the default operation because the command ignored them; `--operation all` now honours them. A dry run leaves out the quality assessment, which saves its results.
 - **Flat correction works with imported master flats that are already calibrated.** Calibration took the bias or flat-dark off any master flat Galileo had not made itself, so a flat normalised to about 1 went negative and was skipped with "Flat frame median is zero or negative". A flat no brighter than the correction is now used as it is. Lights calibrated while this failed have no flat applied: run **Calibrate** on their session again.

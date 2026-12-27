@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
 from PySide6.QtGui import QFont
 from astropy.io import fits
 
+from galileo.library.core.archive import is_archived
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 from galileo.library.config import load_config as load_library_config
 from galileo.ui import fonts
@@ -406,7 +407,7 @@ class MergeWidget(QWidget):
         current_file_path = original_file_path
 
         # If the file was in the old object directory, update path to new directory
-        if f"/Light/{from_object}/" in original_file_path.replace('\\', '/'):
+        if not is_archived(original_file_path) and f"/Light/{from_object}/" in original_file_path.replace('\\', '/'):
             current_file_path = original_file_path.replace(f"/Light/{from_object}/", f"/Light/{to_object}/").replace(f"\\Light\\{from_object}\\", f"\\Light\\{to_object}\\")
             logger.debug(f"Updated file path: {original_file_path} -> {current_file_path}")
 
@@ -427,7 +428,7 @@ class MergeWidget(QWidget):
             # Rename file if needed
             new_file_path = os.path.join(os.path.dirname(current_file_path),
                                          _merged_filename(os.path.basename(current_file_path), from_object, to_object))
-            if new_file_path != current_file_path:
+            if new_file_path != current_file_path and not is_archived(current_file_path):
                 if not os.path.exists(new_file_path):
                     logger.info(f"Renaming file: {current_file_path} -> {new_file_path}")
                     os.rename(current_file_path, new_file_path)

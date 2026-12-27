@@ -736,6 +736,10 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LIB-240` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-240` |
 | `LIB-300` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-300` |
 | `LIB-310` | P2 | SDD 4.23 `galileo.library` / 4.34 `galileo.processing` | Test | `TC-LIB-310` |
+| `LIB-320` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-320` |
+| `LIB-330` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-330` |
+| `LIB-340` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-340` |
+| `LIB-350` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-350` |
 | `LIB-250` | P2 | SDD 4.34 `galileo.processing` / 4.23 `galileo.library` | Test | `TC-LIB-250` |
 | `LIB-260` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-260` |
 | `LIB-290` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-290` |

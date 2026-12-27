@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 from galileo import features
+from galileo.library.core.lineage import calibration_source
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
 from galileo.library.core.light_calibration import calibrate_catalogued_light, get_session_master_frames
 from galileo.library.core.utils import normalize_file_path
@@ -119,20 +120,20 @@ class SessionsStackingMixin(_MixinBase):
             # Get light frames from session
             light_files = list(FitsFileModel.select().where(
                 (FitsFileModel.fitsFileSession == session.fitsSessionId) &
-                (FitsFileModel.fitsFileSoftDelete == False) &
+                (FitsFileModel.fitsFileHidden == False) &
                 (FitsFileModel.fitsFileType.in_(['LIGHT', 'LIGHT FRAME']))
             ))
 
             if confirm:
                 # Confirm calibration
-                existing = sum(1 for f in light_files if f.fitsFileOriginalFile and is_calibrated(f)) if replace else 0
+                existing = sum(1 for f in light_files if calibration_source(f) and is_calibrated(f)) if replace else 0
                 warning = (f"\n\n{existing} calibrated file(s) already exist for this session. They will be deleted "
                            "and replaced with new ones made from the original frames." if existing else "")
                 reply = QMessageBox.question(self, "Calibrate Session",
                     f"Calibrate light frames in session {object_name} ({session_date})?\n\n"
                     f"Available master frames:\n" + "\n".join(available_masters) + "\n\n"
-                    "Calibrated frames will be saved with 'cal_' prefix.\n"
-                    "Source uncalibrated frames will be soft-deleted." + warning,
+                    "Calibrated frames keep their names.\n"
+                    "The uncalibrated originals are moved to the repository's Archive folder." + warning,
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
 
                 if reply != QMessageBox.StandardButton.Yes:
@@ -168,7 +169,7 @@ class SessionsStackingMixin(_MixinBase):
 
                     # Check if already calibrated
                     # A frame that arrived precalibrated names no original, so there is nothing to redo it from.
-                    redo = replace and light_file.fitsFileOriginalFile and light_file.fitsFileName not in done
+                    redo = replace and calibration_source(light_file) and light_file.fitsFileName not in done
                     if is_calibrated(light_file) and not redo:
                         logger.debug(f"File already calibrated, skipping: {os.path.basename(light_file.fitsFileName)}")
                         skipped_count += 1
@@ -214,7 +215,7 @@ class SessionsStackingMixin(_MixinBase):
             message += f"Calibrated: {calibrated_count}\n"
             message += f"Skipped: {skipped_count}\n"
             message += f"Errors: {error_count}\n\n"
-            message += "Calibrated frames saved with 'cal_' prefix.\n"
+            message += "The uncalibrated originals are in the Archive folder.\n"
             message += "Source frames marked as soft-deleted."
 
             if show_results:

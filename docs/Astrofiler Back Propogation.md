@@ -11,6 +11,41 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-27 — Hidden frames move to Archive; calibrated frames keep the name — Status: Pending
+
+- New `library/core/archive.py` (journalled moves, hide, restore), `library/models/file_move.py`, migration
+  `050_add_file_moves.py`; `init_db` recovers unfinished moves (`process_alive` is in Galileo's `platform.py`).
+- `light_calibration` writes under the source's name and moves the source; `master_manager` moves its sources.
+- `duplicates`, Merge and Mappings leave hidden and archived files alone; Images has Restore; the reset command
+  restores instead of just unflagging. Hidden state is never written to headers.
+
+## 2026-12-27 — Permanent file IDs, lineage table, hidden columns — Status: Pending
+
+- Migration `049_hidden_names_and_lineage.py`: `fitsFileSoftDelete` to `fitsFileHidden`, `Masters.soft_delete` to
+  `hidden`; new `sourceFiles` table, `Masters.galuid`, `fitsFileOriginalHash`, `fitsFileWCS`, `fitsFileCompressed`.
+- New `library/core/galuid.py` (header cards), `library/core/lineage.py`, `library/models/source_file.py`.
+- Registration reads gain, offset and observer (they were never read) and `CALIBRAT`; `session_processing` links
+  on gain/offset when equal or recorded on one side only.
+- `light_calibration`, `master_manager`, `master_actions` write and read the links.
+
+## 2026-12-27 — Hidden frames uncounted; Regenerate keeps the catalog — Status: Pending
+
+Session counts included soft-deleted rows, and Regenerate deleted every row then rescanned (hidden frames came back,
+notes and original-file links were lost).
+
+- New column `fitsFileHiddenReason` (`library/migrations/048_add_hidden_reason.py`) set by `light_calibration`,
+  `master_manager` and `ui/library/images_widget.py`; `fitsFile.visible()` / `not_user_hidden()` in
+  `library/models/fits_file.py`, used by `session_processing`, `master_manager`, `master_actions`,
+  `ui/library/sessions_tree.py`, `sessions_widget.py`, `sessions/checkout_workflow.py`.
+- `registerFitsImages(refresh=True)` in `library/core/__init__.py` and `file_processing.py` updates records in place.
+  Neither `sync_repo` path deletes rows now; `--clear` is ignored with a warning (`commands/sync_repo.py`).
+- `skip_archive` (`library/core/utils.py`) keeps scans out of `Archive`.
+
+## 2026-12-27 — Show Deleted renamed to Show Hidden — Status: Pending
+
+The Images checkbox, its tooltip and the two delete messages that name it now say Show Hidden. Label change only,
+in `ui/library/images_widget.py` (`show_deleted_checkbox` is now `show_hidden_checkbox`).
+
 ## 2026-12-26 — Masters survive Regenerate — Status: Pending
 
 `Masters.source_session_id` was orphaned when sessions were recreated. `_restore_master_sources` and

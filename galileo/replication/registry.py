@@ -24,6 +24,7 @@ from typing import Any
 # Tables that hold no configuration: the Library catalog, node-local security data and infrastructure.
 NOT_CONFIGURATION = frozenset({
     "fitsfile", "fitssession", "mapping", "Masters", "VariableStars",          # the Library catalog
+    "sourceFiles", "fileMoves",
     "link_peers", "link_audit",                                                # node-local: peers and audit
     "saved_sessions",                                                          # node-local: sessions built on this Pier
     "safety_events",   # node-local: what this computer did to the equipment it holds

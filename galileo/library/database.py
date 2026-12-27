@@ -71,6 +71,8 @@ def init_db(path: Path | str | None = None) -> None:
     db.connect(reuse_if_open=True)
     from galileo.replication.tracking import reset_apply_mode
     reset_apply_mode()                  # a crash mid-apply must not leave local edits untracked (REPL-010)
+    from galileo.library.core.archive import recover_pending
+    recover_pending()                   # a crash mid-move must not leave files and catalog disagreeing (LIB-350)
     logger.info("Database initialised at %s", target)
 
 

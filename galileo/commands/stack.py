@@ -75,7 +75,7 @@ def _get_stack_candidates(session_id: str, precalibrated: bool):
 
     base = (
         (FitsFileModel.fitsFileSession == session_id)
-        & (FitsFileModel.fitsFileSoftDelete == False)
+        & (FitsFileModel.fitsFileHidden == False)
         & (FitsFileModel.fitsFileType.in_(_light_type_values()))
     )
 
@@ -125,7 +125,7 @@ def _session_is_unstacked(session_id: str) -> bool:
 
     q = FitsFileModel.select().where(
         (FitsFileModel.fitsFileSession == session_id)
-        & (FitsFileModel.fitsFileSoftDelete == False)
+        & (FitsFileModel.fitsFileHidden == False)
         & (FitsFileModel.fitsFileType.in_(_light_type_values()))
         & (FitsFileModel.fitsFileStacked == 1)
     )

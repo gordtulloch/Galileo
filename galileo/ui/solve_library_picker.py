@@ -49,7 +49,7 @@ def library_light_frames(text: str = "", limit: int = SHOWN_MAX) -> list[dict[st
 
     db.connect(reuse_if_open=True)
     where = fitsFile.fitsFileType.contains("LIGHT") & (
-        (fitsFile.fitsFileSoftDelete == False) | fitsFile.fitsFileSoftDelete.is_null())
+        (fitsFile.fitsFileHidden == False) | fitsFile.fitsFileHidden.is_null())
     for word in text.split():
         where &= (fitsFile.fitsFileObject.contains(word) | fitsFile.fitsFileName.contains(word)
                   | fitsFile.fitsFileFilter.contains(word) | fitsFile.fitsFileTelescop.contains(word)

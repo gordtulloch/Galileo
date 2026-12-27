@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QVBoxLayout, QHBoxLayout, QScrollArea,
                                QProgressDialog, QMessageBox, QApplication)
 
 from astropy.io import fits
+from galileo.library.core.archive import is_archived
 from galileo.library.models import fitsFile as FitsFileModel, Mapping as MappingModel
 from galileo.ui import fonts
 
@@ -571,6 +572,8 @@ class MappingsWidget(QWidget):
     def _move_to_mapped_folder(self, fits_file, old_file_path, mapping) -> int:
         """Move the file to the folder the mapping implies and update its catalog row. Returns 1 if it moved."""
         moved = 0
+        if is_archived(old_file_path):
+            return 0                          # hidden frames stay where Restore expects them
         try:
             new_file_path = self._calculate_new_file_path(old_file_path, mapping)
             if not new_file_path or new_file_path == old_file_path:

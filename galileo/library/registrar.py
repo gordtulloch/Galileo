@@ -125,6 +125,7 @@ class LibraryRegistrar:
         """Every session-created session container, with its current frame count."""
         containers = []
         for session in fitsSession.select().where(fitsSession.fitsSessionStepName.is_null(False)):
-            count = fitsFile.select().where(fitsFile.fitsFileSession == session.fitsSessionId).count()
+            count = fitsFile.select().where(
+                (fitsFile.fitsFileSession == session.fitsSessionId) & fitsFile.visible()).count()
             containers.append(SessionContainer(session.fitsSessionId, session.fitsSessionStepName, count))
         return containers

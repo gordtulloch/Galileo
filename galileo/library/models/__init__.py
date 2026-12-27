@@ -13,6 +13,7 @@ same database.
 from galileo.library.models.autofocus_settings import AutofocusSettingsRecord
 from galileo.library.models.base import BaseModel, db
 from galileo.library.models.device_config import DeviceConfigRecord
+from galileo.library.models.file_move import fileMoves
 from galileo.library.models.filter_offset import FilterOffsetRecord
 from galileo.library.models.fits_file import fitsFile
 from galileo.library.models.fits_session import fitsSession
@@ -26,6 +27,7 @@ from galileo.library.models.saved_session import SavedSessionRecord
 from galileo.library.models.saved_target import SavedTargetRecord
 from galileo.library.models.solver_settings import SolverSettingsRecord
 from galileo.library.models.user_object import UserObjectRecord
+from galileo.library.models.source_file import sourceFiles
 from galileo.library.models.variable_stars import VariableStars
 from galileo.library.models.weather_safety_rule import SafetyDeviceConfigRecord, WeatherSafetyRuleRecord
 
@@ -49,6 +51,8 @@ __all__ = [
     "VariableStars",
     "WeatherSafetyRuleRecord",
     "db",
+    "fileMoves",
     "fitsFile",
     "fitsSession",
+    "sourceFiles",
 ]

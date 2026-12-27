@@ -329,7 +329,7 @@ No hardware needed.
 | 18.1 | **Library > Images.** | Tree lists frames by object; your target shows the session's frames. **Search** finds it. | |
 | 18.2 | Change **Sort by**; set **Show** to Light, then Calibration frames. | View updates each time. | |
 | 18.3 | Put FITS files from another night or target in Incoming and click **Load New**. | Catalogued, moved to the Repository and renamed from their metadata. | |
-| 18.4 | Delete a frame; tick **Show Deleted**. | Disappears, reappears with Show Deleted; file remains on disk. | |
+| 18.4 | Delete a frame; tick **Show Hidden**. | Disappears, reappears with Show Hidden; file remains on disk. | |
 | 18.5 | **Library > Sessions**, select your night. | Lights listed with matching calibration. | |
 | 18.6 | Right-click the session: **Calibrate**. | Lights calibrated with the matching masters; output files appear. | |
 | 18.7 | **Stack** (or **Stack (photometric)**). | A stack is produced and opens in your viewer; your target is visible. | |

@@ -10,7 +10,6 @@ compression, and database operations for importing astronomical images.
 import os
 from pathlib import Path
 import logging
-import uuid
 from galileo.library.config import load_config as load_library_config
 import shutil
 from datetime import datetime
@@ -19,6 +18,8 @@ from typing import Any, Literal
 from astropy.io import fits
 from peewee import IntegrityError
 
+from . import galuid
+from .lineage import stamp_frame
 from .utils import (
     normalize_file_path,
     sanitize_filesystem_name,
@@ -29,6 +30,7 @@ from .utils import (
     is_flat_dark_image_type,
     is_flat_image_type,
     normalize_image_type,
+    skip_archive,
 )
 from ..types import FilePath
 from galileo.processing.service import STACK_IMAGE_TYPE
@@ -109,6 +111,7 @@ class FileProcessor:
 
         current_file = 0
         for root, _dirs, files in os.walk(scan_folder):
+            skip_archive(root, _dirs, self.repoFolder)
             if not recursive:
                 _dirs[:] = []
             for file in files:
@@ -367,12 +370,17 @@ class FileProcessor:
                 return existing_master.master_id
 
             # Create new master record
+            master_uid = galuid.read(hdr)
+            if not master_uid or Masters.select().where(Masters.galuid == master_uid).exists():
+                master_uid = galuid.new_id()
+                galuid.stamp(str(file_path), master_uid)      # before the record hashes the file
             try:
                 master = Masters.create_master_record(
                     master_path=file_path,
                     session_data=session_data,
                     cal_type=master_type,
-                    file_count=file_count
+                    file_count=file_count,
+                    galuid=master_uid
                 )
             except Exception as e:
                 raise DatabaseError(
@@ -465,7 +473,7 @@ class FileProcessor:
         return None
 
     def submitFileToDB(self, fileName: str, hdr: Any, fileHash: str | None = None,
-                       precalibrated: bool = False) -> str | None:
+                       precalibrated: bool = False, refresh: bool = False) -> str | None:
         """
         Submit FITS file to database after processing.
 
@@ -473,6 +481,9 @@ class FileProcessor:
             fileName: Full path to the FITS file
             hdr: FITS header object
             fileHash: Pre-calculated file hash
+            refresh: A repository re-scan (LIB-330): a file already catalogued under this path whose content has
+                changed updates its record instead of adding a second one, and a record whose file has gone is
+                pointed at the same content found elsewhere. Notes, hidden state and session are kept.
 
         Returns:
             File ID if successful, None if failed
@@ -501,13 +512,29 @@ class FileProcessor:
                         error_code="HASH_CALCULATION_FAILED"
                     )
 
+            known = None
+            if refresh:
+                at_path = list(FitsFileModel.select().where(
+                    FitsFileModel.fitsFileName == normalize_file_path(fileName)))
+                unchanged = next((r for r in at_path if r.fitsFileHash == fileHash), None)
+                if unchanged is not None:
+                    self._fill_unrecorded(unchanged, hdr, fileName)
+                    return unchanged.fitsFileId
+                known = at_path[0] if at_path else None
+
             # Check for duplicate files by hash
-            try:
-                existing_file = FitsFileModel.get(FitsFileModel.fitsFileHash == fileHash)
-                logger.warning(f"Duplicate file detected: {fileName} matches {existing_file.fitsFileName}")
-                return existing_file.fitsFileId
-            except FitsFileModel.DoesNotExist:
-                pass  # File is unique, proceed with registration
+            if known is None:
+                existing_file = FitsFileModel.get_or_none(
+                    (FitsFileModel.fitsFileHash == fileHash) | (FitsFileModel.fitsFileOriginalHash == fileHash))
+                if existing_file is not None:
+                    if (refresh and existing_file.fitsFileName and not os.path.exists(existing_file.fitsFileName)
+                            and (existing_file.fitsFileLocation or "local") == "local"):
+                        logger.info(f"Moved file: {existing_file.fitsFileName} is now {fileName}")
+                        existing_file.fitsFileName = normalize_file_path(fileName)
+                        existing_file.save()
+                    else:
+                        logger.warning(f"Duplicate file detected: {fileName} matches {existing_file.fitsFileName}")
+                    return existing_file.fitsFileId
 
             # Validate required header values
             date_obs = hdr.get("DATE-OBS")
@@ -552,43 +579,61 @@ class FileProcessor:
                 is_precalibrated = True      # its dark is already off; calibrating would take it off twice
                 logger.debug(f"Marking file as pre-calibrated (dark already subtracted): {fileName}")
 
-            # Create new file record
-            if hdr.get("OBJECT"):
-                newfile = FitsFileModel.create(
-                    fitsFileId=str(uuid.uuid4()),
-                    fitsFileName=normalize_file_path(fileName),
-                    fitsFileDate=date_obs,
-                    fitsFileType=image_type.upper(),
-                    fitsFileObject=hdr["OBJECT"],
-                    fitsFileExpTime=exposure,
-                    fitsFileXBinning=hdr.get("XBINNING", 1),
-                    fitsFileYBinning=hdr.get("YBINNING", 1),
-                    fitsFileCCDTemp=hdr.get("CCD-TEMP", 0),
-                    fitsFileTelescop=telescope,
-                    fitsFileInstrument=instrument,
-                    fitsFileFilter=hdr.get("FILTER", None),
-                    fitsFileHash=fileHash,
-                    fitsFileSession=None,
-                    fitsFileCalibrated=1 if is_precalibrated else 0
-                )
-            else:
-                newfile = FitsFileModel.create(
-                    fitsFileId=str(uuid.uuid4()),
-                    fitsFileName=normalize_file_path(fileName),
-                    fitsFileDate=date_obs,
-                    fitsFileType=image_type.upper(),
-                    fitsFileObject=image_type,  # Use image type as object for calibration frames
-                    fitsFileExpTime=exposure,
-                    fitsFileXBinning=hdr.get("XBINNING", 1),
-                    fitsFileYBinning=hdr.get("YBINNING", 1),
-                    fitsFileCCDTemp=hdr.get("CCD-TEMP", 0),
-                    fitsFileTelescop=telescope,
-                    fitsFileInstrument=instrument,
-                    fitsFileFilter=hdr.get("FILTER", None),
-                    fitsFileHash=fileHash,
-                    fitsFileSession=None,
-                    fitsFileCalibrated=1 if is_precalibrated else 0
-                )
+            described = {
+                "fitsFileDate": date_obs,
+                "fitsFileType": image_type.upper(),
+                # Use image type as object for calibration frames
+                "fitsFileObject": hdr["OBJECT"] if hdr.get("OBJECT") else image_type,
+                "fitsFileExpTime": exposure,
+                "fitsFileXBinning": hdr.get("XBINNING", 1),
+                "fitsFileYBinning": hdr.get("YBINNING", 1),
+                "fitsFileCCDTemp": hdr.get("CCD-TEMP", 0),
+                "fitsFileTelescop": telescope,
+                "fitsFileInstrument": instrument,
+                "fitsFileFilter": hdr.get("FILTER", None),
+                "fitsFileHash": fileHash,
+                **self._header_extras(hdr, fileName),
+            }
+
+            if str(hdr.get("CALIBRAT", "")).strip().upper() in ("TRUE", "T", "1"):
+                is_precalibrated = True      # the file itself says it has been calibrated
+
+            if known is not None:
+                for name, value in described.items():
+                    setattr(known, name, value)
+                if is_precalibrated:
+                    known.fitsFileCalibrated = 1
+                known.save()
+                stamp_frame(known)
+                logger.info(f"Refreshed changed FITS file: {fileName}")
+                return known.fitsFileId
+
+            file_id = galuid.read(self._primary_header(fileName))
+            if file_id:
+                claimed = FitsFileModel.get_or_none(FitsFileModel.fitsFileId == file_id)
+                if claimed is not None:
+                    if refresh and claimed.fitsFileName and not os.path.exists(claimed.fitsFileName):
+                        # The same frame, moved and changed since it was cataloged.
+                        claimed.fitsFileName = normalize_file_path(fileName)
+                        for name, value in described.items():
+                            setattr(claimed, name, value)
+                        claimed.save()
+                        return claimed.fitsFileId
+                    file_id = None          # a different file that carries a copy of another's header
+
+            # Create new file record. A file without an ID of its own gets one written into it.
+            if not file_id:
+                file_id = galuid.new_id()
+                if os.path.exists(fileName) and galuid.stamp(str(fileName), file_id):
+                    described["fitsFileHash"] = self.calculateFileHash(fileName)
+                    described["fitsFileOriginalHash"] = fileHash
+
+            newfile = FitsFileModel.create(
+                fitsFileId=file_id,
+                fitsFileName=normalize_file_path(fileName),
+                fitsFileSession=None,
+                fitsFileCalibrated=1 if is_precalibrated else 0,
+                **described)
 
             logger.info(f"Successfully registered FITS file: {newfile.fitsFileId}")
             return newfile.fitsFileId
@@ -610,7 +655,7 @@ class FileProcessor:
             ) from e
 
     def registerFitsImage(self, root: str, file: str, moveFiles: bool,
-                          precalibrated: bool = False) -> str | Literal[False]:
+                          precalibrated: bool = False, refresh: bool = False) -> str | Literal[False]:
         """
         Register a FITS image file, process headers, and move to repository structure.
 
@@ -630,7 +675,7 @@ class FileProcessor:
             DatabaseError: If database operations fail
         """
         try:
-            return self._register_fits_image_internal(root, file, moveFiles, precalibrated)
+            return self._register_fits_image_internal(root, file, moveFiles, precalibrated, refresh)
         except (FileProcessingError, ValidationError, FitsHeaderError, DatabaseError):
             logger.exception(f"Error processing {os.path.join(root, file)}")
             return False
@@ -643,7 +688,7 @@ class FileProcessor:
             ) from e
 
     def _register_fits_image_internal(self, root: str, file: str, moveFiles: bool,
-                                      precalibrated: bool = False) -> str | Literal[False]:
+                                      precalibrated: bool = False, refresh: bool = False) -> str | Literal[False]:
         """Internal implementation of FITS image registration with proper error handling."""
         # Read configuration
         config = load_library_config()
@@ -676,7 +721,8 @@ class FileProcessor:
 
         # Process file for compression if enabled and appropriate
         current_file_path = os.path.join(root, file)
-        current_file_path = self._compress_if_enabled(current_file_path)
+        if not (refresh and self._is_catalogued_path(current_file_path)):
+            current_file_path = self._compress_if_enabled(current_file_path)
 
         # If requested, move/rename the file into the repository structure.
         # This is required for the Images view "Load New" workflow.
@@ -685,7 +731,7 @@ class FileProcessor:
 
         # Submit file to database (use the potentially compressed file path)
         fileHash = self.calculateFileHash(current_file_path)
-        newFitsFileId = self.submitFileToDB(current_file_path, hdr, fileHash, precalibrated)
+        newFitsFileId = self.submitFileToDB(current_file_path, hdr, fileHash, precalibrated, refresh)
 
         # Cleanup source gzip only after successful DB registration
         if newFitsFileId and cleanup_source_path and os.path.exists(cleanup_source_path):
@@ -918,6 +964,48 @@ class FileProcessor:
         except Exception:
             logger.exception(f"Unexpected error saving modified header for {file}")
             # Continue processing despite header save failure
+
+    @staticmethod
+    def _primary_header(path) -> dict:
+        try:
+            return fits.getheader(path, 0)
+        except Exception:
+            logger.debug("Could not read the header of %s", path, exc_info=True)
+            return {}
+
+    def _header_extras(self, hdr, path) -> dict:
+        """The columns read from the header or the file that are not needed to file it (LIB-340)."""
+        exists = os.path.exists(path)
+        return {
+            "fitsFileGain": hdr.get("GAIN"),
+            "fitsFileOffset": hdr.get("OFFSET"),
+            "fitsFileObserver": hdr.get("OBSERVER"),
+            "fitsFileWCS": galuid.has_wcs(self._primary_header(path)) if exists else None,
+            "fitsFileCompressed": self.compressor.is_compressed(str(path)) if exists else None,
+        }
+
+    def _fill_unrecorded(self, record, hdr, path) -> None:
+        """Fill the columns an older Galileo never recorded, without touching any that hold a value."""
+        from ..models import fitsSession as FitsSessionModel
+
+        added = {name: value for name, value in self._header_extras(hdr, path).items()
+                 if value is not None and getattr(record, name) is None}
+        if not added:
+            return
+        for name, value in added.items():
+            setattr(record, name, value)
+        record.save()
+        # Sessions group and link on gain and offset, so the frame's session learns them too.
+        for column, field in (("fitsFileGain", "fitsSessionGain"), ("fitsFileOffset", "fitsSessionOffset")):
+            if column in added and record.fitsFileSession:
+                session_field = getattr(FitsSessionModel, field)
+                FitsSessionModel.update({field: added[column]}).where(
+                    (FitsSessionModel.fitsSessionId == record.fitsFileSession) & session_field.is_null()).execute()
+
+    @staticmethod
+    def _is_catalogued_path(path: str) -> bool:
+        from ..models import fitsFile as FitsFileModel
+        return FitsFileModel.select().where(FitsFileModel.fitsFileName == normalize_file_path(path)).exists()
 
     def _compress_if_enabled(self, current_file_path: str) -> str:
         """Compress the file when the settings ask for it; on failure keep using the original."""

@@ -258,19 +258,20 @@ def test_tc_lib_050_new_masters_are_float_and_flats_normalised(library, engine):
 @pytest.mark.parametrize("bias", [True, False])
 def test_tc_lib_060_calibration_removes_dark_or_bias_but_not_both(library, bias, engine):
     """LIB-060: with a dark (which holds the bias) the bias is neither left in nor taken off twice."""
+    from galileo.library.core import lineage
     from galileo.library.models import fitsFile
 
     sky = build_library(library, bias=bias)
     calibrate(sky)
 
     calibrated = list(live_lights(sky.session))
-    assert len(calibrated) == 3 and all(Path(f.fitsFileName).name.startswith("cal_") for f in calibrated)
+    assert len(calibrated) == 3 and all("Archive" not in Path(f.fitsFileName).parts for f in calibrated)
     for record in calibrated:
         data = fits.getdata(record.fitsFileName)
         assert data.dtype.kind == "f"
         assert centre_and_corner(data) == pytest.approx((calibrated_sky(engine),) * 2, rel=0.01)
-        assert record.fitsFileCalibrated == 1 and record.fitsFileOriginalFile
-    sources = fitsFile.select().where(fitsFile.fitsFileSoftDelete == True, fitsFile.fitsFileType == "LIGHT FRAME")
+        assert record.fitsFileCalibrated == 1 and lineage.calibration_source(record)
+    sources = fitsFile.select().where(fitsFile.fitsFileHidden == True, fitsFile.fitsFileType == "LIGHT FRAME")
     assert sources.count() == 3
 
 
@@ -639,7 +640,7 @@ def test_tc_proc_110_originals_are_never_modified(library, engine):
     stack(sky)
     stack(sky, photometric=True)
 
-    assert digest(library.repo) == before
+    assert set(before.values()) <= set(digest(library.repo).values())       # moved, perhaps, but unchanged
 
 
 @pytest.mark.requirement("TC-PROC-110")
@@ -1873,7 +1874,7 @@ def test_tc_proc_160_the_queue_stacks_captured_frames(library, tmp_path, monkeyp
     assert notices and notices[0][0] == "processing.stack_done", notices
     (made,) = Path(library.repo).rglob("stack_M42_Ha_*.fits")
     assert fits.getheader(made)["IMAGETYP"] == "STACK" and fitsFile.select().count() > 0
-    assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest() == h for p, h in before.items())
+    assert set(before.values()) <= set(digest(library.repo).values())
 
 
 @pytest.mark.requirement("TC-PROC-170")

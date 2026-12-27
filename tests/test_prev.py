@@ -355,7 +355,7 @@ def test_tc_prev_070_library_listing_and_reading_use_the_catalogue_and_the_fits_
                     fitsFileType="Light", fitsFileFilter="L", fitsFileExpTime="120", fitsFileLocation="local")
     fitsFile.create(fitsFileId="old", fitsFileName=str(tmp_path / "old.fits"), fitsFileDate="2026-10-01")
     fitsFile.create(fitsFileId="gone", fitsFileName=str(tmp_path / "gone.fits"), fitsFileDate="2026-11-05",
-                    fitsFileSoftDelete=True)
+                    fitsFileHidden=True)
     fitsFile.create(fitsFileId="away", fitsFileName=str(tmp_path / "away.fits"), fitsFileDate="2026-11-03",
                     fitsFileLocation="on_master")
     listing = recent_library_frames(10)

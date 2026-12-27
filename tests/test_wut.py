@@ -295,7 +295,7 @@ def test_tc_wut_050_prior_integration_hours_lookup_sums_light_frames(tmp_path):
         fitsFile.create(fitsFileId="c", fitsFileName="M31_dark.fits", fitsFileObject="M31",
                          fitsFileType="DARK FRAME", fitsFileExpTime="1800")
         fitsFile.create(fitsFileId="d", fitsFileName="M31_deleted.fits", fitsFileObject="M31",
-                         fitsFileType="LIGHT FRAME", fitsFileExpTime="9999", fitsFileSoftDelete=True)
+                         fitsFileType="LIGHT FRAME", fitsFileExpTime="9999", fitsFileHidden=True)
 
         assert prior_integration_hours("M31") == pytest.approx(1.0)
         assert prior_integration_hours("M13") is None

@@ -277,8 +277,8 @@ def test_tc_lib_130_sync_repo_repo_override_scans_that_folder(library, cli):
 
 @pytest.mark.requirement("TC-LIB-130")
 @pytest.mark.priority("P2")
-def test_tc_lib_130_sync_repo_clear_rebuilds_the_catalog(library, cli):
-    """LIB-130: --clear empties the catalog before syncing, so rows for files that no longer exist disappear."""
+def test_tc_lib_130_sync_repo_clear_keeps_the_catalog(library, cli):
+    """LIB-330: --clear is accepted but no longer empties the catalog; a file that has gone keeps its record."""
     from galileo.commands import sync_repo
     from galileo.library.models import fitsFile
 
@@ -287,7 +287,7 @@ def test_tc_lib_130_sync_repo_clear_rebuilds_the_catalog(library, cli):
     gone.unlink()
 
     assert cli.run(sync_repo, "--clear") == 0
-    assert [Path(r.fitsFileName).name for r in fitsFile.select()] == [kept.name]
+    assert sorted(Path(r.fitsFileName).name for r in fitsFile.select()) == sorted([kept.name, gone.name])
 
 
 @pytest.mark.requirement("TC-LIB-130")
@@ -450,10 +450,13 @@ def test_tc_lib_130_register_existing_exit_code_follows_errors(library, cli, mon
 
 def _repo_with_existing_files(library):
     """A repository holding two light frames, a master dark, a generated cal_ light and one frame in a sub-folder."""
+    from astropy.io import fits
+
     write_light_frames(library.repo, count=2)
     (library.repo / "Masters").mkdir(exist_ok=True)
     write_frame(library.repo / "Masters", "master_dark.fits", "Master Dark", "Dark", 60, 40, level=100)
     write_frame(library.repo, "cal_light_9.fits", "Light Frame", "M42", 60, 9, filt="Ha", date="2026-09-16T23:59:00")
+    fits.setval(library.repo / "cal_light_9.fits", "CALIBRAT", value=True)     # what Galileo writes on calibrating
     (library.repo / "older").mkdir()
     write_frame(library.repo / "older", "light_old.fits", "Light Frame", "M31", 60, 50, filt="Ha", date="2026-08-01T22:00:00")
 
@@ -570,14 +573,14 @@ def test_tc_lib_130_reset_calibration_removes_outputs_and_clears_flags(ingested,
     cal_row = fitsFile.create(fitsFileId="cal-1", fitsFileName=str(out_file), fitsFileType="LIGHT FRAME",
                               fitsFileOriginalFile=raw.fitsFileName, fitsFileCalibrated=1)
     ghost = fitsFile.create(fitsFileId="cal-2", fitsFileName=str(out_file.parent / "cal_missing.fits"), fitsFileType="LIGHT FRAME")
-    fitsFile.update(fitsFileCalibrated=1, fitsFileSoftDelete=True).where(fitsFile.fitsFileId == raw.fitsFileId).execute()
+    fitsFile.update(fitsFileCalibrated=1, fitsFileHidden=True).where(fitsFile.fitsFileId == raw.fitsFileId).execute()
 
     assert cli.run(reset) == 0
 
     assert not out_file.exists()
     assert fitsFile.select().where(fitsFile.fitsFileId.in_([cal_row.fitsFileId, ghost.fitsFileId])).count() == 0
     kept = fitsFile.get(fitsFile.fitsFileId == raw.fitsFileId)
-    assert not kept.fitsFileSoftDelete and not kept.fitsFileCalibrated
+    assert not kept.fitsFileHidden and not kept.fitsFileCalibrated
     assert Path(kept.fitsFileName).exists(), "the original light frame is never touched"
 
 
@@ -1192,9 +1195,9 @@ def test_tc_lib_130_variable_star_photometry_builds_a_session_stack(ingested, cl
     assert cli.run(vsp, "--session", sid, "--star-name", "S") == 5
 
     for light in lights[1:]:
-        fitsFile.update(fitsFileSoftDelete=True).where(fitsFile.fitsFileId == light.fitsFileId).execute()
+        fitsFile.update(fitsFileHidden=True).where(fitsFile.fitsFileId == light.fitsFileId).execute()
     assert cli.run(vsp, "--session", sid, "--star-name", "S") == 4
 
-    fitsFile.update(fitsFileCalibrated=0, fitsFileSoftDelete=False).where(fitsFile.fitsFileSession == sid).execute()
+    fitsFile.update(fitsFileCalibrated=0, fitsFileHidden=False).where(fitsFile.fitsFileSession == sid).execute()
     monkeypatch.setattr(auto_cal, "calibrate_light_frames", lambda config, session_id=None: False)
     assert cli.run(vsp, "--session", sid, "--star-name", "S") == 3

@@ -97,7 +97,7 @@ class SessionsMenuMixin(_MixinBase):
 
             base = (
                 (FitsFileModel.fitsFileSession == session.fitsSessionId)
-                & (FitsFileModel.fitsFileSoftDelete == False)
+                & (FitsFileModel.fitsFileHidden == False)
                 & (FitsFileModel.fitsFileType.in_(['LIGHT', 'LIGHT FRAME', 'Light Frame']))
             )
 
@@ -241,7 +241,7 @@ class SessionsMenuMixin(_MixinBase):
         try:
             master = Masters.select().where(
                 Masters.source_session_id == session_id,
-                Masters.soft_delete == False
+                Masters.hidden == False
             ).first()
             if not master:
                 logger.debug(f"No master found for session {session_id}")
@@ -438,7 +438,7 @@ class SessionsMenuMixin(_MixinBase):
             # Get the master frame for this session
             master = Masters.select().where(
                 Masters.source_session_id == session_id,
-                Masters.soft_delete == False
+                Masters.hidden == False
             ).first()
 
             if not master:

@@ -20,8 +20,10 @@ from typing import Any
 
 from astropy.io import fits
 
+from galileo.library.core import galuid, lineage
 from galileo.library.core.master_manager import MasterFrameManager
 from galileo.library.models import Masters, fitsFile, fitsSession
+from galileo.library.models.source_file import STACKED_FROM
 
 logger = logging.getLogger(__name__)
 
@@ -37,17 +39,23 @@ class MasterActionError(Exception):
 
 def list_masters() -> list[Masters]:
     """Every master in the catalog, newest first."""
-    return list(Masters.select().where(Masters.soft_delete == False)
+    return list(Masters.select().where(Masters.hidden == False)
                 .order_by(Masters.creation_date.desc()))
 
 
 def source_frames(master: Masters) -> tuple[list[str], int]:
-    """``(paths still on disk, number catalogued)`` for the frames *master*'s source session holds."""
+    """``(paths still on disk, number catalogued)`` for the frames *master* was made from: those recorded in
+    ``sourceFiles``, else (none recorded) those of its source session."""
+    recorded = lineage.source_ids(master.galuid, STACKED_FROM)
+    if recorded:
+        rows = list(fitsFile.select().where(fitsFile.fitsFileId.in_(recorded) & fitsFile.not_user_hidden()))
+        return [r.fitsFileName for r in rows if r.fitsFileName and os.path.exists(r.fitsFileName)], len(rows)
     if not master.source_session_id:
         return [], 0
     rows = list(fitsFile.select().where(
         fitsFile.fitsFileSession == master.source_session_id,
-        fitsFile.fitsFileObject.contains(master.master_type.upper())))
+        fitsFile.fitsFileObject.contains(master.master_type.upper()),
+        fitsFile.not_user_hidden()))
     return [r.fitsFileName for r in rows if r.fitsFileName and os.path.exists(r.fitsFileName)], len(rows)
 
 
@@ -249,7 +257,8 @@ def recreate_master(master_id: int, progress_callback: Callable | None = None) -
     present, _ = source_frames(master)
 
     new = MasterFrameManager().create_master_from_session(
-        str(master.source_session_id), master.master_type, MIN_SOURCE_FRAMES, progress_callback)
+        str(master.source_session_id), master.master_type, MIN_SOURCE_FRAMES, progress_callback,
+        frame_ids=lineage.source_ids(master.galuid, STACKED_FROM))
     if new is None:
         raise MasterActionError("The master could not be stacked. See the log for the reason.")
 
@@ -261,6 +270,13 @@ def recreate_master(master_id: int, progress_callback: Callable | None = None) -
     master.creation_date = new.creation_date
     master.cloud_url = None          # the cloud copy, if any, is of the old pixels
     master.quality_score = None
+    # The record keeps its identity: the new file and its sources take this master's ID.
+    if master.galuid and new.galuid:
+        lineage.rename_result(new.galuid, master.galuid)
+        if galuid.stamp(master.master_path, master.galuid):
+            master.hash_value, master.file_size = _file_stamp(master.master_path)
+    else:
+        master.galuid = new.galuid
     master.is_validated = False
     master.validation_date = None
     try:

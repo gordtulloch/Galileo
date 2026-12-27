@@ -9,7 +9,9 @@ Select several frames with **Shift**-click (a range) or **Ctrl**-click (individu
 
 ## Regenerate
 
-Rebuilds the Library database from the files already in your repository. It clears the current database, scans the repository, and records what it finds. It does *not* move or rename any file. Use it if the database and the files on disk have drifted apart. You are asked to confirm first.
+Brings the Library database up to date with the files already in your repository. It adds new files and updates those that have changed or moved. It removes no records, so hidden frames stay hidden and notes and sessions are kept; if a recorded file can no longer be found, you are told how many. The repository's `Archive` folder is not scanned. It does *not* move or rename any file. You are asked to confirm first. To remove the record of a frame you no longer want, use **Hard Delete**.
+
+Each file Galileo catalogs is given a permanent ID in its header (`GALUID`), which it keeps if you rename or move it. Only the header changes, never the image. A read-only file is cataloged without one.
 
 ## Load New
 
@@ -35,9 +37,9 @@ How the tree is organised: by **Object**, **Date** or **Filter**.
 
 Which kinds of frame appear: **Light Frames Only** (the default), **All Frames** (including darks, flats and bias), or **Calibration Frames Only**.
 
-## Show Deleted
+## Show Hidden
 
-Reveals frames you have deleted. Deleting only hides a frame: the file stays on disk, so it can be shown again here. Frames removed with **Hard Delete** are gone and are not listed.
+Reveals hidden frames: those you have deleted, lights replaced by their calibrated copies, and calibration frames already stacked into a master. Hiding never removes a file: it is moved to the repository's `Archive` folder, and **Restore** brings it back. Frames removed with **Hard Delete** are gone and are not listed.
 
 ## Add Variable Star
 
@@ -49,11 +51,15 @@ Right-click menu on a frame: opens it in the external viewer, as double-click do
 
 ## Delete
 
-Right-click menu on a frame: marks the frame as deleted and hides it. The file is kept on disk. You are asked to confirm unless you ticked "Do not ask again".
+Right-click menu on a frame: hides the frame and moves its file, unchanged, to the same place under the repository's `Archive` folder. You are asked to confirm unless you ticked "Do not ask again".
+
+## Restore
+
+Right-click menu on a hidden frame (turn on **Show Hidden**): shows it again and moves its file back out of `Archive`. If you restore an uncalibrated original whose calibrated copy now has its name, the two change places: the copy is hidden and moved to `Archive`.
 
 ## Hard Delete
 
-Right-click menu on a frame: permanently deletes the file from disk and removes it from the Library. It cannot be undone, so you are always asked to confirm, even if you turned delete warnings off. Use it on a frame shown by **Show Deleted** to remove one you deleted earlier. A copy already in cloud storage is not removed.
+Right-click menu on a frame: permanently deletes the file from disk and removes it from the Library. It cannot be undone, so you are always asked to confirm, even if you turned delete warnings off. Use it on a frame shown by **Show Hidden** to remove one you deleted earlier. After deleting a calibrated frame you are asked whether to show its uncalibrated original again. A copy already in cloud storage is not removed.
 
 ## Retrieve
 

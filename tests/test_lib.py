@@ -389,7 +389,7 @@ def test_tc_lib_060_apply_calibration_to_lights(library):
 
     assert calibrate_light_frames(config, session_id=str(light_session.fitsSessionId)) is True
 
-    lights = list(fitsFile.select().where(fitsFile.fitsFileType == "LIGHT FRAME", fitsFile.fitsFileSoftDelete == False))
+    lights = list(fitsFile.select().where(fitsFile.fitsFileType == "LIGHT FRAME", fitsFile.fitsFileHidden == False))
     assert len(lights) == 3 and all(f.fitsFileCalibrated == 1 for f in lights)
 
 
@@ -1955,7 +1955,7 @@ def _calibration_widget(library, qt_app, monkeypatch):
 @pytest.mark.requirement("TC-LIB-060")
 @pytest.mark.priority("P2")
 def test_tc_lib_060_sessions_screen_calibrates_lights_with_masters(library, qt_app, monkeypatch):
-    """LIB-060: Calibrate on the Sessions screen writes cal_ frames, catalogs them and soft-deletes the sources."""
+    """LIB-060: Calibrate on the Sessions screen writes calibrated frames, catalogs them and hides the sources."""
     from astropy.io import fits
 
     from galileo.library.models import fitsFile
@@ -1966,8 +1966,8 @@ def test_tc_lib_060_sessions_screen_calibrates_lights_with_masters(library, qt_a
 
     assert result == {"total": 3, "calibrated": 3, "skipped": 0, "errors": 0}
     calibrated = list(fitsFile.select().where(fitsFile.fitsFileCalibrated == 1, fitsFile.fitsFileSession == session.fitsSessionId))
-    assert len(calibrated) == 3 and all(Path(f.fitsFileName).name.startswith("cal_") for f in calibrated)
-    sources = list(fitsFile.select().where(fitsFile.fitsFileSoftDelete == True, fitsFile.fitsFileType == "LIGHT FRAME"))
+    assert len(calibrated) == 3 and all("Archive" not in Path(f.fitsFileName).parts for f in calibrated)
+    sources = list(fitsFile.select().where(fitsFile.fitsFileHidden == True, fitsFile.fitsFileType == "LIGHT FRAME"))
     assert len(sources) >= 3
     header = fits.getheader(calibrated[0].fitsFileName)
     assert header["CALIBRAT"] is True and "CALDATE" in header
@@ -2429,9 +2429,11 @@ def test_tc_lib_240_a_master_without_its_source_frames_is_not_recreated(library)
     """LIB-240: with the source frames gone, recreation is refused and the master is left alone."""
     from galileo.library.core import master_actions
 
+    from galileo.library.models import fitsFile
+
     _session, master = _make_dark_master(library)
-    for path in library.incoming.glob("dark_*.fits"):
-        path.unlink()
+    for record in fitsFile.select().where(fitsFile.fitsFileHidden == True):
+        Path(record.fitsFileName).unlink()
 
     with pytest.raises(master_actions.MasterActionError):
         master_actions.recreate_master(master.id)
@@ -2811,3 +2813,276 @@ def test_tc_lib_280_masters_follow_their_regenerated_source_session(library, tmp
     assert Masters.get_by_id(known.id).source_session_id == "new-10"
     assert Masters.get_by_id(lost.id).source_session_id == "new-20"
     assert Masters.get_by_id(unmatched.id).source_session_id == "also-gone"
+
+
+# ---------------------------------------------------------------------------
+# TC-LIB-320 / TC-LIB-330
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-LIB-320")
+@pytest.mark.priority("MVP")
+def test_tc_lib_320_hidden_frames_leave_counts_and_only_the_users_stay_out_of_masters(library, qt_app):
+    """LIB-320: hidden frames are not counted; a frame the user hid is never stacked, while frames hidden because
+    they were stacked can be stacked again."""
+    from galileo.library.models import fitsFile
+    from galileo.ui.library.sessions_widget import SessionsWidget
+
+    write_calibration_frames(library.incoming)
+    processor, _ = ingest(library)
+    darks = list(fitsFile.select().where(fitsFile.fitsFileType == "DARK FRAME"))
+    fitsFile.update(fitsFileHidden=True, fitsFileHiddenReason="user").where(
+        fitsFile.fitsFileId == darks[0].fitsFileId).execute()
+    processor.createCalibrationSessions()
+    assert fitsFile.get_by_id(darks[0].fitsFileId).fitsFileSession is None, "a user-hidden frame joins no session"
+    session_id = fitsFile.get_by_id(darks[1].fitsFileId).fitsFileSession
+
+    first = processor.master_manager.create_master_from_session(session_id, "dark", min_files=2)
+    assert first is not None and first.file_count == 2
+    reasons = {fitsFile.get_by_id(d.fitsFileId).fitsFileHiddenReason for d in darks[1:]}
+    assert reasons == {"stacked"}
+
+    widget = SessionsWidget()
+    groups, _count = widget._fetch_sessions_data()
+    rows = [row for group in groups for row in group[4] if row["session"].fitsSessionId == session_id]
+    assert rows[0]["image_count"] == "0 (+2 hidden)"
+
+    again = processor.master_manager.create_master_from_session(session_id, "dark", min_files=2)
+    assert again is not None and again.file_count == 2, "stacked frames can be stacked again"
+
+
+@pytest.mark.requirement("TC-LIB-330")
+@pytest.mark.priority("MVP")
+def test_tc_lib_330_rescan_keeps_records_and_skips_the_archive(library):
+    """LIB-330: a repository re-scan keeps every record, updates changed and moved files in place, and never reads
+    the Archive folder."""
+    from astropy.io import fits
+
+    from galileo.library.core import fitsProcessing
+    from galileo.library.models import fitsFile
+
+    changed, moved, _hidden, gone = [
+        write_frame(library.repo, f"{name}.fits", "Light Frame", "M42", 60, seed)
+        for seed, name in enumerate(("changed", "moved", "hidden", "gone"))]
+    (library.repo / "Archive").mkdir()
+    write_frame(library.repo / "Archive", "archived.fits", "Light Frame", "M42", 60, 9)
+    processor = fitsProcessing()
+
+    def rescan():
+        processor.registerFitsImages(moveFiles=False, source_folder=str(library.repo), refresh=True)
+        return {Path(r.fitsFileName).name: r for r in fitsFile.select()}
+
+    before = rescan()
+    assert sorted(before) == ["changed.fits", "gone.fits", "hidden.fits", "moved.fits"]
+    fitsFile.update(fitsFileNotes="keep me").execute()
+    fitsFile.update(fitsFileHidden=True, fitsFileHiddenReason="user").where(
+        fitsFile.fitsFileId == before["hidden.fits"].fitsFileId).execute()
+
+    with fits.open(changed, mode="update") as hdul:
+        hdul[0].header["OBJECT"] = "M43"
+    (library.repo / "sub").mkdir()
+    moved.rename(library.repo / "sub" / "renamed.fits")
+    gone.unlink()
+
+    after = rescan()
+    assert sorted(after) == ["changed.fits", "gone.fits", "hidden.fits", "renamed.fits"]
+    assert after["changed.fits"].fitsFileId == before["changed.fits"].fitsFileId
+    assert after["changed.fits"].fitsFileObject == "M43"
+    assert after["renamed.fits"].fitsFileId == before["moved.fits"].fitsFileId
+    assert after["hidden.fits"].fitsFileHidden and after["hidden.fits"].fitsFileHiddenReason == "user"
+    assert {r.fitsFileNotes for r in after.values()} == {"keep me"}
+    assert processor.missingFiles() == 1
+
+
+# ---------------------------------------------------------------------------
+# TC-LIB-340
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-LIB-340")
+@pytest.mark.priority("MVP")
+def test_tc_lib_340_catalogued_files_carry_their_id_and_are_still_recognised(library):
+    """LIB-340: a cataloged file gets its ID in the header without its pixels changing, the unstamped file imported
+    again is recognised, and gain, offset, observer, WCS and compression are recorded."""
+    import shutil
+
+    import numpy as np
+    from astropy.io import fits
+
+    from galileo.library.core import fitsProcessing
+    from galileo.library.models import fitsFile
+
+    path = write_frame(library.repo, "frame.fits", "Light Frame", "M42", 60, 1)
+    with fits.open(path, mode="update") as hdul:
+        hdul[0].header["OBSERVER"] = "Me"
+        hdul[0].header["CTYPE1"], hdul[0].header["CTYPE2"] = "RA---TAN", "DEC--TAN"
+    untouched = library.root / "copy.fits"
+    shutil.copy2(path, untouched)
+    pixels = fits.getdata(path).copy()
+
+    processor = fitsProcessing()
+    processor.registerFitsImages(moveFiles=False, source_folder=str(library.repo), refresh=True)
+    row = fitsFile.get()
+
+    assert fits.getheader(path)["GALUID"] == row.fitsFileId
+    assert np.array_equal(fits.getdata(path), pixels)
+    assert (row.fitsFileGain, row.fitsFileOffset, row.fitsFileObserver) == ("100", "10", "Me")
+    assert row.fitsFileWCS and not row.fitsFileCompressed
+    assert row.fitsFileHash != row.fitsFileOriginalHash
+
+    shutil.copy2(untouched, library.repo / "again.fits")
+    processor.registerFitsImages(moveFiles=False, source_folder=str(library.repo), refresh=True)
+    assert fitsFile.select().count() == 1
+    assert not list(library.repo.glob("*.galtmp"))
+
+
+@pytest.mark.requirement("TC-LIB-340")
+@pytest.mark.priority("MVP")
+def test_tc_lib_340_masters_record_their_sources(library):
+    """LIB-340: a master carries its own ID and its sources' IDs, records them in sourceFiles, and finds them there
+    even when its source session is gone."""
+    from astropy.io import fits
+
+    from galileo.library.core import lineage, master_actions
+    from galileo.library.models import fitsFile
+
+    write_calibration_frames(library.incoming)
+    processor, _ = ingest(library)
+    processor.createCalibrationSessions()
+    session_id = fitsFile.get(fitsFile.fitsFileType == "DARK FRAME").fitsFileSession
+
+    master = processor.master_manager.create_master_from_session(session_id, "dark", min_files=2)
+
+    darks = {r.fitsFileId for r in fitsFile.select().where(fitsFile.fitsFileType == "DARK FRAME")}
+    header = fits.getheader(master.master_path)
+    assert header["GALUID"] == master.galuid
+    assert {header[f"GSRC{n:04d}"] for n in (1, 2, 3)} == darks
+    assert set(lineage.source_ids(master.galuid, "stacked_from")) == darks
+
+    fitsFile.update(fitsFileSession=None).execute()
+    present, catalogued = master_actions.source_frames(master)
+    assert (len(present), catalogued) == (3, 3)
+
+
+@pytest.mark.requirement("TC-LIB-340")
+@pytest.mark.priority("MVP")
+def test_tc_lib_340_migration_links_existing_frames(library):
+    """LIB-340: upgrading renames the soft-delete columns and records the links an older catalog already held."""
+    import importlib
+
+    from galileo.library.database import db
+    from galileo.library.models import fitsFile, sourceFiles
+
+    for column, original in (("raw", None), ("cal", "C:/x/raw.fits")):
+        fitsFile.create(fitsFileId=column, fitsFileName=f"C:/x/{column}.fits", fitsFileOriginalFile=original)
+    migration = importlib.import_module("galileo.library.migrations.049_hidden_names_and_lineage")
+
+    migration.migrate(None, db)
+    migration.migrate(None, db)         # running it again changes nothing
+
+    links = [(r.resultId, r.sourceId, r.relation) for r in sourceFiles.select()]
+    assert links == [("cal", "raw", "calibrated_from")]
+    assert "fitsFileHidden" in {c.name for c in db.get_columns("fitsFile")}
+
+
+# ---------------------------------------------------------------------------
+# TC-LIB-350
+# ---------------------------------------------------------------------------
+
+def _light_in_repository(library, name="frame.fits"):
+    from galileo.library.core import fitsProcessing
+    from galileo.library.models import fitsFile
+
+    folder = library.repo / "Light" / "M42"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = write_frame(folder, name, "Light Frame", "M42", 60, 1)
+    fitsProcessing().registerFitsImages(moveFiles=False, source_folder=str(library.repo), refresh=True)
+    return path, fitsFile.get()
+
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+def test_tc_lib_350_hiding_moves_to_archive_and_restoring_moves_back(library):
+    """LIB-350: a hidden frame moves to the same place under Archive without being rewritten, and Restore moves it back."""
+    from galileo.library.core import archive, fitsProcessing
+    from galileo.library.models import fileMoves, fitsFile
+
+    path, record = _light_in_repository(library)
+    contents = path.read_bytes()
+    hidden_at = library.repo / "Archive" / "Light" / "M42" / "frame.fits"
+
+    assert archive.hide(record, "user")
+    assert hidden_at.exists() and not path.exists()
+    assert hidden_at.read_bytes() == contents
+    assert Path(fitsFile.get().fitsFileName) == hidden_at
+    fitsProcessing().registerFitsImages(moveFiles=False, source_folder=str(library.repo), refresh=True)
+    assert fitsFile.select().count() == 1
+
+    archive.restore(fitsFile.get())
+    assert path.exists() and not hidden_at.exists()
+    assert path.read_bytes() == contents
+    assert not fitsFile.get().fitsFileHidden and fileMoves.select().count() == 0
+
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+def test_tc_lib_350_restoring_over_the_calibrated_copy_swaps_them(library):
+    """LIB-350: restoring a raw frame whose calibrated copy has its name hides the copy instead of overwriting it."""
+    from galileo.library.core import archive, lineage
+    from galileo.library.models import fitsFile
+
+    path, raw = _light_in_repository(library)
+    archive.hide(raw, "calibrated")
+    write_frame(path.parent, path.name, "Light Frame", "M42", 60, 2)
+    copy = fitsFile.create(fitsFileId="copy", fitsFileName=path.as_posix(), fitsFileCalibrated=1)
+    lineage.record(copy.fitsFileId, "calibrated_from", [(raw.fitsFileId, str(path))])
+
+    archive.restore(fitsFile.get_by_id(raw.fitsFileId))
+
+    raw, copy = fitsFile.get_by_id(raw.fitsFileId), fitsFile.get_by_id("copy")
+    assert Path(raw.fitsFileName) == path and not raw.fitsFileHidden
+    assert "Archive" in Path(copy.fitsFileName).parts and copy.fitsFileHidden
+    assert Path(raw.fitsFileName).exists() and Path(copy.fitsFileName).exists()
+
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+@pytest.mark.parametrize("moves_made", [0, 1, 2])
+def test_tc_lib_350_an_interrupted_move_is_undone(library, moves_made):
+    """LIB-350: an operation left unfinished by a dead process is rolled back with every file where it began."""
+    import json
+    from datetime import datetime
+
+    from galileo.library.core import archive
+    from galileo.library.models import fileMoves
+
+    raw, made = library.repo / "frame.fits", library.repo / "made.fits"
+    raw.write_text("raw")
+    made.write_text("calibrated")
+    hidden = library.repo / "Archive" / "frame.fits"
+    moves = [[str(raw), str(hidden)], [str(made), str(raw)]]
+    fileMoves.create(pid=0, moves=json.dumps(moves), outputs=json.dumps([str(made)]), created=datetime(2026, 1, 1))
+    for source, destination in moves[:moves_made]:
+        archive._move(source, destination)
+
+    assert archive.recover_pending() == 1
+    assert raw.read_text() == "raw"
+    assert not hidden.exists() and not made.exists() and fileMoves.select().count() == 0
+
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+def test_tc_lib_350_a_failed_catalog_write_puts_the_files_back(library):
+    """LIB-350: if the catalog cannot be updated, the moved file returns."""
+    from galileo.library.core import archive
+    from galileo.library.models import fileMoves
+
+    source, destination = library.repo / "a.fits", library.repo / "Archive" / "a.fits"
+    source.write_text("raw")
+
+    def fail():
+        raise RuntimeError("database is gone")
+
+    with pytest.raises(RuntimeError), archive.operation([(str(source), str(destination))]) as move:
+        move.run()
+        move.commit(fail)
+
+    assert source.read_text() == "raw" and not destination.exists() and fileMoves.select().count() == 0

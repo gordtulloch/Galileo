@@ -9,6 +9,11 @@ This model represents individual FITS files in the system.
 import peewee as pw
 from galileo.library.models.base import BaseModel
 
+HIDDEN_BY_USER = 'user'
+HIDDEN_CALIBRATED = 'calibrated'
+HIDDEN_STACKED = 'stacked'
+
+
 class fitsFile(BaseModel):
     """Model representing a FITS file in the system."""
 
@@ -33,7 +38,14 @@ class fitsFile(BaseModel):
     fitsFileHash = pw.TextField(null=True)
     fitsFileSession = pw.TextField(null=True)
     fitsFileCloudURL = pw.TextField(null=True)
-    fitsFileSoftDelete = pw.BooleanField(null=True, default=False)
+    fitsFileHidden = pw.BooleanField(null=True, default=False)
+    # Why a frame is hidden (LIB-320): 'user', 'calibrated' or 'stacked'. NULL for a visible frame, and for one
+    # hidden before reasons were recorded, which is treated as not hidden by the user.
+    fitsFileHiddenReason = pw.TextField(null=True)
+    # Content hash before Galileo wrote its ID into the header, so the same file imported again is recognised.
+    fitsFileOriginalHash = pw.TextField(null=True)
+    fitsFileWCS = pw.BooleanField(null=True)          # holds a celestial WCS (plate solved)
+    fitsFileCompressed = pw.BooleanField(null=True)
     fitsFileCalibrationDate = pw.DateTimeField(null=True)
     fitsFileOriginalFile = pw.TextField(null=True)
     fitsFileOriginalCloudURL = pw.TextField(null=True)
@@ -52,6 +64,17 @@ class fitsFile(BaseModel):
 
     class Meta:
         table_name = 'fitsFile'
+
+    @classmethod
+    def visible(cls):
+        """Query condition for frames that are not hidden: what lists and counts show (LIB-320)."""
+        return (cls.fitsFileHidden == False) | cls.fitsFileHidden.is_null()
+
+    @classmethod
+    def not_user_hidden(cls):
+        """Query condition for frames the user has not hidden: those that may go into sessions and masters. Frames
+        hidden because they were calibrated or stacked stay usable, so a master can be recreated (LIB-320)."""
+        return cls.fitsFileHiddenReason.is_null() | (cls.fitsFileHiddenReason != HIDDEN_BY_USER)
 
     def is_calibration_frame(self):
         """

@@ -284,7 +284,7 @@ This section works without any hardware.
 | 18.1 | Open **Library > Images**. | The tree lists frames by object. M13 shows the session's frames. **Search** for `M13` works. | |
 | 18.2 | Change **Sort by** to date and filter; set **Show** to *Light frames only*, then *Calibration frames*. | The view updates each time. | |
 | 18.3 | Place FITS files from another night in the Incoming folder and click **Load New**. | They are catalogued and moved into the Repository, renamed from their metadata. | |
-| 18.4 | Delete a frame; tick **Show Deleted**. | The frame disappears, reappears with Show Deleted, and the file remains on disk. | |
+| 18.4 | Delete a frame; tick **Show Hidden**. | The frame disappears, reappears with Show Hidden, and the file remains on disk. | |
 | 18.5 | Open **Library > Sessions** and select the M13 night. | The session lists lights with their matching calibration. | |
 | 18.6 | Right-click the session: **Calibrate**. | Lights are calibrated with the matching masters. A progress indicator runs; output files appear. | |
 | 18.7 | Right-click: **Stack** (or **Stack (photometric)**). | A stack is produced and opens in the configured viewer. M13 resolves into stars. | |

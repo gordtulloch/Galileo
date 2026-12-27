@@ -205,13 +205,13 @@ def _count_unassigned_files(logger) -> int:
     unassigned_light_count = FitsFileModel.select().where(
         FitsFileModel.fitsFileSession.is_null(),
         FitsFileModel.fitsFileType == 'LIGHT FRAME',
-        FitsFileModel.fitsFileSoftDelete == False
+        FitsFileModel.fitsFileHidden == False
     ).count()
 
     unassigned_cal_count = FitsFileModel.select().where(
         FitsFileModel.fitsFileSession.is_null(),
         FitsFileModel.fitsFileType.in_(['BIAS FRAME', 'DARK FRAME', 'FLAT FIELD']),
-        FitsFileModel.fitsFileSoftDelete == False
+        FitsFileModel.fitsFileHidden == False
     ).count()
 
     logger.info(f"Found {unassigned_light_count} unassigned light files and {unassigned_cal_count} unassigned calibration files")

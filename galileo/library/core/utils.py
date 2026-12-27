@@ -434,7 +434,9 @@ def is_calibrated(record) -> bool:
     """
     if record.fitsFileCalibrated != 1:
         return False
-    if record.fitsFileCalibrationDate is None or record.fitsFileOriginalFile:
+    from galileo.library.core.lineage import calibration_source
+
+    if record.fitsFileCalibrationDate is None or calibration_source(record):
         return True
     from astropy.io import fits
 
@@ -452,7 +454,7 @@ def session_light_frames(session, *, calibrated_only: bool) -> list:
 
     condition = (
         (FitsFileModel.fitsFileSession == session.fitsSessionId)
-        & (FitsFileModel.fitsFileSoftDelete == False)
+        & (FitsFileModel.fitsFileHidden == False)
         & (FitsFileModel.fitsFileType.in_(["LIGHT", "LIGHT FRAME"]))
     )
     frames = list(FitsFileModel.select().where(condition))
@@ -482,6 +484,14 @@ def best_hfr_reference_path(frames) -> str | None:
             best_hfr = hfr_val
             best_path = p
     return best_path
+
+
+def skip_archive(root: str, dirs: list[str], repo_folder: str) -> None:
+    """Stop an ``os.walk`` at *root* from entering the repository's ``Archive`` folder (LIB-330), or the temporary
+    folders work in progress uses."""
+    archive = os.path.normcase(os.path.abspath(os.path.join(repo_folder, "Archive")))
+    dirs[:] = [d for d in dirs if not d.startswith(".galtmp-")
+               and os.path.normcase(os.path.abspath(os.path.join(root, d))) != archive]
 
 
 def clearMappingCache() -> None:

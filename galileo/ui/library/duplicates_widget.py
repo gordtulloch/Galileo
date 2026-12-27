@@ -117,7 +117,7 @@ class DuplicatesWidget(QWidget):
                     QApplication.processEvents()
 
                 # Get all files with this hash
-                duplicate_files = FitsFileModel.select().where(FitsFileModel.fitsFileHash == hash_value)
+                duplicate_files = FitsFileModel.select().where((FitsFileModel.fitsFileHash == hash_value) & FitsFileModel.visible())
 
                 # Create parent item for this duplicate group
                 parent_item = QTreeWidgetItem()
@@ -216,7 +216,7 @@ class DuplicatesWidget(QWidget):
                     QApplication.processEvents()
 
                 # Get all files with this hash, ordered by ID (keep the first one)
-                duplicate_files = list(FitsFileModel.select().where(FitsFileModel.fitsFileHash == hash_value).order_by(FitsFileModel.fitsFileId))
+                duplicate_files = list(FitsFileModel.select().where((FitsFileModel.fitsFileHash == hash_value) & FitsFileModel.visible()).order_by(FitsFileModel.fitsFileId))
 
                 # Skip the first file (keep it), delete the rest
                 for fits_file in duplicate_files[1:]:

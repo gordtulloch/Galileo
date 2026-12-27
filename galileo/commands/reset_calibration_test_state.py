@@ -12,7 +12,7 @@ This command will:
      (identified by having fitsFileOriginalFile set OR a filename starting with "cal_").
      - Deletes the file on disk (if present)
      - Deletes the corresponding fitsFile row in the database
-  2) Set fitsFileSoftDelete = False for ALL remaining fitsFile rows
+  2) Set fitsFileHidden = False for ALL remaining fitsFile rows
   3) Reset fitsFileCalibrated = 0 (and clear fitsFileCalibrationDate) for remaining LIGHT rows
 
 Usage:
@@ -28,6 +28,9 @@ import argparse
 import logging
 
 
+from galileo.library.core import archive
+from galileo.library.core.lineage import source_ids
+from galileo.library.models.source_file import CALIBRATED_FROM
 from galileo.library.database import setup_database
 from galileo.library.models import fitsFile as FitsFileModel
 from galileo.library.exceptions import DatabaseError
@@ -51,7 +54,7 @@ def setup_logging(verbose: bool) -> logging.Logger:
 def _is_generated_calibrated_output(row: FitsFileModel) -> bool:
     """Heuristic for calibrated outputs produced by Galileo."""
     original = getattr(row, 'fitsFileOriginalFile', None)
-    if original is not None and str(original).strip():
+    if (original is not None and str(original).strip()) or source_ids(getattr(row, 'fitsFileId', None), CALIBRATED_FROM):
         return True
 
     filename = getattr(row, 'fitsFileName', None)
@@ -103,7 +106,13 @@ def main() -> int:
                 logger.exception(f"Failed to delete DB row for {path}")
 
         # 2) Reset soft-delete flags
-        updated_softdelete = FitsFileModel.update(fitsFileSoftDelete=False).execute()
+        updated_softdelete = 0
+        for row in list(FitsFileModel.select().where(FitsFileModel.fitsFileHidden == True)):
+            try:
+                archive.restore(row)
+                updated_softdelete += 1
+            except archive.ArchiveError:
+                logger.exception(f"Could not restore {row.fitsFileName}")
 
         # 3) Reset calibrated flags for remaining LIGHT files
         updated_calibrated = FitsFileModel.update(
@@ -111,19 +120,19 @@ def main() -> int:
             fitsFileCalibrationDate=None
         ).where(
             (FitsFileModel.fitsFileType.in_(['LIGHT', 'LIGHT FRAME'])) &
-            (FitsFileModel.fitsFileOriginalFile.is_null(True))
+            (FitsFileModel.fitsFileOriginalFile.is_null(True))  # calibrated copies were deleted above
         ).execute()
 
         logger.info("Reset calibration test state complete")
         logger.info(f"Deleted calibrated output DB rows: {deleted_db_rows}")
         logger.info(f"Deleted calibrated output files: {deleted_files} (missing: {missing_files}, errors: {file_delete_errors})")
-        logger.info(f"Reset fitsFileSoftDelete on rows: {updated_softdelete}")
+        logger.info(f"Reset fitsFileHidden on rows: {updated_softdelete}")
         logger.info(f"Reset fitsFileCalibrated on LIGHT rows: {updated_calibrated}")
 
         print("\nReset complete.")
         print(f"- Deleted calibrated output DB rows: {deleted_db_rows}")
         print(f"- Deleted calibrated output files: {deleted_files} (missing: {missing_files}, errors: {file_delete_errors})")
-        print(f"- Reset fitsFileSoftDelete on rows: {updated_softdelete}")
+        print(f"- Reset fitsFileHidden on rows: {updated_softdelete}")
         print(f"- Reset fitsFileCalibrated on LIGHT rows: {updated_calibrated}\n")
 
         return 0

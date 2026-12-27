@@ -492,13 +492,13 @@ class SessionsRegenerateMixin(_MixinBase):
             unassigned_light_count = FitsFileModel.select().where(
                 FitsFileModel.fitsFileSession.is_null(),
                 FitsFileModel.fitsFileType == 'LIGHT FRAME',
-                FitsFileModel.fitsFileSoftDelete == False
+                FitsFileModel.fitsFileHidden == False
             ).count()
 
             unassigned_cal_count = FitsFileModel.select().where(
                 FitsFileModel.fitsFileSession.is_null(),
                 FitsFileModel.fitsFileType.in_(['BIAS FRAME', 'DARK FRAME', 'FLAT FIELD']),
-                FitsFileModel.fitsFileSoftDelete == False
+                FitsFileModel.fitsFileHidden == False
             ).count()
 
             total_unassigned = unassigned_light_count + unassigned_cal_count

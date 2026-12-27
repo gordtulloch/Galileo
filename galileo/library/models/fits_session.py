@@ -164,10 +164,10 @@ class fitsSession(BaseModel):
 
     def get_session_file_count(self):
         """
-        Get the count of files in this session.
+        Get the count of visible files in this session.
 
         Returns:
             int: Number of files in session
         """
         from .fits_file import fitsFile
-        return fitsFile.select().where(fitsFile.fitsFileSession == self.fitsSessionId).count()
+        return fitsFile.select().where((fitsFile.fitsFileSession == self.fitsSessionId) & fitsFile.visible()).count()

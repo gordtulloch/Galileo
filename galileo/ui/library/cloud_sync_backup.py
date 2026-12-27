@@ -138,7 +138,7 @@ class CloudBackupSyncMixin(_MixinBase):
                         updated_count += 1
 
                         # Check if this is a soft-deleted file and verify cloud backup before deleting
-                        if fits_file.fitsFileSoftDelete:
+                        if fits_file.fitsFileHidden:
                             # Verify the file exists in cloud storage before deleting
                             try:
                                 from galileo.library.services.cloud import _get_gcs_client
@@ -226,7 +226,7 @@ class CloudBackupSyncMixin(_MixinBase):
             # Get soft-deleted files that need to be uploaded
             soft_deleted_files = list(fitsFile.select().where(
                 (fitsFile.fitsFileName.is_null(False)) &
-                (fitsFile.fitsFileSoftDelete == True)
+                (fitsFile.fitsFileHidden == True)
             ))
 
             if not soft_deleted_files:

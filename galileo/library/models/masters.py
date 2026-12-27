@@ -12,6 +12,7 @@ import hashlib
 import os
 import logging
 import time
+import uuid
 from galileo.library.models.base import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -21,6 +22,7 @@ class Masters(BaseModel):
 
     id = pw.AutoField()
     master_id = pw.TextField(unique=True)
+    galuid = pw.TextField(null=True)  # permanent ID, also in the file's GALUID card
     master_type = pw.TextField()  # 'bias', 'dark', 'flat', 'flatdark'
     master_path = pw.TextField()  # Full path to master file
     creation_date = pw.DateTimeField()
@@ -42,7 +44,7 @@ class Masters(BaseModel):
     is_validated = pw.BooleanField(default=False)  # Validation status
     validation_date = pw.DateTimeField(null=True)
     notes = pw.TextField(null=True)  # Additional notes
-    soft_delete = pw.BooleanField(default=False)  # Soft delete flag
+    hidden = pw.BooleanField(default=False)  # Hidden flag
 
     class Meta:
         table_name = 'Masters'
@@ -65,7 +67,7 @@ class Masters(BaseModel):
             cls.telescope == telescope,
             cls.instrument == instrument,
             cls.master_type == master_type,
-            cls.soft_delete == False
+            cls.hidden == False
         )
 
         # Add type-specific criteria
@@ -108,7 +110,7 @@ class Masters(BaseModel):
                     raise
 
     @classmethod
-    def create_master_record(cls, master_path, session_data, cal_type, file_count=0):
+    def create_master_record(cls, master_path, session_data, cal_type, file_count=0, galuid=None):
         """
         Create a new master calibration frame record.
 
@@ -142,6 +144,7 @@ class Masters(BaseModel):
         def create_operation():
             return cls.create(
                 master_id=master_id,
+                galuid=galuid or str(uuid.uuid4()),
                 master_type=cal_type,
                 master_path=master_path,
                 creation_date=datetime.datetime.now(datetime.UTC).replace(tzinfo=None),
@@ -231,11 +234,11 @@ class Masters(BaseModel):
             return True
         return False
 
-    def soft_delete_master(self):
+    def hide_master(self):
         """
-        Mark this master as soft deleted.
+        Mark this master as hidden.
         """
-        self.soft_delete = True
+        self.hidden = True
         self.save()
 
     @classmethod
@@ -247,10 +250,10 @@ class Masters(BaseModel):
             list: List of master IDs that were cleaned up
         """
         cleaned_up = []
-        for master in cls.select().where(cls.soft_delete == False):
+        for master in cls.select().where(cls.hidden == False):
             if not os.path.exists(master.master_path):
                 logger.warning(f"Master file not found: {master.master_path}")
-                master.soft_delete_master()
+                master.hide_master()
                 cleaned_up.append(master.master_id)
         return cleaned_up
 
@@ -261,14 +264,14 @@ class Masters(BaseModel):
 
         Args:
             master_type (str): Type of master ('bias', 'dark', 'flat')
-            include_deleted (bool): Whether to include soft-deleted masters
+            include_deleted (bool): Whether to include hidden masters
 
         Returns:
             list: List of Masters objects
         """
         query = cls.select().where(cls.master_type == master_type)
         if not include_deleted:
-            query = query.where(cls.soft_delete == False)
+            query = query.where(cls.hidden == False)
         return list(query.order_by(cls.creation_date.desc()))
 
     @classmethod
@@ -286,7 +289,7 @@ class Masters(BaseModel):
         return list(cls.select().where(
             cls.telescope == telescope,
             cls.instrument == instrument,
-            cls.soft_delete == False
+            cls.hidden == False
         ).order_by(cls.creation_date.desc()))
 
     @classmethod
@@ -301,7 +304,7 @@ class Masters(BaseModel):
         total_count = 0
         by_type = {'bias': 0, 'dark': 0, 'flat': 0, 'flatdark': 0}
 
-        for master in cls.select().where(cls.soft_delete == False):
+        for master in cls.select().where(cls.hidden == False):
             if master.file_size:
                 total_size += master.file_size
                 total_count += 1

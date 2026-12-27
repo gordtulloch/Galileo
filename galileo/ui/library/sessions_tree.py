@@ -310,21 +310,25 @@ class SessionsTreeMixin(_MixinBase):
 
         sessions = list(FitsSessionModel.select())
 
-        # File counts per session (matches previous behavior: includes soft-deleted rows)
-        self._session_file_counts = {
-            row["sid"]: int(row["cnt"])
-            for row in (
-                FitsFileModel
-                .select(
-                    FitsFileModel.fitsFileSession.alias("sid"),
-                    fn.COUNT(FitsFileModel.fitsFileId).alias("cnt"),
-                )
-                .where(FitsFileModel.fitsFileSession.is_null(False))
-                .group_by(FitsFileModel.fitsFileSession)
-                .dicts()
-            )
-            if row.get("sid")
-        }
+        # Frames per session (LIB-320): what is shown counts visible frames only. The calibration resources cell
+        # counts every frame a master could be made from, which includes those already stacked.
+        def per_session(condition):
+            query = (FitsFileModel
+                     .select(FitsFileModel.fitsFileSession.alias("sid"),
+                             fn.COUNT(FitsFileModel.fitsFileId).alias("cnt"))
+                     .where(FitsFileModel.fitsFileSession.is_null(False) & condition)
+                     .group_by(FitsFileModel.fitsFileSession)
+                     .dicts())
+            return {row["sid"]: int(row["cnt"]) for row in query if row.get("sid")}
+
+        self._session_file_counts = per_session(FitsFileModel.visible())
+        self._session_usable_counts = per_session(FitsFileModel.not_user_hidden())
+        total_counts = per_session(FitsFileModel.fitsFileId.is_null(False))
+
+        def frames_text(session_id) -> str:
+            shown = self._session_file_counts.get(session_id, 0)
+            total = total_counts.get(session_id, 0)
+            return str(shown) if shown or not total else f"0 (+{total} hidden)"
 
         # Which sessions have created masters (and which master types)
         self._master_types_by_source_session_id = {}
@@ -332,7 +336,7 @@ class SessionsTreeMixin(_MixinBase):
             Masters
             .select(Masters.source_session_id, Masters.master_type)
             .where(
-                (Masters.soft_delete == False) &
+                (Masters.hidden == False) &
                 (Masters.source_session_id.is_null(False))
             )
             .tuples()
@@ -375,7 +379,7 @@ class SessionsTreeMixin(_MixinBase):
                         thumb_path = path
                 rows.append({
                     "session": session,
-                    "image_count": self._session_file_counts.get(session.fitsSessionId, 0),
+                    "image_count": frames_text(session.fitsSessionId),
                     "calibration": calibration_info,
                     "has_master": session.fitsSessionId in self._master_source_session_ids,
                     "thumb_path": thumb_path,
@@ -592,7 +596,7 @@ class SessionsTreeMixin(_MixinBase):
         has_dark_session = bool(session.fitsDarkSession)
         has_flat_session = bool(session.fitsFlatSession)
 
-        counts = self._session_file_counts
+        counts = self._session_usable_counts
         parts = [
             _resource_part("dark", has_dark_master, has_dark_session, counts.get(session.fitsDarkSession)),
             _resource_part("flat", has_flat_master, has_flat_session, counts.get(session.fitsFlatSession)),

@@ -331,7 +331,7 @@ def perform_backup_sync_cli(cloud_config, repo_path):
                     uploaded_count += 1
 
                 # Delete local file if it's soft-deleted, but verify cloud backup first
-                if fits_file.fitsFileSoftDelete:
+                if fits_file.fitsFileHidden:
                     try:
                         # Verify file exists in cloud before deleting
                         from galileo.library.services.gcs import check_file_exists_in_gcs
@@ -388,7 +388,7 @@ def perform_ondemand_sync_cli(cloud_config, repo_path):
     # Get soft-deleted files
     soft_deleted_files = list(fitsFile.select().where(
         (fitsFile.fitsFileName.is_null(False)) &
-        (fitsFile.fitsFileSoftDelete == True)
+        (fitsFile.fitsFileHidden == True)
     ))
 
     print(f"Found {len(soft_deleted_files)} soft-deleted files to upload and delete")

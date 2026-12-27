@@ -87,7 +87,6 @@ Examples:
     python -m galileo.commands.sync_repo -v                  # Verbose output
     python -m galileo.commands.sync_repo -c custom.ini       # Custom config file
     python -m galileo.commands.sync_repo -r /path/to/repo    # Override repository folder
-    python -m galileo.commands.sync_repo -n                  # Clear database before sync
         """
     )
 
@@ -98,7 +97,7 @@ Examples:
     parser.add_argument('-r', '--repo',
                         help='Override repository folder path')
     parser.add_argument('-n', '--clear', action='store_true',
-                        help="Clear database before sync (recommended for clean sync)")
+                        help="Accepted for old scripts; the catalog is no longer cleared")
 
     args = parser.parse_args()
 
@@ -121,7 +120,6 @@ Examples:
         repo_folder = os.path.abspath(repo_folder)
 
         logger.info(f"Repository folder: {repo_folder}")
-        logger.info(f"Clear database: {args.clear}")
 
         # Validate paths
         validate_paths(repo_folder)
@@ -130,24 +128,9 @@ Examples:
         logger.info("Setting up database...")
         setup_database()
 
-        # If clear mode requested, clear the database tables first
         if args.clear:
-            logger.info("Clear mode detected - clearing database tables...")
-            try:
-                from galileo.library.models import fitsFile, fitsSession
-
-                # Clear all tables in dependency order
-                logger.info("Clearing fitsFile table...")
-                fitsFile.delete().execute()
-
-                logger.info("Clearing fitsSession table...")
-                fitsSession.delete().execute()
-
-                logger.info("Database tables cleared successfully for sync.")
-
-            except Exception:
-                logger.exception("Error clearing database tables")
-                raise
+            logger.warning("--clear no longer clears the catalog: records are kept so that hidden frames and "
+                           "their history are not lost. Syncing without clearing.")
 
         # Create processor instance
         processor = fitsProcessing()
@@ -162,7 +145,8 @@ Examples:
         result = processor.registerFitsImages(
             moveFiles=False,  # Never move files during sync
             progress_callback=None,  # Disabled for non-interactive use
-            source_folder=repo_folder  # Use repository folder as source
+            source_folder=repo_folder,  # Use repository folder as source
+            refresh=True
         )
 
         # Handle the new tuple return format (registered_files, duplicate_count)

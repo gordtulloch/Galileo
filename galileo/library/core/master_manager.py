@@ -25,6 +25,9 @@ from collections.abc import Callable
 
 
 from ..models import Masters, fitsSession, fitsFile
+from ..models.source_file import STACKED_FROM
+from galileo.library.core import archive, galuid, lineage
+from ..models.fits_file import HIDDEN_STACKED
 from galileo.library.core.master_stacking import (
     MasterStackingMixin,
 )
@@ -152,7 +155,7 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
 
         base = (Masters.telescope == session.fitsSessionTelescope) & (Masters.instrument == session.fitsSessionImager) \
             & (Masters.binning_x == session.fitsSessionBinningX) & (Masters.binning_y == session.fitsSessionBinningY) \
-            & (Masters.soft_delete == False)
+            & (Masters.hidden == False)
         try:
             wanted = float(session.fitsSessionExposure)
         except (TypeError, ValueError):
@@ -204,7 +207,7 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
     def create_master_from_session(self, session_id: str, cal_type: str,
                                  min_files: int = 2,
                                  progress_callback: Callable | None = None,
-                                 verbose: bool = False) -> Masters | None:
+                                 verbose: bool = False, frame_ids: list[str] | None = None) -> Masters | None:
         """
         Create a master calibration frame from a session's files using sigma-clipped stacking.
 
@@ -224,10 +227,13 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
 
             # Get session and files
             session = fitsSession.get_by_id(session_id)
-            files = list(fitsFile.select().where(
-                fitsFile.fitsFileSession == session.fitsSessionId,
-                fitsFile.fitsFileObject.contains(cal_type.upper())
-            ))
+            if frame_ids:
+                # Recreating a master: the frames recorded as its sources (LIB-340).
+                chosen = fitsFile.fitsFileId.in_(frame_ids)
+            else:
+                chosen = ((fitsFile.fitsFileSession == session.fitsSessionId)
+                          & fitsFile.fitsFileObject.contains(cal_type.upper()))
+            files = list(fitsFile.select().where(chosen & fitsFile.not_user_hidden()))
 
             if len(files) < min_files:
                 logger.warning(f"Not enough files for {cal_type} master: {len(files)} < {min_files}")
@@ -324,6 +330,12 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
                     hdul[0].header['FLATCORR'] = (flat_correction[1].upper(), 'Subtracted from each flat before stacking')
                     hdul[0].header['FLATCORF'] = (os.path.basename(flat_correction[0])[:68], 'Correction master used')
 
+            # Identity and sources go into the files before the record hashes the master (LIB-340).
+            for source_file in files:
+                lineage.stamp_frame(source_file)
+            master_uid = galuid.new_id()
+            galuid.stamp(output_path, master_uid, [f.fitsFileId for f in files])
+
             if progress_callback:
                 progress_callback(90, 100, "Saving master frame record...")
 
@@ -345,23 +357,24 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
                 master_path=output_path,
                 session_data=session_data,
                 cal_type=cal_type,
-                file_count=len(files)
+                file_count=len(files),
+                galuid=master_uid
             )
+            lineage.record(master_uid, STACKED_FROM, [(f.fitsFileId, f.fitsFileName) for f in files])
 
-            # Soft-delete source calibration frames now that master is created
+            # Hide the source frames now that the master holds them (LIB-350)
             if progress_callback:
-                progress_callback(95, 100, f"Marking {len(files)} source frames as soft-deleted...")
+                progress_callback(95, 100, f"Moving {len(files)} source frames to Archive...")
 
-            soft_deleted_count = 0
+            unmoved = 0
             for source_file in files:
                 try:
-                    source_file.fitsFileSoftDelete = True
-                    source_file.save()
-                    soft_deleted_count += 1
+                    unmoved += not archive.hide(source_file, HIDDEN_STACKED)
                 except Exception as e:
-                    logger.warning(f"Failed to soft-delete source file {source_file.fitsFileName}: {e}")
-
-            logger.info(f"Soft-deleted {soft_deleted_count} of {len(files)} source calibration frames for master {output_filename}")
+                    logger.warning(f"Failed to hide source file {source_file.fitsFileName}: {e}")
+            if unmoved:
+                logger.warning("%d source frames of %s are hidden but could not be moved to Archive",
+                               unmoved, output_filename)
 
             if progress_callback:
                 progress_callback(100, 100, f"Master {cal_type} frame created successfully")

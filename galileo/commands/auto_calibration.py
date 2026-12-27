@@ -307,23 +307,23 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
         # Count soft-deleted light frames
         soft_deleted_lights = FitsFileModel.select().where(
             (FitsFileModel.fitsFileType.contains('Light')) &
-            (FitsFileModel.fitsFileSoftDelete == True)
+            (FitsFileModel.fitsFileHidden == True)
         ).count()
 
         # Count soft-deleted calibration frames by type
         soft_deleted_bias = FitsFileModel.select().where(
             (FitsFileModel.fitsFileType.contains('Bias')) &
-            (FitsFileModel.fitsFileSoftDelete == True)
+            (FitsFileModel.fitsFileHidden == True)
         ).count()
 
         soft_deleted_dark = FitsFileModel.select().where(
             (FitsFileModel.fitsFileType.contains('Dark')) &
-            (FitsFileModel.fitsFileSoftDelete == True)
+            (FitsFileModel.fitsFileHidden == True)
         ).count()
 
         soft_deleted_flat = FitsFileModel.select().where(
             (FitsFileModel.fitsFileType.contains('Flat')) &
-            (FitsFileModel.fitsFileSoftDelete == True)
+            (FitsFileModel.fitsFileHidden == True)
         ).count()
 
         soft_deleted_calibration = soft_deleted_bias + soft_deleted_dark + soft_deleted_flat
@@ -546,14 +546,14 @@ def perform_quality_assessment(config, session_id=None, generate_report=False):
             query = fitsFile.select().where(
                 fitsFile.fitsFileSession == session_id,
                 fitsFile.fitsFileName.is_null(False),
-                fitsFile.fitsFileSoftDelete == False
+                fitsFile.fitsFileHidden == False
             )
         else:
             # Analyze light frames by default
             query = fitsFile.select().where(
                 fitsFile.fitsFileType == 'LIGHT FRAME',
                 fitsFile.fitsFileName.is_null(False),
-                fitsFile.fitsFileSoftDelete == False
+                fitsFile.fitsFileHidden == False
             )
 
         files_to_assess = list(query)

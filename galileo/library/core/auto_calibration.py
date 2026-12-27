@@ -542,7 +542,7 @@ def perform_quality_assessment(config: configparser.ConfigParser, session_id: st
             files_to_analyze = list(fitsFile.select().where(
                 fitsFile.fitsFileSession == session_id,
                 fitsFile.fitsFileName.is_null(False),
-                fitsFile.fitsFileSoftDelete == False
+                fitsFile.fitsFileHidden == False
             ))
         else:
             logger.info("Assessing quality of all light frames...")
@@ -550,7 +550,7 @@ def perform_quality_assessment(config: configparser.ConfigParser, session_id: st
             files_to_analyze = list(fitsFile.select().where(
                 fitsFile.fitsFileType == 'LIGHT FRAME',
                 fitsFile.fitsFileName.is_null(False),
-                fitsFile.fitsFileSoftDelete == False
+                fitsFile.fitsFileHidden == False
             ).limit(100))  # Limit to prevent overwhelming analysis
 
         if not files_to_analyze:

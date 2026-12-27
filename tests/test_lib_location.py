@@ -66,7 +66,7 @@ def test_tc_lib_220_only_a_verified_on_master_frame_loses_its_local_copy_and_kee
     row = fitsFile.get(fitsFile.fitsFileId == "f1")
     assert (row.fitsFileHash, row.fitsFileStarCount, row.fitsFileAvgHFRArcsec, row.fitsFileName) == (
         sha, 87, 2.4, str(path))
-    assert row.fitsFileSoftDelete in (None, False)
+    assert row.fitsFileHidden in (None, False)
 
 
 @pytest.mark.requirement("TC-LIB-210")

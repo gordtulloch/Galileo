@@ -37,6 +37,7 @@ class SessionsWidget(SessionsColorMixin, SessionsMenuMixin, SessionsTreeMixin, S
 
         # Caches used to speed up sessions rendering
         self._session_file_counts = {}
+        self._session_usable_counts = {}
         self._master_source_session_ids = set()
         self._master_types_by_source_session_id = {}
         self._matched_master_types_by_session_id = {}
@@ -178,7 +179,11 @@ class SessionsWidget(SessionsColorMixin, SessionsMenuMixin, SessionsTreeMixin, S
             ])
 
             # Get session files
-            session_files = FitsFileModel.select().where(FitsFileModel.fitsFileSession == session.fitsSessionId)
+            in_session = FitsFileModel.fitsFileSession == session.fitsSessionId
+            session_files = FitsFileModel.select().where(in_session & FitsFileModel.visible())
+            if session.is_calibration_session() or session.fitsSessionObjectName in ('Bias', 'Dark', 'Flat', 'FlatDark'):
+                # Its frames are hidden once a master holds them, and are still what the session is made of.
+                session_files = FitsFileModel.select().where(in_session & FitsFileModel.not_user_hidden())
             files_table.setRowCount(session_files.count())
 
             for i, file in enumerate(session_files):
