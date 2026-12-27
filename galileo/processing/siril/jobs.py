@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Gord Tulloch
 
-"""The jobs Siril does: combining calibration frames into a master, the pixel arithmetic of light calibration, and
+"""The jobs Siril does: combining calibration frames into a master, light calibration, and
 registering and combining a stack.
 
 Siril only computes pixels. Frames are copied into a work folder as plain float FITS, and Galileo writes the result
@@ -83,12 +83,12 @@ def _commands(engine: SirilEngine, folder: Path, *commands: str, on_line: Any = 
                 f'cd "{engine.settings.work_path().as_posix()}"'], on_line)
 
 
-def _result(folder: Path) -> Any:
+def _result(folder: Path, name: str = "result") -> Any:
     import numpy as np
     from astropy.io import fits
 
     try:
-        return np.array(fits.getdata(folder / "result.fit"), dtype=np.float64)
+        return np.array(fits.getdata(folder / f"{name}.fit"), dtype=np.float64)
     except OSError as e:
         raise SirilCommandError("Siril reported success but wrote no result") from e
 
@@ -184,32 +184,39 @@ def combine_master(engine: SirilEngine, request: MasterRequest, progress: Progre
     return MasterResult(True, correction is not None)
 
 
-def arithmetic(engine: SirilEngine, light: Any, subtrahend: Any = None, divisor: Any = None) -> Any:
-    """``(light - subtrahend) / divisor`` in ADU, computed by Siril. Either of the last two may be ``None``."""
+def calibrate(engine: SirilEngine, light: Any, subtrahend: Any = None, flat: Any = None, pedestal: Any = None,
+              kind: str = "dark") -> Any:
+    """*light* calibrated by Siril's ``calibrate_single``, in ADU. *subtrahend* is the master *kind* (``dark`` or
+    ``bias``). *flat* is the master flat, which Siril normalises itself; *pedestal* is the flat-dark or bias still
+    to come off it, which Siril does first. Any of the last three may be ``None``."""
     import numpy as np
 
     if float(np.nanmax(light)) >= FULL_SCALE:
         raise SirilCommandError("The frame holds values above 65535, which Siril clips")
-    divisor_scale, quotient_scale = 1.0, 1.0
-    if divisor is not None:
-        divisor_scale = 2.0 ** -math.ceil(math.log2(max(float(np.nanmax(divisor)), 1.0)))
-        quotient_scale = HEADROOM
-    scale = divisor_scale * quotient_scale / FULL_SCALE
+    scale = HEADROOM / FULL_SCALE                        # room for the quotient; negative values are kept
 
-    with _staging(engine, "calibrate", light.size * 4 * 6) as folder:
+    with _staging(engine, "calibrate", light.size * 4 * 7) as folder:
         _write(folder / "light.fit", light * scale)
-        commands = ["load light"]
+        commands, options = [], []
         if subtrahend is not None:
             _write(folder / "subtract.fit", subtrahend * scale)
-            commands.append("isub subtract")
-        if divisor is not None:
-            _write(folder / "divide.fit", divisor * divisor_scale)
-            commands.append("idiv divide")
-        _commands(engine, folder, *commands, "save result")
-        result = _result(folder)
+            options.append(f"-{kind}=subtract")
+        if flat is not None:
+            brightest = max(float(np.nanmax(flat)), float(np.nanmax(pedestal)) if pedestal is not None else 0.0, 1.0)
+            flat_scale = 2.0 ** -math.ceil(math.log2(brightest))
+            _write(folder / "flat.fit", flat * flat_scale)
+            name = "flat"
+            if pedestal is not None:
+                _write(folder / "pedestal.fit", pedestal * flat_scale)
+                commands.append("calibrate_single flat -bias=pedestal -prefix=clean_")
+                name = "clean_flat"
+            options.append(f"-flat={name}")
+        commands.append(" ".join(["calibrate_single light", *options, "-prefix=result_"]))
+        _commands(engine, folder, *commands)
+        result = _result(folder, "result_light")
     if result.shape != light.shape:
         raise SirilCommandError(f"Siril returned a {result.shape} image from a {light.shape} frame")
-    return result * (FULL_SCALE / quotient_scale)
+    return result / scale
 
 
 _STACK_METHODS = {"percentile": "rej p 0.2 0.1", "winsorized": "rej w 3 3", "none": "rej n 0 0"}

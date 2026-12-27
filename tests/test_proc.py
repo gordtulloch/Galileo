@@ -39,8 +39,14 @@ def vignette() -> np.ndarray:
     return (1.0 - 0.3 * r2).astype(np.float64)
 
 
-#: What a perfectly calibrated sky pixel reads: the flat is normalised by its median.
+#: What a perfectly calibrated sky pixel reads. Galileo normalises the flat by its median, Siril by the mean of
+#: its middle.
 CALIBRATED_SKY = SKY * float(np.median(vignette()))
+SIRIL_CALIBRATED_SKY = SKY * float(np.mean(vignette()[SIZE // 3:SIZE - SIZE // 3, SIZE // 3:SIZE - SIZE // 3]))
+
+
+def calibrated_sky(engine_name: str) -> float:
+    return SIRIL_CALIBRATED_SKY if engine_name == "Siril" else CALIBRATED_SKY
 
 
 def star_field(dy: int = 0, dx: int = 0) -> np.ndarray:
@@ -262,7 +268,7 @@ def test_tc_lib_060_calibration_removes_dark_or_bias_but_not_both(library, bias,
     for record in calibrated:
         data = fits.getdata(record.fitsFileName)
         assert data.dtype.kind == "f"
-        assert centre_and_corner(data) == pytest.approx((CALIBRATED_SKY, CALIBRATED_SKY), rel=0.01)
+        assert centre_and_corner(data) == pytest.approx((calibrated_sky(engine),) * 2, rel=0.01)
         assert record.fitsFileCalibrated == 1 and record.fitsFileOriginalFile
     sources = fitsFile.select().where(fitsFile.fitsFileSoftDelete == True, fitsFile.fitsFileType == "LIGHT FRAME")
     assert sources.count() == 3
@@ -281,7 +287,7 @@ def test_tc_lib_060_screen_and_command_calibrate_identically(library, qt_app, mo
     assert result == {"total": 3, "calibrated": 3, "skipped": 0, "errors": 0}
     for record in live_lights(sky.session):
         assert centre_and_corner(fits.getdata(record.fitsFileName)) == pytest.approx(
-            (CALIBRATED_SKY, CALIBRATED_SKY), rel=0.01)
+            (calibrated_sky(engine),) * 2, rel=0.01)
 
 
 @pytest.mark.requirement("TC-LIB-060")
@@ -312,7 +318,7 @@ def test_tc_lib_060_stack_uses_the_calibrated_frames(library, real_engine):
 
     data = fits.getdata(stack(sky))
 
-    assert centre_and_corner(data) == pytest.approx((CALIBRATED_SKY, CALIBRATED_SKY), rel=0.02)
+    assert centre_and_corner(data) == pytest.approx((calibrated_sky(real_engine),) * 2, rel=0.02)
 
 
 @pytest.mark.requirement("TC-LIB-060")
@@ -384,7 +390,11 @@ def test_tc_proc_100_colour_frames_hot_pixels_and_headers(tmp_path, engine):
     with fits.open(result["output_path"]) as hdul:
         data, header = hdul[0].data, hdul[0].header
         assert data.dtype == np.dtype(">f4")
-        assert data == pytest.approx(sky, abs=0.05)
+        level = 1.0
+        if engine == "Siril":           # one overall factor, from normalising the flat by the mean of its middle
+            level = float(np.median(data / sky))
+            assert level == pytest.approx(np.mean(flat[21:43, 21:43]) / np.median(flat), rel=0.01)
+        assert data == pytest.approx(sky * level, abs=0.05)
         assert header["BAYERPAT"] == "RGGB" and header["PROCENG"] == engine
         assert header["CALMETOD"] == ("Siril" if engine == "Siril" else "Numpy")
         assert {"CALIBRAT", "MDARK", "MFLAT", "CALSOFTW"} <= set(header) or header["CALIBRAT"]
@@ -415,7 +425,7 @@ def test_tc_proc_100_a_master_from_either_engine_calibrates_in_the_other(library
     for record in live_lights(sky.session):
         assert fits.getheader(record.fitsFileName)["PROCENG"] == names[used_by]
         assert centre_and_corner(fits.getdata(record.fitsFileName)) == pytest.approx(
-            (CALIBRATED_SKY, CALIBRATED_SKY), rel=0.01)
+            (calibrated_sky(names[used_by]),) * 2, rel=0.01)
 
 
 @pytest.mark.requirement("TC-PROC-100")
@@ -470,7 +480,7 @@ def test_tc_proc_050_the_sessions_screen_offers_the_internal_engine(library, qt_
 
     service = _service_on("fake", tmp_path, monkeypatch)
     sky = build_library(library)
-    (tmp_path / "fake.json").write_text(json.dumps({"error_on": "idiv", "reason": "out of memory"}))
+    (tmp_path / "fake.json").write_text(json.dumps({"error_on": "calibrate_single", "reason": "out of memory"}))
     service.shutdown()                                        # so the next command starts a process that fails
     asked: list[str] = []
 
@@ -1001,7 +1011,7 @@ def test_tc_proc_020_siril_loads_after_version_handshake_and_self_test(siril):
 
     assert (service.status.state, service.status.siril_version) == ("ready", "1.4.6")
     names = [c.split()[0] for c in siril.commands()]
-    assert names[1] == "requires" and "stack" in names and "idiv" in names
+    assert names[1] == "requires" and "stack" in names and "calibrate_single" in names
     assert service.describe().startswith("Processing engine: Siril 1.4.6")
 
 
@@ -1567,6 +1577,79 @@ def _linear(path: Path, data: np.ndarray, **cards) -> str:
         header[key] = value
     fits.PrimaryHDU(data.astype(np.float32), header).writeto(path)
     return str(path)
+
+
+def _filter_night(library) -> None:
+    """One night of calibrated-ready frames through R, G, B and L."""
+    vig = vignette()
+    for n, filt in enumerate(("Red", "Green", "Blue", "Luminance")):
+        for i, (dy, dx) in enumerate(SHIFTS):
+            _write(library.incoming / f"light_{filt}_{i}.fits",
+                   BIAS + DARK + (SKY + star_field(dy, dx)) * vig + _noise(100 + 10 * n + i), "Light Frame", "M42", 60,
+                   4 * n + i, filt=filt)
+            _write(library.incoming / f"flat_{filt}_{i}.fits", BIAS + FLAT_LEVEL * vig + _noise(200 + 10 * n + i),
+                   "Flat Field", "Flat", 2, 30 + 4 * n + i, filt=filt)
+    for i in range(3):
+        _write(library.incoming / f"bias_{i}.fits", BIAS + _noise(30 + i), "Bias Frame", "Bias", 0, 50 + i)
+        _write(library.incoming / f"dark_{i}.fits", BIAS + DARK + _noise(10 + i), "Dark Frame", "Dark", 60, 54 + i)
+
+
+@pytest.mark.requirement("TC-LIB-310")
+@pytest.mark.priority("P2")
+@pytest.mark.parametrize("which", ["fake", pytest.param("siril", marks=pytest.mark.integration)])
+def test_tc_lib_310_lrgb_color_image_spans_its_component_rows(library, qt_app, tmp_path, monkeypatch, which):
+    """LIB-310: the object's LRGB image is stacked from its subs by Siril, and its thumbnail spans the rows of the
+    sessions it was made from."""
+    from PySide6.QtCore import Qt
+
+    from galileo.library.core.auto_calibration import create_master_frames, load_config
+    from galileo.library.core import color_image
+    from galileo.ui.library import sessions_widget as sw
+    from galileo.ui.library.sessions_color import COLOR_ROLE
+
+    service = _service_on(which, tmp_path, monkeypatch)
+    monkeypatch.setattr(service, "_plate_solution", lambda *a: ({}, "no solver in this test"))
+    _filter_night(library)
+    processor, _ = ingest(library)
+    processor.createLightSessions()
+    processor.createCalibrationSessions()
+    processor.linkSessions()
+    assert create_master_frames(load_config())
+    said = []
+    for kind in ("information", "warning", "critical"):
+        monkeypatch.setattr(sw.QMessageBox, kind, staticmethod(lambda _p, title, text, *a: said.append(text)))
+    widget = sw.SessionsWidget()
+    opened: list[str] = []
+    monkeypatch.setattr(widget, "_open_path_in_external_viewer", opened.append)
+    monkeypatch.setattr(widget, "load_sessions_data", lambda: None)
+    widget._populate_sessions_tree(*widget._fetch_sessions_data())
+
+    def m42():
+        return widget.sessions_tree.findItems("M42", Qt.MatchFlag.MatchExactly)[0]
+
+    widget.make_color_image(m42(), "LRGB")
+
+    assert opened, said
+    header = fits.getheader(opened[-1])
+    assert (header["NAXIS3"], header["FILTER"], header["IMAGETYP"]) == (3, "LRGB", "STACK")
+    assert color_image.recall("M42") == {"kind": "LRGB", "fits": opened[-1]}
+    widget.sessions_tree.clear()
+    widget._populate_sessions_tree(*widget._fetch_sessions_data())
+    cells = [m42().child(i).data(1, COLOR_ROLE) for i in range(4)]
+    assert [(cell[2], cell[3]) for cell in cells] == [(0, 4), (1, 4), (2, 4), (3, 4)]
+    widget.sessions_tree.expandAll()
+    widget.sessions_tree.grab()                              # paints the spanning thumbnail
+    service.shutdown()
+
+
+@pytest.mark.requirement("TC-LIB-310")
+@pytest.mark.priority("P2")
+def test_tc_lib_310_filters_are_recognised_by_their_usual_names():
+    """LIB-310: each channel takes the filter names in common use, with or without a bandwidth."""
+    from galileo.library.core.color_image import channel_of
+
+    assert [channel_of(f, "LRGB") for f in ("Red", "g", "BLUE", "Luminance", "L", "Ha")] == ["R", "G", "B", "L", "L", None]
+    assert [channel_of(f, "SHO") for f in ("SII", "H-alpha", "Ha 3nm", "OIII", "Red")] == ["S", "H", "H", "O", None]
 
 
 def _colour_stack(folder: Path, name: str = "stack_M42.fits") -> str:

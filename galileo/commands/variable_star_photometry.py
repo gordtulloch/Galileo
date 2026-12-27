@@ -75,7 +75,7 @@ def _build_session_stack(session_id: str, logger) -> tuple[str | None, int]:
     """Calibrate (if needed) and stack a session's lights; returns (stack path, 0) or (None, exit code)."""
     from galileo.library.models import fitsSession as FitsSessionModel
     from galileo.processing import PHOTOMETRIC, ProcessingError, StackRequest, get_processing_service
-    from galileo.library.core.utils import best_hfr_reference_path, sanitize_filesystem_name, session_light_frames
+    from galileo.library.core.utils import best_hfr_reference_path, stack_file_name, session_light_frames
     from galileo.library.core.auto_calibration import calibrate_light_frames
 
     session = FitsSessionModel.get_by_id(session_id)
@@ -101,8 +101,12 @@ def _build_session_stack(session_id: str, logger) -> tuple[str | None, int]:
 
     out_dir = os.path.dirname(file_paths[0])
     date_str = str(session.fitsSessionDate) if session.fitsSessionDate else "unknown_date"
-    obj = sanitize_filesystem_name(session.fitsSessionObjectName or "Unknown")
-    stacked_path = os.path.join(out_dir, f"photometric_stack_{obj}_{date_str}_{session_id}.fits")
+    name = session.fitsSessionObjectName or "Unknown"
+    stacked_path = os.path.join(out_dir, stack_file_name(
+        "photometric_stack", name, session.fitsSessionFilter, date_str, session_id))
+    old_path = os.path.join(out_dir, stack_file_name("photometric_stack", name, None, date_str, session_id))
+    if not os.path.exists(stacked_path) and os.path.exists(old_path):
+        stacked_path = old_path
 
     if os.path.exists(stacked_path):
         logger.info(f"Using existing photometric stack: {stacked_path}")

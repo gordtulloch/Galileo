@@ -657,6 +657,10 @@ def run_complete_workflow(config, session_id=None, force=False, dry_run=False):
     """Run the complete auto-calibration workflow"""
     from galileo.library.core import fitsProcessing
 
+    if force or dry_run:       # only the step-by-step workflow takes these
+        from galileo.library.core.auto_calibration import run_complete_workflow as run_steps
+        return run_steps(config, session_id, force=force, dry_run=dry_run)
+
     logger.info("Starting complete auto-calibration workflow...")
 
     try:

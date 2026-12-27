@@ -41,12 +41,12 @@ OPERATIONS = [
 ]
 
 # Which switches the command actually honours for each operation. A switch it would silently ignore
-# is greyed out and left off the command line -- above all --dry-run, which `all` ignores.
+# is greyed out and left off the command line, so a Dry run is never offered and then ignored.
 _APPLIES = {
     "session": {"masters", "calibrate-lights", "quality"},
     "min_files": {"analyze"},
-    "force": {"masters", "calibrate-lights"},
-    "dry_run": {"masters", "calibrate-lights", "clear-masters"},
+    "force": {"all", "masters", "calibrate-lights"},
+    "dry_run": {"all", "masters", "calibrate-lights", "clear-masters"},
     "quality_only": {"all"},
     "report": set(),
     "no_cleanup": set(),
@@ -176,8 +176,8 @@ class CalibrationWidget(QWidget):
     def _applies(self, name: str) -> bool:
         operation = self.operation()
         # `all` with Quality only runs the quality assessment, which does take a session.
-        if operation == "all" and self.quality_only_check.isChecked() and name == "session":
-            return True
+        if operation == "all" and self.quality_only_check.isChecked() and name in ("session", "dry_run", "force"):
+            return name == "session"
         return operation in _APPLIES[name]
 
     def arguments(self) -> list[str]:

@@ -3,7 +3,7 @@
 
 Calibration runs the auto-calibration command from inside Galileo: it analyses your calibration sessions, builds master frames, calibrates light frames and assesses quality. It is the same command as `galileo-auto-calibration` in a terminal.
 
-When Siril is installed it combines the masters (winsorized sigma clipping) and does the calibration arithmetic; otherwise Galileo does (sigma clipping). The line at the top says which. If Siril cannot do a job, its reason is shown when the run ends, with **Try with the internal engine**, which runs the command again with `--internal`.
+When Siril is installed it combines the masters (winsorized sigma clipping) and calibrates the lights with its own calibration command; otherwise Galileo does (sigma clipping). The line at the top says which. If Siril cannot do a job, its reason is shown when the run ends, with **Try with the internal engine**, which runs the command again with `--internal`.
 
 Choose an **Operation**, set any parameters, then press **Run**. The command's output appears in the **Output** frame as it works. Parameters that the chosen operation would ignore are greyed out, and the **Command** line shows exactly what will be run.
 
@@ -11,7 +11,7 @@ Choose an **Operation**, set any parameters, then press **Run**. The command's o
 
 What to do:
 
-- **All (complete workflow)**: the whole auto-calibration workflow. It has no dry run, so it makes changes straight away.
+- **All (complete workflow)**: the whole auto-calibration workflow. It makes changes unless **Dry run** is ticked.
 - **Analyze opportunities**: report which sessions are ready to become masters, and the calibration state of your light frames. Changes nothing.
 - **Create masters**: build master calibration frames. Bias, dark and flat-dark sessions are done first; each flat is then calibrated with the matching flat-dark master (same exposure) or, failing that, the bias master before the flats are stacked, so the master flat holds only the illumination pattern. If neither exists the flats are stacked as they are and the log says so; make the others first and use **Force** to redo the flat.
 - **Calibrate light frames**: apply the masters to light frames. The dark is subtracted, or the bias when there is no dark (a dark already holds the bias), and the result is divided by the flat. Each result is saved beside its original as `cal_…` (32-bit floating point) and takes its place in the Library; the original stays on disk, unchanged.
@@ -40,7 +40,7 @@ Picks the file for the box beside it.
 
 ## Dry run
 
-Show what would be done without changing anything. Offered for **Create masters**, **Calibrate light frames** and **Clear all masters**.
+Show what would be done without changing anything. Offered for **All**, **Create masters**, **Calibrate light frames** and **Clear all masters**. With **All**, the quality assessment is left out, as it saves its results.
 
 ## Force
 

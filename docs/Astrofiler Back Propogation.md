@@ -291,3 +291,32 @@ filename.
 makes existing calibrated files again from their originals instead of skipping them.
 
 **Back-port note.** Applies upstream if its Calibrate action skips calibrated frames.
+
+---
+
+## 2026-12-26 — Siril does light calibration; flats already calibrated are left alone
+
+**What changed.** `calibrate_light_frame` takes a `calibrator` (Siril's `calibrate_single`) in place of `compute`,
+and `_flat_parts` chooses the flat and what is still to come off it. A master flat no brighter than the flat-dark or
+bias no longer has it subtracted (imported, normalised flats went negative).
+
+**Back-port note.** The already-calibrated-flat rule applies upstream wherever the bias is taken off a master flat.
+
+---
+
+## 2026-12-26 — stack file names include the filter
+
+**What changed.** `utils.stack_file_name` names stacks `<prefix>_<object>_<filter>_<date>`; finding a session's stack
+takes only its own filter's (older names are checked by the `FILTER` header).
+
+**Back-port note.** Applies upstream: without the filter, one night's filters overwrite each other.
+
+---
+
+## 2026-12-26 — LRGB and SHO color images
+
+**What changed.** Object rows on Sessions can make an LRGB or SHO image with Siril (`ui/library/sessions_color.py`,
+`library/core/color_image.py`, `processing/siril/finish.combine_color`). Calibrating from a stack no longer reloads the
+tree while its rows are in use.
+
+**Back-port note.** The reload fix applies upstream if calibrating during a multi-session stack refreshes the tree.

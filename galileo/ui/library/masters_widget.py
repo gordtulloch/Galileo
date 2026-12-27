@@ -9,8 +9,8 @@ import contextlib
 import logging
 import os
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QMessageBox, QProgressBar,
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QMenu, QMessageBox, QProgressBar,
                                QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from galileo.library.config import load_config as load_library_config
@@ -92,6 +92,8 @@ class MastersWidget(QWidget):
         self.tree.itemClicked.connect(self._clicked)
         self.tree.itemDoubleClicked.connect(self._double_clicked)
         self.tree.itemChanged.connect(self._edited)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._context_menu)
         layout.addWidget(self.tree, 1)
 
         self.details_label = QLabel()
@@ -185,6 +187,17 @@ class MastersWidget(QWidget):
         self.view_button.setEnabled(master is not None and os.path.exists(master.master_path))
         self.recreate_button.setEnabled(idle and blocker is None)
         self.delete_button.setEnabled(idle)
+
+    def _context_menu(self, position: QPoint) -> None:
+        item = self.tree.itemAt(position)
+        if item is None or self._busy:
+            return
+        self.tree.setCurrentItem(item)
+        menu = QMenu(self)
+        action = menu.addAction("View")
+        action.setEnabled(self.view_button.isEnabled())          # greyed out when the file is missing
+        if menu.exec(self.tree.viewport().mapToGlobal(position)) == action:
+            self.view()
 
     def _clicked(self, item: QTreeWidgetItem, column: int) -> None:
         if column in EDITABLE_COLUMNS and not self._busy:

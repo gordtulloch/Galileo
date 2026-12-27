@@ -157,6 +157,59 @@ def finish(engine: SirilEngine, images: list[Any], recipe: Any, wcs: dict, previ
     return finished, notes
 
 
+def combine_color(engine: SirilEngine, images: dict[str, Any], kind: str, calibrate: Any = None,
+                  progress: Any = None) -> Any:
+    """``(3, H, W)`` color from mono stacks keyed by channel (``R G B L`` or ``S H O``), in their units (LIB-310).
+    Siril lines them up, takes the sky gradient off each and combines them; *calibrate* (``rgb -> rgb``) is applied
+    to the red, green and blue before the luminance goes on."""
+    import numpy as np
+    from astropy.io import fits
+
+    order = ("R", "G", "B", "L") if kind == "LRGB" else ("S", "H", "O")
+    scale = _scale_for(max(float(np.nanmax(images[c])) for c in order))
+    with jobs._staging(engine, "color", sum(images[c].nbytes for c in order) * 10) as folder:
+
+        def run(*commands: str) -> None:
+            jobs._commands(engine, folder, *commands)
+
+        def step(number: int, label: str) -> None:
+            if progress:
+                progress(number, 100, label)
+
+        def write(name: str, data: Any) -> None:
+            data = np.clip(np.nan_to_num(data) / scale, 0.0, 1.0).astype(np.float32)
+            fits.PrimaryHDU(data).writeto(folder / name, overwrite=True)
+
+        step(5, "Lining up the filters...")
+        for number, channel in enumerate(order, start=1):
+            write(f"channel_{number:05d}.fit", np.squeeze(images[channel]))
+        run("setref channel 1", "register channel -noclamp")
+        numbers = range(1, len(order) + 1)
+        if not all((folder / f"r_channel_{number:05d}.fit").exists() for number in numbers):
+            raise SirilCommandError("Siril could not line up the filter stacks")
+
+        # Where a filter's frame does not reach after alignment there is no color to show.
+        covered = np.logical_and.reduce([fits.getdata(folder / f"r_channel_{number:05d}.fit") > 0 for number in numbers])
+
+        step(35, "Removing the background...")
+        for number in numbers:
+            run(f"load r_channel_{number:05d}", "subsky 1", f"save flat_{number}")
+
+        step(60, "Combining the filters...")
+        run("rgbcomp flat_1 flat_2 flat_3 -out=rgb")
+        result = "rgb"
+        if calibrate is not None:
+            step(70, "Calibrating colour...")
+            calibrated = calibrate(np.array(fits.getdata(folder / "rgb.fit"), dtype=np.float32) * scale)
+            if calibrated is not None:
+                write("rgb.fit", calibrated)
+        if kind == "LRGB":
+            step(85, "Adding the luminance...")
+            run("rgbcomp -lum=flat_4 rgb -out=lrgb")
+            result = "lrgb"
+        return np.array(fits.getdata(folder / f"{result}.fit"), dtype=np.float32) * covered * scale
+
+
 def extract_haoiii(engine: SirilEngine, files: list[str], out_dir: Path, progress: Any = None) -> tuple[list, list]:
     """``(Ha files, OIII files)``: split each calibrated colour frame taken through a dual-band filter. Both sets are
     at the OIII size, Ha being enlarged."""

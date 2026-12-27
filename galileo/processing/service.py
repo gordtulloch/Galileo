@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import tempfile
 import threading
 import uuid
 from collections.abc import Callable, Iterator
@@ -394,6 +395,63 @@ class ProcessingService:
                 with contextlib.suppress(OSError):
                     os.remove(preview_part)
             return output, notes
+
+    def color_image(self, stacks: dict[str, str], kind: str, output_path: str,
+                    progress: Progress | None = None) -> list[str]:
+        """Combine mono stacks, keyed by channel, into the LRGB or SHO image *output_path* (LIB-310). Siril only.
+        Returns notes on anything left out."""
+        from astropy.io import fits
+
+        from galileo.processing import stacking
+
+        self._siril_for("finish")
+        notes: list[str] = []
+        with self._turn(progress):
+            images, header = {}, None
+            for channel, path in stacks.items():
+                images[channel], found = stacking.read_image(path)
+                header = header if header is not None else found
+
+            def job(part: str, report: Any) -> bool:
+                def attempt(engine: Any) -> bool:
+                    wcs: dict = {}
+                    calibrated = False
+
+                    def calibrate(rgb: Any) -> Any:
+                        nonlocal wcs, calibrated
+                        with tempfile.TemporaryDirectory(prefix="galileo_color_") as folder:
+                            sample = os.path.join(folder, "rgb.fits")
+                            fits.PrimaryHDU(rgb.astype("float32")).writeto(sample)
+                            wcs, problem = self._plate_solution(sample, rgb.shape[1:])
+                        if not problem:
+                            try:
+                                result = engine.calibrate_colour(rgb, wcs)
+                                calibrated = True
+                                return result
+                            except SirilCommandError as e:
+                                logger.warning("Siril could not calibrate the colour: %s", e)
+                                problem = "Siril could not do it; the log has its reason."
+                        notes.append(f"Color calibration was left out. {problem}")
+                        return None
+
+                    data = self._siril_only(engine).combine_color(
+                        images, kind, calibrate if kind == "LRGB" else None, report)
+                    cards = header.copy() if header is not None else fits.Header()
+                    for key in ("BAYERPAT", "XBAYROFF", "YBAYROFF", "BZERO", "BSCALE", "COLORCAL"):
+                        cards.remove(key, ignore_missing=True)
+                    cards.update(wcs)
+                    cards["FILTER"] = kind
+                    cards["IMAGETYP"] = "STACK"        # never taken for a light by a rescan
+                    if calibrated:
+                        cards["COLORCAL"] = ("Photometric", "Colour calibrated by Siril")
+                    fits.PrimaryHDU(data, cards).writeto(part, overwrite=True)
+                    return True
+
+                return self._dispatch("finish", False, attempt)
+
+            if not self._produce(self._siril, f"{kind} color image", output_path, progress, job):
+                raise ProcessingError("The color image was not made")
+        return notes
 
     def _siril_for(self, job: str) -> Any:
         engine = self._choose(job, False)

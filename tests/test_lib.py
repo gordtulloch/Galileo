@@ -1408,14 +1408,16 @@ def test_tc_lib_130_complete_workflow_hands_each_option_to_the_right_step(monkey
     assert (masters["force"], masters["dry_run"], masters["verbose"]) == (force, dry_run, False)
     assert (calibrate["force_recalibrate"], calibrate["dry_run"]) == (force, dry_run)
     assert calibrate["session_id"] == masters["session_id"] == "7"
-    for step in ("analyze_calibration_opportunities", "create_master_frames",
-                 "calibrate_light_frames", "perform_quality_assessment"):
+    steps = ["analyze_calibration_opportunities", "create_master_frames", "calibrate_light_frames"]
+    steps += [] if dry_run else ["perform_quality_assessment"]     # it saves its results, so not in a dry run
+    assert sorted(calls) == sorted(steps)
+    for step in steps:
         assert callable(calls[step]["progress_callback"]), f"{step} was not given the progress callback"
     # Each step's own progress is scaled into its 25 % slice of the overall bar.
     assert (12, "analyze_calibration_opportunities halfway") in reported
     assert (37, "create_master_frames halfway") in reported
     assert (62, "calibrate_light_frames halfway") in reported
-    assert (87, "perform_quality_assessment halfway") in reported
+    assert dry_run or (87, "perform_quality_assessment halfway") in reported
 
 
 @pytest.mark.requirement("TC-LIB-060")
@@ -2311,8 +2313,11 @@ def test_tc_lib_230_calibration_screen_builds_only_the_switches_that_apply(qt_ap
     widget = CalibrationWidget()
     widget.dry_run_check.setChecked(True)
     widget.session_edit.setText("12")
-    assert widget.arguments() == ["--operation", "all"]     # `all` ignores both, so neither is offered
-    assert not widget.dry_run_check.isEnabled() and not widget.session_edit.isEnabled()
+    assert widget.arguments() == ["--operation", "all", "--dry-run"]       # `all` takes no session
+    assert widget.dry_run_check.isEnabled() and widget.force_check.isEnabled() and not widget.session_edit.isEnabled()
+    widget.quality_only_check.setChecked(True)               # which a quality assessment would ignore
+    assert not widget.dry_run_check.isEnabled() and not widget.force_check.isEnabled()
+    widget.quality_only_check.setChecked(False)
 
     widget.operation_combo.setCurrentIndex(widget.operation_combo.findData("masters"))
     widget.force_check.setChecked(True)
@@ -2339,6 +2344,23 @@ def test_tc_lib_230_calibration_screen_shows_the_command_output(qt_app, monkeypa
     assert "--operation" in widget.output.toPlainText()
     assert widget.status_label.text() == "Finished successfully"
     assert widget.run_button.isEnabled() and not widget.stop_button.isEnabled()
+
+
+@pytest.mark.requirement("TC-LIB-230")
+@pytest.mark.priority("P2")
+def test_tc_lib_230_the_complete_workflow_honours_dry_run(monkeypatch):
+    """LIB-230: `--operation all --dry-run` runs the workflow that passes dry run to each step, and assesses nothing."""
+    from galileo.commands import auto_calibration as command
+    from galileo.library.core import auto_calibration as core
+
+    calls = []
+    for name in ("analyze_calibration_opportunities", "create_master_frames", "calibrate_light_frames",
+                 "perform_quality_assessment"):
+        monkeypatch.setattr(core, name, lambda *a, _n=name, **kw: calls.append((_n, kw.get("dry_run"))) or True)
+
+    assert command.run_complete_workflow(None, dry_run=True) is True
+    assert calls == [("analyze_calibration_opportunities", None), ("create_master_frames", True),
+                     ("calibrate_light_frames", True)]
 
 
 @pytest.mark.requirement("TC-LIB-230")
@@ -2501,6 +2523,48 @@ def test_tc_lib_300_type_of_a_compressed_master_can_be_corrected(library):
     assert header["IMAGETYP"] == "Master Flatdark"
     assert FileProcessor._determine_master_type(None, zipped, header) == "flatdark"
     assert fitsSession.get_by_id(session.fitsSessionId).fitsDarkMaster is None
+
+
+@pytest.mark.requirement("TC-LIB-260")
+@pytest.mark.priority("P2")
+def test_tc_lib_260_stacks_of_different_filters_are_kept_apart(tmp_path, qt_app):
+    """LIB-260: a stack's name holds its filter, and a session only takes a stack of its own filter, including one
+    named before the filter was added."""
+    fits = pytest.importorskip("astropy.io.fits")
+    from galileo.library.core.utils import stack_file_name
+    from galileo.ui.library.sessions_widget import SessionsWidget
+
+    assert stack_file_name("stack", "IC 342", "Red", "2026-12-26") != stack_file_name("stack", "IC 342", "Blue", "2026-12-26")
+    old = tmp_path / stack_file_name("stack", "IC 342", None, "2026-12-26")
+    fits.writeto(old, __import__("numpy").zeros((2, 2)), fits.Header({"FILTER": "Blue"}))
+
+    def found(filter_name):
+        session = type("S", (), {"fitsSessionFilter": filter_name, "fitsSessionDate": "2026-12-26",
+                                 "fitsSessionId": filter_name})()
+        return SessionsWidget()._find_best_stack_for_session(session, "IC 342", str(tmp_path))
+
+    assert found("Blue") == str(old) and found("Red") == ""
+    red = tmp_path / stack_file_name("stack", "IC 342", "Red", "2026-12-26")
+    fits.writeto(red, __import__("numpy").zeros((2, 2)))
+    assert found("Red") == str(red) and found("Blue") == str(old)
+
+
+@pytest.mark.requirement("TC-LIB-180")
+@pytest.mark.priority("P2")
+def test_tc_lib_180_a_normalised_imported_flat_keeps_its_values(tmp_path):
+    """LIB-180: a master flat already normalised to about 1, with no FLATCORR, does not have the bias taken
+    off it again; a raw one still does."""
+    fits = pytest.importorskip("astropy.io.fits")
+    np = pytest.importorskip("numpy")
+    from galileo.library.core.light_calibration import _flat_divisor
+
+    values = np.array([[0.8, 1.0], [1.0, 1.2]], dtype=np.float32)
+    fits.writeto(tmp_path / "bias.fits", np.full((2, 2), 200, dtype=np.float32))
+    fits.writeto(tmp_path / "flat.fits", values)
+    fits.writeto(tmp_path / "raw.fits", values * 1000 + 200)
+    for name in ("flat.fits", "raw.fits"):
+        divisor, _ = _flat_divisor((2, 2), str(tmp_path / name), [], None, str(tmp_path / "bias.fits"))
+        assert np.allclose(divisor, values)
 
 
 @pytest.mark.requirement("TC-LIB-180")

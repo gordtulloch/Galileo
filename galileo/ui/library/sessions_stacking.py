@@ -225,9 +225,11 @@ class SessionsStackingMixin(_MixinBase):
 
             logger.info(f"Session calibration complete: {calibrated_count} calibrated, {skipped_count} skipped, {error_count} errors")
 
-            # Refresh sessions tree so new calibrated records appear
+            # Refresh sessions tree so new calibrated records appear. Not when stacking calls this: reloading
+            # deletes the rows it is still working through, and it reloads when it has finished.
             try:
-                self.load_sessions_data()
+                if show_results:
+                    self.load_sessions_data()
             except Exception as e:
                 logger.warning(f"Failed to refresh sessions view after calibration: {e}")
 
@@ -247,7 +249,7 @@ class SessionsStackingMixin(_MixinBase):
     def stack_sessions(self, items, mode: str | None = None):
         """Stack the light frames of one or more sessions of one object and filter into one image (LIB-250)."""
         try:
-            from galileo.library.core.utils import best_hfr_reference_path, sanitize_filesystem_name
+            from galileo.library.core.utils import best_hfr_reference_path, stack_file_name
 
             chosen = []
             for item in items:
@@ -300,8 +302,8 @@ class SessionsStackingMixin(_MixinBase):
             if len(chosen) > 1 and str(last.fitsSessionDate) != str(first.fitsSessionDate):
                 date_str += f"_to_{last.fitsSessionDate}"
             prefix = "photometric_stack" if mode == PHOTOMETRIC else "stack"
-            output_path = os.path.join(os.path.dirname(file_paths[0]),
-                                       f"{prefix}_{sanitize_filesystem_name(chosen[0][2])}_{date_str}.fits")
+            output_path = os.path.join(os.path.dirname(file_paths[0]), stack_file_name(
+                prefix, chosen[0][2], first.fitsSessionFilter, date_str))
 
             if dual:
                 done = self._in_background("Stacking Ha and OIII...", lambda report: stack_dual_band(

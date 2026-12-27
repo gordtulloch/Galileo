@@ -416,6 +416,15 @@ def mapFitsHeader(hdr: Any, file_path: str) -> bool:
         return False
 
 
+def stack_file_name(prefix: str, object_name: str | None, filter_name: str | None, date: str,
+                    session_id: str | None = None) -> str:
+    """``<prefix>_<object>_<filter>_<date>[_<session>].fits``. The filter keeps the stacks of one object and night
+    apart; it is left out for a session without one."""
+    parts = [prefix, sanitize_filesystem_name(object_name or "Unknown"),
+             sanitize_filesystem_name(filter_name) if filter_name else "", date, session_id]
+    return "_".join(str(part) for part in parts if part) + ".fits"
+
+
 def is_calibrated(record) -> bool:
     """Whether the cataloged light *record* really is calibrated.
 

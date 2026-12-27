@@ -44,15 +44,15 @@ def calibrate_light_frame(light_path: str, dark_master: str | None = None,
                          flat_master: str | None = None, bias_master: str | None = None,
                          flat_dark_master: str | None = None,
                          output_path: str | None = None, progress_callback: Callable | None = None,
-                         compute: Callable | None = None, method: str = "Numpy") -> dict:
+                         calibrator: Callable | None = None, method: str = "Numpy") -> dict:
     """
     Calibrate a single light frame using master calibration frames.
 
     Returns ``{"success": True, "output_path": ..., ...}`` or ``{"error": reason}``. A master that cannot be applied
     (a different size, say) is left out and not recorded in the header; if none can be applied it is an error.
 
-    ``compute(light, subtrahend, divisor)`` does the pixel arithmetic, so a processing engine can do it; choosing
-    what to apply and writing the file are the same whichever does.
+    ``calibrator(light, subtrahend, flat, flat_pedestal, kind=...)`` does the whole calibration instead, so a
+    processing engine (Siril) can do it; choosing the masters and writing the file stay here.
     """
     report = progress_callback or (lambda _message: None)
     try:
@@ -100,19 +100,36 @@ def calibrate_light_frame(light_path: str, dark_master: str | None = None,
                     subtrahend, used[kind] = master, path
                     break
 
-        # STEP 2: flat-field correction (normalised by the full-frame median)
+        # STEP 2: flat-field correction. Galileo's own arithmetic divides by the flat normalised to its full-frame
+        # median; a *calibrator* is given the flat as it is and normalises it itself.
+        flat = flat_pedestal = None
         if flat_master and os.path.exists(flat_master):
-            flat = attempt("flat", partial(_flat_divisor, light_data.shape, flat_master, calibration_steps,
-                                           flat_dark_master, bias_master))
-            if flat is not None:
-                divisor, used["flat"] = flat[0], flat_master
-                if flat[1]:
-                    used[flat[1][0]] = flat[1][1]
+            if calibrator is None:
+                found = attempt("flat", partial(_flat_divisor, light_data.shape, flat_master, calibration_steps,
+                                                flat_dark_master, bias_master))
+                if found is not None:
+                    divisor, pedestal = found
+            else:
+                found = attempt("flat", partial(_flat_parts, light_data.shape, flat_master, flat_dark_master,
+                                                bias_master))
+                if found is not None:
+                    flat, correction, pedestal = found
+                    flat_pedestal = correction
+                    note = f", {pedestal[0].replace('_', '-')} subtracted" if pedestal else ""
+                    calibration_steps.append(f"FLAT: {os.path.basename(flat_master)} (normalised by {method}{note})")
+            if found is not None:
+                used["flat"] = flat_master
+                if pedestal:
+                    used[pedestal[0]] = pedestal[1]
 
         if not calibration_steps:
             return {"error": "None of the calibration masters could be applied to this frame"}
 
-        calibrated_data = (compute or _numpy_arithmetic)(light_data, subtrahend, divisor)
+        if calibrator is None:
+            calibrated_data = _numpy_arithmetic(light_data, subtrahend, divisor)
+        else:
+            calibrated_data = calibrator(light_data, subtrahend, flat, flat_pedestal,
+                                         kind="bias" if used["bias"] and subtrahend is not None else "dark")
 
         if not output_path:
             base_dir = os.path.dirname(light_path)
@@ -197,33 +214,47 @@ def _flat_pedestal(flat: np.ndarray, flat_dark_master: str | None, bias_master: 
             logger.warning("Could not read %s", path, exc_info=True)
             continue
         if data.shape == flat.shape:
+            # A flat no brighter than the correction cannot contain it: it arrived already calibrated,
+            # usually normalised to about 1, without the FLATCORR mark Galileo's own masters carry.
+            if np.median(flat) <= np.median(data):
+                logger.info("The flat is already calibrated, so %s is not subtracted from it", os.path.basename(path))
+                return None
             return kind, path, data
         logger.warning("%s is %s but the flat is %s; not subtracted from the flat", path, data.shape, flat.shape)
     return None
+
+
+def _flat_parts(shape: tuple, flat_master: str, flat_dark_master: str | None,
+                bias_master: str | None) -> tuple[np.ndarray, np.ndarray | None, tuple[str, str] | None]:
+    """The master flat for a light of *shape*, the flat-dark or bias still to be taken off it (or ``None``), and the
+    ``(kind, path)`` of that master."""
+    flat_data, flat_header = _read_master_array(flat_master)
+    if flat_data.shape != shape:
+        raise ValueError(f"Flat frame shape {flat_data.shape} doesn't match light frame {shape}")
+
+    correction = used = None
+    # A master with FLATCORR was made from flats already less their flat-dark or bias.
+    if not flat_header.get("FLATCORR"):
+        found = _flat_pedestal(flat_data, flat_dark_master, bias_master)
+        if found:
+            kind, path, correction = found
+            used = (kind, path)
+    if np.median(flat_data if correction is None else flat_data - correction) <= 0:
+        raise ValueError("Flat frame median is zero or negative")
+    return flat_data, correction, used
 
 
 def _flat_divisor(shape: tuple, flat_master: str, steps: list[str], flat_dark_master: str | None,
                   bias_master: str | None) -> tuple[np.ndarray, tuple[str, str] | None]:
     """The flat normalised by its full-frame median, to divide a light of *shape* by, and the ``(kind, path)`` of
     the master that had to be subtracted from the flat first, if any."""
-    flat_data, flat_header = _read_master_array(flat_master)
-    if flat_data.shape != shape:
-        raise ValueError(f"Flat frame shape {flat_data.shape} doesn't match light frame {shape}")
-
-    pedestal = None
+    flat_data, correction, pedestal = _flat_parts(shape, flat_master, flat_dark_master, bias_master)
     note = ""
-    # A master with FLATCORR was made from flats already less their flat-dark or bias.
-    if not flat_header.get("FLATCORR"):
-        found = _flat_pedestal(flat_data, flat_dark_master, bias_master)
-        if found:
-            kind, path, correction = found
-            flat_data = flat_data - correction
-            pedestal = (kind, path)
-            note = f", {kind.replace('_', '-')} subtracted"
+    if correction is not None:
+        flat_data = flat_data - correction
+        note = f", {pedestal[0].replace('_', '-')} subtracted"
 
     median = np.median(flat_data)
-    if median <= 0:
-        raise ValueError("Flat frame median is zero or negative")
     normalized = flat_data / median
     low = normalized < _FLAT_CLAMP_THRESHOLD
     if np.any(low):

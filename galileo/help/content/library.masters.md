@@ -27,7 +27,7 @@ Reads the list again from the Library.
 
 ## View
 
-Opens the selected master in your FITS viewer (set under Options > Library). Double-clicking the **Created** or **File** column does the same. It is greyed out if the file is missing; the list then shows **(missing)** after the file name.
+Opens the selected master in your FITS viewer (set under Options > Library). Right-clicking a row and choosing **View** does the same. Double-clicking the **Created** or **File** column does the same. It is greyed out if the file is missing; the list then shows **(missing)** after the file name.
 
 ## Recreate
 

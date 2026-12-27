@@ -81,10 +81,28 @@ def run(command: str, folder: list[str], loaded: list) -> None:
         loaded[0] = np.minimum(loaded[0] / read(rest), 1.0)
     elif name == "save":
         write(rest, loaded[0])
+    elif name == "calibrate_single":                       # the flat is normalised by the mean of its middle
+        words = rest.split()
+        options = dict(word[1:].split("=", 1) for word in words[1:])
+        data = read(words[0])
+        for kind in ("bias", "dark"):
+            if kind in options:
+                data = data - read(options[kind])
+        if "flat" in options:
+            flat = read(options["flat"])
+            middle = tuple(slice(n // 3, n - n // 3) for n in flat.shape[-2:])
+            divisor = flat / flat[(..., *middle)].mean()
+            data = np.where(divisor != 0, data / np.where(divisor != 0, divisor, 1.0), 0.0)
+        write(options["prefix"] + words[0], np.minimum(data, 1.0))
     elif name == "register":                               # copies: the stand-in does not align anything
         for path in sorted(here.glob(f"{rest.split()[0]}_*.fit")):
             if int(path.stem.rsplit("_", 1)[1]) not in CONFIG.get("unaligned", []):
                 write(f"r_{path.stem}", read(path.stem))
+    elif name == "subsky":
+        pass
+    elif name == "rgbcomp" and rest.startswith("-lum="):     # the luminance is added in: enough to tell it was used
+        lum, rgb, out = rest.split()
+        write(out[5:], np.minimum(read(rgb) + read(lum[5:]) / 10, 1.0))
     elif name == "rgbcomp":
         out = next(word[5:] for word in rest.split() if word.startswith("-out="))
         write(out, np.stack([read(stem) for stem in rest.split()[:3]]))

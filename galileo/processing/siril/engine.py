@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 IDLE_SHUTDOWN_S = 300.0
 #: Raised whenever the self-test checks more, so that earlier passes are not trusted.
-SELFTEST_REVISION = 2
+SELFTEST_REVISION = 3
 
 
 class SirilEngine:
@@ -170,6 +170,11 @@ class SirilEngine:
 
         return finish.calibrate_colour(self, image, wcs)
 
+    def combine_color(self, images: dict, kind: str, calibrate: Any = None, progress: Progress | None = None) -> Any:
+        from galileo.processing.siril import finish
+
+        return finish.combine_color(self, images, kind, calibrate, progress)
+
     def extract_haoiii(self, files: list[str], out_dir: Path, progress: Progress | None = None) -> tuple[list, list]:
         from galileo.processing.siril import finish
 
@@ -190,7 +195,7 @@ class SirilEngine:
             light_path=request.light_path, dark_master=request.dark_master, flat_master=request.flat_master,
             bias_master=request.bias_master, flat_dark_master=request.flat_dark_master,
             output_path=request.output_path, progress_callback=progress,
-            compute=partial(jobs.arithmetic, self), method=self.name)
+            calibrator=partial(jobs.calibrate, self), method=self.name)
 
     # -- self-test -----------------------------------------------------------------------------
 
@@ -212,8 +217,10 @@ class SirilEngine:
             out = str(folder / "master.fits")
             self.combine_master(MasterRequest(files=files, output_path=out, kind="bias"))
             master = np.asarray(fits.getdata(out), dtype=np.float64)
-            divisor = np.where(x < 32, 0.5, 2.0)
-            calibrated = jobs.arithmetic(self, master, np.full(master.shape, 2000.0), divisor)
+            # Flat where Siril takes its normalisation from, the middle, is 1; only the edges differ.
+            divisor = np.where(x < 8, 0.5, np.where(x >= 56, 2.0, 1.0))
+            calibrated = jobs.calibrate(self, master, np.full(master.shape, 2000.0), divisor * 1000 + 100,
+                                        np.full(master.shape, 100.0))
             for result, expected in ((master, 1500 + ramp), (calibrated, (ramp - 500) / divisor)):
                 if result.shape != expected.shape or np.abs(result - expected).max() > 0.5:
                     raise SirilError("Siril failed its self-test: combining and calibrating test frames gave wrong values")

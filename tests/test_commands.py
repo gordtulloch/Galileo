@@ -607,9 +607,12 @@ def test_tc_lib_130_stack_helpers(tmp_path):
     assert stack._select_best_reference_path(files) == str(b)
     assert stack._select_best_reference_path([SimpleNamespace(fitsFileName=str(a), fitsFileAvgHFRArcsec=None)]) is None
 
-    session = SimpleNamespace(fitsSessionDate="2026-09-16", fitsSessionId="abc")
+    session = SimpleNamespace(fitsSessionDate="2026-09-16", fitsSessionId="abc", fitsSessionFilter=None)
     out = stack._default_output_path(session, [str(a)], "NGC 7000/North America")
     assert Path(out).parent == tmp_path and Path(out).name == "stack_NGC_7000_North_America_2026-09-16_abc.fits"
+    session.fitsSessionFilter = "Red"                       # the filter keeps one night's stacks apart
+    out = stack._default_output_path(session, [str(a)], "M42")
+    assert Path(out).name == "stack_M42_Red_2026-09-16_abc.fits"
 
 
 @pytest.fixture

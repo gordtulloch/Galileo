@@ -112,12 +112,11 @@ def _select_best_reference_path(files) -> str | None:
 
 
 def _default_output_path(session, file_paths: list[str], object_name: str) -> str:
-    from galileo.library.core.utils import sanitize_filesystem_name
+    from galileo.library.core.utils import stack_file_name
 
-    out_dir = os.path.dirname(file_paths[0])
-    safe_object = sanitize_filesystem_name(object_name or 'Unknown')
     date_str = str(session.fitsSessionDate) if session.fitsSessionDate else 'unknown_date'
-    return os.path.join(out_dir, f"stack_{safe_object}_{date_str}_{session.fitsSessionId}.fits")
+    return os.path.join(os.path.dirname(file_paths[0]), stack_file_name(
+        "stack", object_name, session.fitsSessionFilter, date_str, session.fitsSessionId))
 
 
 def _session_is_unstacked(session_id: str) -> bool:
@@ -175,12 +174,11 @@ def stack_session(session_id: str, dry_run: bool, logger: logging.Logger, photom
         return True
 
     if photometric:
-        from galileo.library.core.utils import sanitize_filesystem_name
+        from galileo.library.core.utils import stack_file_name
 
-        out_dir = os.path.dirname(file_paths[0])
-        safe_object = sanitize_filesystem_name(object_name or 'Unknown')
         date_str = str(session.fitsSessionDate) if session.fitsSessionDate else 'unknown_date'
-        output_path = os.path.join(out_dir, f"photometric_stack_{safe_object}_{date_str}_{session.fitsSessionId}.fits")
+        output_path = os.path.join(os.path.dirname(file_paths[0]), stack_file_name(
+            "photometric_stack", object_name, session.fitsSessionFilter, date_str, session.fitsSessionId))
     else:
         output_path = _default_output_path(session, file_paths, object_name)
 
@@ -193,6 +191,14 @@ def stack_session(session_id: str, dry_run: bool, logger: logging.Logger, photom
         if best_ref_path:
             logger.info(f"[DRY RUN]   Reference: {best_ref_path}")
         return True
+
+    # A stack made before names held the filter still counts: the session ID makes its name unique.
+    old_path = output_path
+    if session.fitsSessionFilter:
+        from galileo.library.core.utils import sanitize_filesystem_name
+        old_path = output_path.replace(f"_{sanitize_filesystem_name(session.fitsSessionFilter)}_", "_")
+    if not os.path.exists(output_path) and os.path.exists(old_path):
+        output_path = old_path
 
     if os.path.exists(output_path):
         logger.info(f"Stack already exists for session {session_id}: {output_path}")

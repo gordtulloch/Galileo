@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QTreeWidgetItem
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel, Masters
 from galileo.library.config import load_config as load_library_config
 from galileo.processing import get_processing_service
+from galileo.ui.library.sessions_color import COLOR_ROLE, THUMBNAIL_COLUMN
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,6 @@ class SessionsMenuMixin(_MixinBase):
         for that light session (if available) in the external viewer.
         """
         try:
-            THUMBNAIL_COLUMN = 1
             if column != THUMBNAIL_COLUMN:
                 return
 
@@ -49,6 +49,11 @@ class SessionsMenuMixin(_MixinBase):
 
             session_id = item.data(0, Qt.ItemDataRole.UserRole)
             if not session_id:
+                return
+
+            color = item.data(THUMBNAIL_COLUMN, COLOR_ROLE)
+            if color:                           # the object's color image covers this session's thumbnail
+                self._open_path_in_external_viewer(color[1])
                 return
 
             # Only respond if a thumbnail exists for this session
@@ -111,6 +116,16 @@ class SessionsMenuMixin(_MixinBase):
 
         return ''
 
+    @staticmethod
+    def _stack_is_of_filter(path: str, filter_name: str) -> bool:
+        from astropy.io import fits
+
+        try:
+            return str(fits.getheader(path, 0).get('FILTER', filter_name)) == filter_name
+        except OSError:
+            logger.debug("Could not read %s", path, exc_info=True)
+            return False
+
     def _find_best_stack_for_session(self, session: FitsSessionModel, object_name: str, out_dir: str) -> str:
         """Find the most likely stack FITS file for a session.
 
@@ -123,21 +138,23 @@ class SessionsMenuMixin(_MixinBase):
         try:
             from galileo.library.core.utils import sanitize_filesystem_name
 
+            filter_name = session.fitsSessionFilter or ''
+            safe_filter = f"{sanitize_filesystem_name(filter_name)}_" if filter_name else ''
             safe_object = sanitize_filesystem_name(object_name or 'Unknown')
             date_str = str(session.fitsSessionDate) if session.fitsSessionDate else 'unknown_date'
             session_id = str(session.fitsSessionId)
 
-            patterns = [
-                os.path.join(out_dir, f"photometric_stack_{safe_object}_{date_str}*.fits"),
-                os.path.join(out_dir, f"stack_{safe_object}_{date_str}_{session_id}*.fits"),
-                os.path.join(out_dir, f"stack_{safe_object}_{date_str}*.fits"),
-                os.path.join(out_dir, f"sample_stack_{safe_object}_{date_str}*.fits"),
-                os.path.join(out_dir, f"*stack*{session_id}*.fits"),
-            ]
+            prefixes = ("photometric_stack", "stack", "sample_stack")
+            patterns = [os.path.join(out_dir, f"{p}_{safe_object}_{safe_filter}{date_str}*.fits") for p in prefixes]
+            patterns.append(os.path.join(out_dir, f"*stack*{session_id}*.fits"))
 
             matches = []
             for pat in patterns:
                 matches.extend([p for p in glob.glob(pat) if os.path.isfile(p)])
+            if safe_filter:      # names from before they held the filter: the file says which it was
+                for p in prefixes:
+                    old = glob.glob(os.path.join(out_dir, f"{p}_{safe_object}_{date_str}*.fits"))
+                    matches.extend(path for path in old if self._stack_is_of_filter(path, filter_name))
 
             # De-dupe while preserving order
             seen = set()
@@ -266,6 +283,8 @@ class SessionsMenuMixin(_MixinBase):
         actions = self._add_light_session_actions(context_menu, light_sessions)
         view_master_action = self._add_view_master_action(context_menu, selected_items, parent_objects)
 
+        color_actions = self._add_color_actions(context_menu, selected_items)
+
         # Show the menu and handle selected action
         if context_menu.isEmpty():
             return
@@ -275,7 +294,9 @@ class SessionsMenuMixin(_MixinBase):
             return
 
         # === HANDLE ACTIONS ===
-        if action == actions.get("checkout"):
+        if action in color_actions:
+            self._run_color_action(*color_actions[action])
+        elif action == actions.get("checkout"):
             if len(light_sessions) == 1:
                 logger.info(f"Checking out session: {light_sessions[0].parent().text(0)} on {light_sessions[0].text(2)}")
                 self.checkout_session(light_sessions[0])

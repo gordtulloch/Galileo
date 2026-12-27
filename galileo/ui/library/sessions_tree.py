@@ -407,6 +407,7 @@ class SessionsTreeMixin(_MixinBase):
                 font.setBold(True)
                 parent_item.setFont(0, font)
 
+                children = []
                 for row in rows:
                     session = row["session"]
                     calibration_info = row["calibration"]
@@ -444,13 +445,17 @@ class SessionsTreeMixin(_MixinBase):
                         else:
                             child_item.setToolTip(col, quality_tooltip)
 
+                    children.append((row, child_item))
+
+                for _row, child_item in self._show_color_thumbnail(parent_item, object_name, children):
                     parent_item.addChild(child_item)
 
                 # Only add parent item if it has children
                 if parent_item.childCount() > 0:
                     self.sessions_tree.addTopLevelItem(parent_item)
-                    parent_item.setExpanded(False)
+                    parent_item.setExpanded(object_name == getattr(self, "_expand_after_load", None))
         finally:
+            self._expand_after_load = None
             self.sessions_tree.setUpdatesEnabled(True)
 
         if session_count > 0:

@@ -12,6 +12,8 @@ from galileo.library.models import fitsFile as FitsFileModel, fitsSession as Fit
 from galileo.ui.library.sessions_regenerate import (
     SessionsRegenerateMixin,
 )
+from galileo.ui.library.sessions_color import (ColorThumbnailDelegate, PaddedDelegate, SessionsColorMixin,
+                                              THUMBNAIL_COLUMN)
 from galileo.ui.library.sessions_stacking import (
     SessionsStackingMixin,
 )
@@ -27,7 +29,7 @@ from galileo.ui.processing_page import EngineStatusLabel
 logger = logging.getLogger(__name__)
 
 
-class SessionsWidget(SessionsMenuMixin, SessionsTreeMixin, SessionsStackingMixin, SessionsRegenerateMixin, QWidget):
+class SessionsWidget(SessionsColorMixin, SessionsMenuMixin, SessionsTreeMixin, SessionsStackingMixin, SessionsRegenerateMixin, QWidget):
     def __init__(self):
         super().__init__()
         self._load_generation = 0
@@ -59,6 +61,8 @@ class SessionsWidget(SessionsMenuMixin, SessionsTreeMixin, SessionsStackingMixin
         self.sessions_tree = QTreeWidget()
         self.sessions_tree.setHeaderLabels(["Object Name", "Thumbnail", "Date", "Telescope", "Imager", "Filter", "Images", "Resources"])
         self.sessions_tree.setIconSize(QSize(150, 150))
+        self.sessions_tree.setItemDelegateForColumn(THUMBNAIL_COLUMN, ColorThumbnailDelegate(self.sessions_tree))
+        self.sessions_tree.setItemDelegateForColumn(THUMBNAIL_COLUMN + 1, PaddedDelegate(self.sessions_tree))
 
         # Enable multi-selection
         self.sessions_tree.setSelectionMode(QAbstractItemView.ExtendedSelection)

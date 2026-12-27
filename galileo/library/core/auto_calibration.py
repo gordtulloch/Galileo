@@ -667,7 +667,7 @@ def run_complete_workflow(config: configparser.ConfigParser, session_id: str | N
                 if not success:
                     return False
 
-            elif step == "quality":
+            elif step == "quality" and not dry_run:      # assessing saves its results to the catalog
                 success = perform_quality_assessment(config, session_id, progress_callback=step_progress)
                 if not success:
                     return False

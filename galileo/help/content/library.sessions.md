@@ -21,13 +21,27 @@ Right-click menu: copies the selected session's ID (or IDs) to the clipboard.
 
 Right-click menu: makes the session's files available in a folder you choose, as symbolic links so nothing is copied, for use by a stacking program. A dialog asks for the **Target directory** and has options: *Copy Files, Don't Link (Slower)*, *Decompress* and *Masters Only*. With several light sessions selected it checks them all out.
 
+## LRGB Color Image
+
+Right-click an object's row: makes a color picture of the object from its Luminance, Red, Green and Blue sessions, of all nights. Each filter is calibrated if need be and stacked from its subs, then Siril aligns the four stacks, removes the sky gradient and combines them. If your plate solver and a star catalogue are available the color is calibrated against the stars; if not, you are told and the image is made without it.
+
+The picture's thumbnail replaces those of the sessions it was made from, spanning their rows; double-click it to open the image. It is saved beside the frames as `color_<object>_LRGB_<dates>.fits`. Needs Siril.
+
+## SHO Color Image
+
+As **LRGB Color Image**, for narrowband sessions through SII, Ha and OIII filters, shown as red, green and blue (the Hubble palette). The color is not calibrated against stars.
+
+## Show Filter Thumbnails
+
+Right-click an object that shows a color image: goes back to each session's own thumbnail. The color image file is kept.
+
 ## Calibrate
 
-Right-click menu: calibrates this session's light frames using the master bias, dark and flat frames that match it. It subtracts the dark, or the bias when there is no dark, then divides by the flat. The `cal_…` results take the place of the originals in the Library; the originals stay on disk, unchanged. If the session is already calibrated, the existing `cal_…` files are deleted and replaced with new ones made from the original frames with the masters that match now; if a frame cannot be redone (its original is gone, say), its old file is kept. Frames that were already calibrated when you imported them are left alone. Siril does the arithmetic when it is in use. If it cannot calibrate some frames, its reason is shown and you can choose **Try with the internal engine** for those.
+Right-click menu: calibrates this session's light frames using the master bias, dark and flat frames that match it. It subtracts the dark, or the bias when there is no dark, then divides by the flat. The `cal_…` results take the place of the originals in the Library; the originals stay on disk, unchanged. If the session is already calibrated, the existing `cal_…` files are deleted and replaced with new ones made from the original frames with the masters that match now; if a frame cannot be redone (its original is gone, say), its old file is kept. Frames that were already calibrated when you imported them are left alone. When Siril is in use it does the whole calibration with its own command; it levels the flat by the average of its middle rather than the whole frame's median, so the results can differ by a few percent in overall brightness from Galileo's own. If it cannot calibrate some frames, its reason is shown and you can choose **Try with the internal engine** for those.
 
 ## Stack
 
-Right-click menu: stacks light frames into one image and opens it in your FITS viewer. Select one session, or several (several nights, say) of the same object and filter. Each session that is not already calibrated is calibrated first, with its own masters. Siril does the alignment and combining when it is in use; otherwise Galileo does.
+Right-click menu: stacks light frames into one image and opens it in your FITS viewer. The file is saved beside the frames and named after the object, filter and date. Select one session, or several (several nights, say) of the same object and filter. Each session that is not already calibrated is calibrated first, with its own masters. Siril does the alignment and combining when it is in use; otherwise Galileo does.
 
 The frames are matched to the sharpest frame's exposure and sky level, and colour frames are debayered into a colour image. A frame that cannot be aligned (cloud, say, with too few stars) or is a different size is left out, and you are told which. The stack needs free disk space beside the frames and in the work folder: allow about 7 times the size of the raw frames for mono and 15 times for colour.
 
