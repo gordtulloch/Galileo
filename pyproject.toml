@@ -87,7 +87,7 @@ ignore_missing_imports = true
 
 [project]
 name = "galileo"
-version = "0.9.14a0"
+version = "0.9.14b0"
 description = "Cross-Platform Astrophotography Imaging Suite"
 requires-python = ">=3.11"
 license = {text = "GPL-3.0-or-later"}
@@ -103,7 +103,7 @@ dependencies = [
     "psutil>=5.9",            # node health: CPU, memory, temperature, uptime (NODE-010)
     # Image processing
     "sep>=1.2",               # Source Extractor Python (star detection / HFR)
-    "Pillow>=10.0",           # FITS-cutout-to-JPEG thumbnail conversion (SKY-080, ported from Obsy)
+    "Pillow>=13.0",           # FITS-cutout-to-JPEG thumbnail conversion (SKY-080); 12.x has known advisories
     # Image registration / photometry
     "astroalign>=2.4",
     "photutils>=1.5",

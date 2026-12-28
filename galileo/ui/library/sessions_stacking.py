@@ -167,28 +167,10 @@ class SessionsStackingMixin(_MixinBase):
                     progress.setValue(i)
                     QApplication.processEvents()
 
-                    # Check if already calibrated
-                    # A frame that arrived precalibrated names no original, so there is nothing to redo it from.
-                    redo = replace and calibration_source(light_file) and light_file.fitsFileName not in done
-                    if is_calibrated(light_file) and not redo:
-                        logger.debug(f"File already calibrated, skipping: {os.path.basename(light_file.fitsFileName)}")
-                        skipped_count += 1
-                        continue
-
-                    # A redone frame is read from its original, so a missing cal_ file is simply made again.
-                    if not redo and not os.path.exists(light_file.fitsFileName):
-                        logger.warning(f"File not found: {light_file.fitsFileName}")
-                        error_count += 1
-                        continue
-
-                    # The callback keeps the window alive if the frame has to wait for another processing job.
-                    result = calibrate_catalogued_light(light_file, masters, lambda _message: QApplication.processEvents())
-                    if result.get("success"):
-                        calibrated_count += 1
-                        done.add(normalize_file_path(result["output_path"]))
-                    else:
-                        logger.error(f"Error calibrating {light_file.fitsFileName}: {result.get('error')}")
-                        error_count += 1
+                    outcome = self._calibrate_frame(light_file, masters, replace=replace, done=done)
+                    calibrated_count += outcome == "calibrated"
+                    skipped_count += outcome == "skipped"
+                    error_count += outcome == "error"
 
                 except Exception:
                     logger.exception(f"Error calibrating {light_file.fitsFileName}")
@@ -246,6 +228,27 @@ class SessionsStackingMixin(_MixinBase):
                 QMessageBox.critical(self, "Error", f"Failed to calibrate session: {e!s}")
             logger.exception("Error in calibrate_session")
             return {"error": str(e)}
+
+    def _calibrate_frame(self, light_file, masters, *, replace: bool, done: set[str]) -> str:
+        """Calibrate one light frame: ``"calibrated"``, ``"skipped"`` or ``"error"``."""
+        # A frame that arrived precalibrated names no original, so there is nothing to redo it from.
+        redo = replace and calibration_source(light_file) and light_file.fitsFileName not in done
+        if is_calibrated(light_file) and not redo:
+            logger.debug(f"File already calibrated, skipping: {os.path.basename(light_file.fitsFileName)}")
+            return "skipped"
+
+        # A redone frame is read from its original, so a missing cal_ file is simply made again.
+        if not redo and not os.path.exists(light_file.fitsFileName):
+            logger.warning(f"File not found: {light_file.fitsFileName}")
+            return "error"
+
+        # The callback keeps the window alive if the frame has to wait for another processing job.
+        result = calibrate_catalogued_light(light_file, masters, lambda _message: QApplication.processEvents())
+        if not result.get("success"):
+            logger.error(f"Error calibrating {light_file.fitsFileName}: {result.get('error')}")
+            return "error"
+        done.add(normalize_file_path(result["output_path"]))
+        return "calibrated"
 
     def stack_sessions(self, items, mode: str | None = None):
         """Stack the light frames of one or more sessions of one object and filter into one image (LIB-250)."""
@@ -324,21 +327,7 @@ class SessionsStackingMixin(_MixinBase):
                 return
 
             logger.info(f"Stack created: {', '.join(outputs)}")
-            if recipe:
-                finished = self._in_background("Finishing...", lambda report: finish_stacks(
-                    get_processing_service(), outputs, recipe, report))
-                if finished.notes:
-                    QMessageBox.information(self, "Finishing", "\n\n".join(finished.notes))
-                if finished.outputs:
-                    output_path = finished.outputs[-1]
-            if result.notes:
-                QMessageBox.information(self, "Stack", "\n\n".join(result.notes))
-            if result.left_out:
-                listed = "\n".join(f"{os.path.basename(path)}: {why}" for path, why in result.left_out[:15])
-                more = f"\n... and {len(result.left_out) - 15} more (see the log)" if len(result.left_out) > 15 else ""
-                QMessageBox.information(self, "Frames Left Out",
-                                        f"Stacked {result.used} frames. {len(result.left_out)} were left out:\n\n"
-                                        f"{listed}{more}")
+            output_path = self._finish_and_report(result, outputs, output_path, recipe)
             self._open_path_in_external_viewer(output_path)
             self.load_sessions_data()
 
@@ -347,6 +336,25 @@ class SessionsStackingMixin(_MixinBase):
         except Exception as e:
             logger.exception("Error creating stack")
             QMessageBox.critical(self, "Error", f"Failed to create stack:\n{e!s}")
+
+    def _finish_and_report(self, result, outputs: list, output_path: str, recipe: str) -> str:
+        """Run the finishing recipe, tell the user what was left out, and return the image to open."""
+        if recipe:
+            finished = self._in_background("Finishing...", lambda report: finish_stacks(
+                get_processing_service(), outputs, recipe, report))
+            if finished.notes:
+                QMessageBox.information(self, "Finishing", "\n\n".join(finished.notes))
+            if finished.outputs:
+                output_path = finished.outputs[-1]
+        if result.notes:
+            QMessageBox.information(self, "Stack", "\n\n".join(result.notes))
+        if result.left_out:
+            listed = "\n".join(f"{os.path.basename(path)}: {why}" for path, why in result.left_out[:15])
+            more = f"\n... and {len(result.left_out) - 15} more (see the log)" if len(result.left_out) > 15 else ""
+            QMessageBox.information(self, "Frames Left Out",
+                                    f"Stacked {result.used} frames. {len(result.left_out)} were left out:\n\n"
+                                    f"{listed}{more}")
+        return output_path
 
     def _stack_and_combine(self, session_ids: list[str], mode: str, recipe: str) -> None:
         """Stack each filter of one object, then combine them as the recipe says (PROC-140)."""

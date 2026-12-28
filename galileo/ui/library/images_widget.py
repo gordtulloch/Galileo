@@ -377,6 +377,32 @@ class ImagesWidget(QWidget):
             self.file_tree.setUpdatesEnabled(True)
 
 
+    def _show_multi_file_menu(self, selected, position) -> None:
+        """The context menu for several selected rows."""
+        files = [
+            it.text(10) for it in selected
+            if it.parent() is not None and it.text(10) and it.data(8, Qt.ItemDataRole.UserRole) != "on_master"
+        ]
+        if not files:
+            return
+        multi_menu = QMenu(self)
+        multi_delete = multi_menu.addAction(f"Delete ({len(files)} files)")
+        multi_delete.setToolTip("Delete the selected files")
+        multi_hard = multi_menu.addAction(f"Hard Delete ({len(files)} files)")
+        multi_hard.setToolTip("Permanently delete the selected files from disk")
+        multi_restore = None
+        hidden = _hidden_among(files)
+        if hidden:
+            multi_restore = multi_menu.addAction(f"Restore ({len(hidden)} files)")
+            multi_restore.setToolTip("Show these hidden frames again and move them back out of Archive")
+        chosen = multi_menu.exec(self.file_tree.mapToGlobal(position))
+        if chosen == multi_delete:
+            self._delete_files(files)
+        elif chosen == multi_hard:
+            self._hard_delete_files(files)
+        elif multi_restore and chosen == multi_restore:
+            self._restore_files(hidden)
+
     def show_file_context_menu(self, position):
         """Show context menu for file items"""
         item = self.file_tree.itemAt(position)
@@ -386,29 +412,7 @@ class ImagesWidget(QWidget):
         # Several rows selected: only Delete and Hard Delete are offered (applying to every selected file row).
         selected = self.file_tree.selectedItems()
         if len(selected) > 1 and item in selected:
-            files = [
-                it.text(10) for it in selected
-                if it.parent() is not None and it.text(10) and it.data(8, Qt.ItemDataRole.UserRole) != "on_master"
-            ]
-            if not files:
-                return
-            multi_menu = QMenu(self)
-            multi_delete = multi_menu.addAction(f"Delete ({len(files)} files)")
-            multi_delete.setToolTip("Delete the selected files")
-            multi_hard = multi_menu.addAction(f"Hard Delete ({len(files)} files)")
-            multi_hard.setToolTip("Permanently delete the selected files from disk")
-            multi_restore = None
-            hidden = _hidden_among(files)
-            if hidden:
-                multi_restore = multi_menu.addAction(f"Restore ({len(hidden)} files)")
-                multi_restore.setToolTip("Show these hidden frames again and move them back out of Archive")
-            chosen = multi_menu.exec(self.file_tree.mapToGlobal(position))
-            if chosen == multi_delete:
-                self._delete_files(files)
-            elif chosen == multi_hard:
-                self._hard_delete_files(files)
-            elif multi_restore and chosen == multi_restore:
-                self._restore_files(hidden)
+            self._show_multi_file_menu(selected, position)
             return
 
         sort_mode = (self.sort_combo.currentText() or "").strip()
