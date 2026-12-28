@@ -3,7 +3,7 @@
 ![Galileo logo](assets/images/logo.png)
 
 ![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-blue.svg)
-![Status: Beta](https://img.shields.io/badge/status-0.9.14%20beta%20%E2%80%94%20pre--release-orange.svg)
+![Status: Alpha](https://img.shields.io/badge/status-0.9.14%20alpha%20%E2%80%94%20pre--release-orange.svg)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)
 
 A cross-platform Python-based astrophotography imaging application for Windows, macOS, and Linux — built on [INDI](https://indilib.org/) and [ASCOM Alpaca](https://ascom-standards.org/AlpacaDeveloper/) Supports a mix of INDI and Alpaca devices on multiple piers per observatory, multiple optical tubes and cameras per mount.  
@@ -35,7 +35,7 @@ Two things motivate this project:
 
 ## Status
 
-**Beta — current pre-release: [v0.9.14beta](https://github.com/gordtulloch/Galileo/releases/tag/v0.9.14beta).** Galileo is a runnable PySide6 desktop application, but some screens are still placeholders. Installers are published as GitHub pre-releases. Please try it and report problems, but **do not use it for production imaging yet**.
+**Alpha — current pre-release: [v0.9.14alpha](https://github.com/gordtulloch/Galileo/releases/tag/v0.9.14alpha).** Galileo is a runnable PySide6 desktop application, but some screens are still placeholders. Installers are published as GitHub pre-releases. Please try it and report problems, but **do not use it for production imaging yet**.
 
 ### What works today
 

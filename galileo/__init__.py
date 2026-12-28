@@ -3,6 +3,6 @@
 
 """Galileo — Cross-Platform Astrophotography Imaging Suite."""
 
-__version__ = "0.9.14beta"
+__version__ = "0.9.14alpha"
 __author__ = "Gord Tulloch"
 __license__ = "GPL-3.0-or-later"
