@@ -10,6 +10,7 @@ test_aux_page.py/test_rotator_page.py use for their own device categories.
 from __future__ import annotations
 
 import os
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -71,6 +72,15 @@ def _find(obj, cls, text):
     return matches[0]
 
 
+def _until(window, condition):
+    """Let the worker thread's result reach the page."""
+    deadline = time.monotonic() + 10
+    while not condition():
+        assert time.monotonic() < deadline, "the page did not get there"
+        window.app.processEvents()
+        time.sleep(0.01)
+
+
 def _button(obj, text):
     return _find(obj, QtWidgets.QPushButton, text)
 
@@ -120,13 +130,49 @@ def test_tc_eqp_dome_010_open_close_park_abort_call_the_adapter(window):
     page = _connect(window, dome)
 
     _button(page, "Close").click()
+    _until(window, lambda: _button(page, "Open").isEnabled())
     assert "close_shutter" in dome.calls
     _button(page, "Open").click()
+    _until(window, lambda: _button(page, "Park").isEnabled())
     assert "open_shutter" in dome.calls
     _button(page, "Park").click()
-    assert "park" in dome.calls
+    _until(window, lambda: "park" in dome.calls)
     _button(page, "Abort").click()
     assert "abort_slew" in dome.calls
+
+
+@pytest.mark.requirement("TC-EQP-DOME-010")
+@pytest.mark.priority("P2")
+def test_tc_eqp_dome_010_a_slow_roof_does_not_hold_up_the_window_or_abort(window):
+    """EQP-DOME-010: while the roof is moving the page answers, a second movement is held off and Abort works."""
+    import asyncio
+    import threading
+
+    stop = threading.Event()
+
+    class SlowRoof(FakeDome):
+        async def close_shutter(self) -> None:
+            self.calls.append("close_shutter")
+            await asyncio.to_thread(stop.wait, 10)
+            self.shutter_state = "Closed"
+
+        async def abort_slew(self) -> None:
+            await super().abort_slew()
+            stop.set()
+
+    dome = SlowRoof()
+    page = _connect(window, dome)
+
+    _button(page, "Close").click()
+    assert not stop.is_set(), "the click returned while the roof was still moving"
+    assert not _button(page, "Open").isEnabled() and not _button(page, "Close").isEnabled()
+    assert _button(page, "Abort").isEnabled()
+    _until(window, lambda: "close_shutter" in dome.calls)          # the roof is now moving
+
+    _until(window, lambda: "close_shutter" in dome.calls)    # the worker thread has sent it
+    _button(page, "Abort").click()
+    _until(window, lambda: _button(page, "Close").isEnabled())
+    assert dome.calls == ["close_shutter", "abort_slew"]
 
 
 @pytest.mark.requirement("TC-EQP-DOME-010")

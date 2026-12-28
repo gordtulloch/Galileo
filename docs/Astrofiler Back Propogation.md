@@ -11,6 +11,21 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-28 — Calibration and session races, master names, processed copies, cloud names — Status: Pending
+
+- `light_calibration.calibrate_catalogued_light` holds a lock and re-reads the record; `session_processing` makes
+  sessions one thread at a time; `master_manager` never writes over another session's master file;
+  `reconcile` catalogs a same-ID file whose contents differ; `services/gcs.py` and `ui/library/cloud_sync_backup.py`
+  compare size and MD5 before treating a cloud object as the backup of a file.
+- The gcs change applies upstream as it stands wherever upload skips existing names.
+
+## 2026-12-28 — Undoing a restore could swap or delete frames — Status: Pending
+
+- `library/core/archive.py` records each move as it starts and undoes only those (`fileMoves.started`, migration
+  `052_add_file_move_progress.py`); the restore swap's holding folder is removed only when empty, never by
+  `TemporaryDirectory`.
+- Apply with the 2026-12-27 `archive.py` entry; do not port that one without this.
+
 ## 2026-12-27 — Reconciling Regenerate, Recover Catalog, Update Library — Status: Pending
 
 - New `library/core/reconcile.py`, `library/core/update_library.py`, `library/models/missing_file.py`, migration

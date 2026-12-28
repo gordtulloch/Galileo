@@ -4,8 +4,9 @@
 
 Hidden state is held in the database and shown by where the file is; hiding and restoring never rewrite a file.
 
-Every move is journalled in the database first. If the catalog is not updated (an error, or the program ending
-part-way), the files are put back. No move ever overwrites a file.
+Every move is journalled in the database first, and the journal records each one as it starts. If the catalog is
+not updated (an error, or the program ending part-way), the moves that were started are put back. No move ever
+overwrites a file, and a folder that still holds a file is never removed.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import os
 import shutil
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 
 from galileo.library.models.file_move import fileMoves
@@ -121,16 +122,49 @@ def _move(source: str, destination: str) -> None:
             os.remove(part)
 
 
-def _undo(moves: list, outputs: list) -> None:
-    """Put back whatever of *moves* was made, newest first, and discard the generated *outputs*."""
-    for source, destination in reversed(moves):
-        if os.path.exists(destination) and not os.path.exists(source):
-            _move(destination, source)
-        elif os.path.exists(destination) and filecmp.cmp(source, destination, shallow=False):
-            os.remove(destination)            # a copy between drives that was not finished
-    for path in outputs:
+def _reverse(source: str, destination: str) -> None:
+    """Undo one started move, which may or may not have happened. Its destination was free before it, so a file
+    there with nothing at the source is the moved file."""
+    if not os.path.exists(destination):
+        return
+    if not os.path.exists(source):
+        _move(destination, source)
+    elif filecmp.cmp(source, destination, shallow=False):
+        os.remove(destination)                # a copy between drives that was not finished
+
+
+def _assumed_started(moves: list) -> int:
+    """For a row written before progress was recorded: how many of *moves* to treat as started."""
+    if len(moves) == 3 and moves[0][1] == moves[2][0]:                        # a swap, through a holding place
+        (first, held), (second, _), _ = moves
+        if not os.path.exists(held) and os.path.exists(first) and os.path.exists(second):
+            logger.error("An unfinished exchange of %s and %s cannot be read back: it either never began or had "
+                         "finished. Both files are left where they are; check which is which.", first, second)
+            return 0
+    return len(moves)
+
+
+def _undo(entry: fileMoves) -> None:
+    """Put back the started moves of *entry*, newest first, and discard its generated outputs."""
+    moves = json.loads(entry.moves)
+    started = _assumed_started(moves) if entry.started is None else entry.started
+    while started > 0:
+        _reverse(*moves[started - 1])
+        started -= 1
+        if started:
+            # Recorded before the next one is touched; if it cannot be, stop here and finish at the next start.
+            entry.started = started
+            entry.save()
+    for path in json.loads(entry.outputs or "[]"):
         if os.path.exists(path):
             os.remove(path)
+
+
+def _remove_if_empty(folder: str) -> None:
+    """Remove a work folder, unless a file is still in it."""
+    if os.path.basename(folder).startswith(WORK_PREFIX):
+        with suppress(OSError):
+            os.rmdir(folder)
 
 
 class _Operation:
@@ -138,7 +172,9 @@ class _Operation:
         self._entry, self._moves = entry, moves
 
     def run(self) -> None:
-        for source, destination in self._moves:
+        for number, (source, destination) in enumerate(self._moves, 1):
+            self._entry.started = number
+            self._entry.save()
             _move(source, destination)
 
     def commit(self, write) -> None:
@@ -153,11 +189,16 @@ def operation(moves: list[tuple[str, str]], outputs: list[str] | None = None) ->
     """Journal *moves*, hand them to the caller to ``run()`` and ``commit()``; put them back on any failure."""
     planned = [[os.path.abspath(a), os.path.abspath(b)] for a, b in moves]
     entry = fileMoves.create(pid=os.getpid(), moves=json.dumps(planned), outputs=json.dumps(outputs or []),
-                             created=datetime.now(UTC).replace(tzinfo=None))
+                             started=0, created=datetime.now(UTC).replace(tzinfo=None))
     try:
         yield _Operation(entry, planned)
     except BaseException:
-        _undo(planned, outputs or [])
+        try:
+            _undo(entry)
+        except Exception:
+            logger.exception("Could not put back the files of %s; this is tried again when Galileo next starts",
+                             entry.moves)
+            raise
         entry.delete_instance()
         raise
 
@@ -169,11 +210,14 @@ def recover_pending() -> int:
         if entry.pid == os.getpid() or process_alive(entry.pid):
             continue
         try:
-            _undo(json.loads(entry.moves), json.loads(entry.outputs or "[]"))
+            _undo(entry)
         except Exception:
             logger.exception("Could not undo the unfinished file move %s; it is kept for next time", entry.moves)
             continue
-        logger.warning("Undid an unfinished file move: %s", entry.moves)
+        logger.warning("Dealt with an unfinished file move: %s", entry.moves)
+        for move in json.loads(entry.moves):
+            for path in move:
+                _remove_if_empty(os.path.dirname(path))
         entry.delete_instance()
         recovered += 1
     return recovered
@@ -244,8 +288,9 @@ def restore(record) -> str:
     source = record.fitsFileName
     try:
         if swap:
-            with tempfile.TemporaryDirectory(prefix=WORK_PREFIX, dir=os.path.dirname(target),
-                                             ignore_cleanup_errors=True) as work:
+            # Not a TemporaryDirectory: that deletes its contents, and after a failure it may hold the raw frame.
+            work = tempfile.mkdtemp(prefix=WORK_PREFIX, dir=os.path.dirname(target))
+            try:
                 held = os.path.join(work, os.path.basename(target))
                 spot = os.path.abspath(source)
                 with operation([(source, held), (target, spot), (held, target)]) as move:
@@ -260,6 +305,8 @@ def restore(record) -> str:
                         record.save()
 
                     move.commit(write)
+            finally:
+                _remove_if_empty(work)
         else:
             target = unused_path(target)
             with operation([(source, target)]) as move:

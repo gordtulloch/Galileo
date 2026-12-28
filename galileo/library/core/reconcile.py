@@ -114,6 +114,12 @@ def _require_folder(folder: str) -> str:
 
 # -- light and calibration frames -----------------------------------------------------------------
 
+def _same_content(record: fitsFile, found: _Found) -> bool:
+    if found.digest and found.digest in (record.fitsFileHash, record.fitsFileOriginalHash):
+        return True
+    return len(record.fitsFileHash or "") == 32 and file_md5(found.path) == record.fitsFileHash   # an older MD5
+
+
 class _Frames:
     """Matches the files of one scan to ``fitsFile`` records."""
 
@@ -155,6 +161,11 @@ class _Frames:
             self.claimed[record.fitsFileId] = found
             return
         if elsewhere and recorded and os.path.exists(recorded):
+            if not _same_content(record, found):
+                self.report.conflicts.append(
+                    f"{found.path} carries the ID of {recorded} but differs from it; cataloged separately")
+                self._add(found)
+                return
             if record.fitsFileHidden and archive.is_archived(recorded):
                 self.report.conflicts.append(
                     f"{found.path} is a copy of a hidden frame held in Archive; it stays hidden")

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import logging
 
 from ._autosave import install_autosave
+from ._threads import _run_mount_coro, start_call
 from ._common import _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
 from galileo.device_ops import NOT_CONNECTED, disconnect_all, scan_devices
@@ -402,6 +403,7 @@ class AppWindowDomePageMixin:
                 apply_driver_info(status)
             for widget in device_controls:
                 widget.setEnabled(view.connected)
+            _hold_motion_controls()
             shutter_value.setText(view.shutter)
             azimuth_value.setText(view.azimuth)
             state["parked"] = view.parked
@@ -429,21 +431,50 @@ class AppWindowDomePageMixin:
             _apply_status(status)
             return status
 
-        def _open_clicked() -> None:
-            if _call("open_shutter", action="open"):
-                logger.info("Dome: shutter opened")
+        moving: set[int] = set()         # adapters (by id) with a command still running
+
+        def _hold_motion_controls() -> None:
+            """No second movement while one is running; Abort stays available."""
+            if id(state.get("adapter")) in moving:
+                for widget in (open_btn, close_btn, park_btn):
+                    widget.setEnabled(False)
+
+        def _move(method: str, action: str, done: str) -> None:
+            """Run a dome command on a worker thread: a roll-off roof is waited for until it has stopped."""
+            adapter = state.get("adapter")
+            if adapter is None:
+                QMessageBox.information(self._window, "Not connected", "Connect the dome first.")
+                return
+            if id(adapter) in moving:
+                return
+
+            def finished(outcome) -> None:
+                moving.discard(id(adapter))
+                if state.get("adapter") is adapter:
+                    for widget in (open_btn, close_btn, park_btn):
+                        widget.setEnabled(True)
+                if outcome.ok:
+                    logger.info("Dome: %s", done)
+                else:
+                    self._window.statusBar().showMessage(outcome.message, 6000)
                 _refresh_status()
+
+            moving.add(id(adapter))
+            _hold_motion_controls()
+            dome = DomeOps(lambda: adapter, run=_run_mount_coro)
+            start_call(self._window, lambda: dome.run(method, action=action), finished)
+
+        def _open_clicked() -> None:
+            _move("open_shutter", "open", "shutter opened")
 
         def _close_clicked() -> None:
-            if _call("close_shutter", action="close"):
-                logger.info("Dome: shutter closed")
-                _refresh_status()
+            _move("close_shutter", "close", "shutter closed")
 
         def _park_clicked() -> None:
-            unparking = bool(state.get("parked"))
-            if _call("unpark" if unparking else "park", action="unpark" if unparking else "park"):
-                logger.info("Dome: %s", "unparked" if unparking else "parked")
-                _refresh_status()
+            if state.get("parked"):
+                _move("unpark", "unpark", "unparked")
+            else:
+                _move("park", "park", "parked")
 
         def _abort_clicked() -> None:
             if _call("abort_slew", action="abort"):

@@ -54,6 +54,19 @@ def _get_config():
 # re-read (from the OS file cache) costs about 2% of a registration.
 
 
+def _free_master_path(path: str, session_id: str) -> str:
+    """*path*, unless a file there belongs to something else. Only *session_id*'s own master is written over: the
+    name has no gain or offset, so another session's master can have it."""
+    if not os.path.exists(path):
+        return path
+
+    def key(value: str) -> str:
+        return os.path.normcase(os.path.abspath(value))
+
+    owners = {str(m.source_session_id) for m in Masters.select() if m.master_path and key(m.master_path) == key(path)}
+    return path if owners == {session_id} else archive.unused_path(path)
+
+
 class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
     """Advanced manager class for master calibration frame operations."""
 
@@ -288,7 +301,8 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
 
             # Ensure Masters directory exists before creating the file
             masters_dir = self._ensure_masters_directory_exists()
-            output_path = os.path.join(masters_dir, output_filename)
+            output_path = _free_master_path(os.path.join(masters_dir, output_filename), str(session.fitsSessionId))
+            output_filename = os.path.basename(output_path)
 
             # Extract file paths
             file_paths = [f.fitsFileName for f in files if f.fitsFileName]

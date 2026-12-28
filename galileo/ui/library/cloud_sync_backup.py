@@ -145,7 +145,7 @@ class CloudBackupSyncMixin(_MixinBase):
                                 client = _get_gcs_client(auth_info)
                                 gcs_object_name = relative_path.replace('\\', '/')
 
-                                if check_file_exists_in_gcs(client, bucket_name, gcs_object_name):
+                                if check_file_exists_in_gcs(client, bucket_name, gcs_object_name, full_path):
                                     # File verified in cloud, safe to delete locally
                                     os.remove(full_path)
                                     logger.info(f"Deleted local soft-deleted file after verifying cloud backup: {relative_path}")
@@ -319,7 +319,7 @@ class CloudBackupSyncMixin(_MixinBase):
                             client = _get_gcs_client(auth_info)
                             gcs_object_name = relative_path.replace('\\', '/')
 
-                            if check_file_exists_in_gcs(client, bucket_name, gcs_object_name):
+                            if check_file_exists_in_gcs(client, bucket_name, gcs_object_name, full_path):
                                 # File verified in cloud, safe to delete locally
                                 os.remove(full_path)
                                 deleted_count += 1

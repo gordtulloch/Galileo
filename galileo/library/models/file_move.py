@@ -15,6 +15,7 @@ class fileMoves(BaseModel):
     moves = pw.TextField()                  # JSON [[from, to], ...] in the order they are made
     outputs = pw.TextField(null=True)       # JSON [path, ...] of generated files to discard on rollback
     created = pw.DateTimeField()
+    started = pw.IntegerField(null=True)    # how many of the moves have been started; NULL in rows of older versions
 
     class Meta:
         table_name = 'fileMoves'

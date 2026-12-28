@@ -35,8 +35,9 @@ logger = logging.getLogger(__name__)
 
 
 class MountOps:
-    def __init__(self, get_adapter: Callable[[], Any]) -> None:
+    def __init__(self, get_adapter: Callable[[], Any], run: Callable[[Any], Any] | None = None) -> None:
         self._get = get_adapter
+        self._run = run                       # runs a coroutine to completion; ``asyncio.run`` if not given
 
     def _call(self, name: str, call: Callable[[Any], Awaitable[Any]], failed: str, *, parked: bool = True,
               obstructed: bool = False, limit: bool = False, reason: bool = False, ok_log: str = "",
@@ -45,7 +46,7 @@ class MountOps:
         if adapter is None:
             return Outcome(False, NOT_CONNECTED)
         try:
-            asyncio.run(call(adapter))
+            (self._run or asyncio.run)(call(adapter))
         except MountParkedError:
             if parked:
                 return Outcome(False, PARKED)

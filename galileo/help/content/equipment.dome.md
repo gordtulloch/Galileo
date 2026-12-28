@@ -17,7 +17,7 @@ Where the dome slit is pointing, in degrees from north through east. A dome that
 
 ## Motion
 
-Opens and closes the shutter. An INDI roll-off roof with no separate shutter is opened by unparking it and closed by parking it; the state reads Closed only once the roof has finished closing.
+Opens and closes the shutter. An INDI roll-off roof with no separate shutter is opened by unparking it and closed by parking it; the state reads Closed only once the roof has finished closing. While a roof or dome command is running, **Open**, **Close** and **Park** are greyed out; **Abort** still works.
 
 ## Open
 

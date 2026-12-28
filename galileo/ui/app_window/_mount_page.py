@@ -18,6 +18,7 @@ from galileo.mount_ops import (
 
 from ._hold_to_move import HoldToMove, combo_rate, combo_rate_index, sync_rate_combo
 from ._autosave import install_autosave
+from ._threads import is_unparking, unpark_in_background
 from ._common import _when_visible, _DEFAULT_PORTS, _PARKED_MESSAGE, _OBSTRUCTED_MESSAGE, QLabel, QWidget, ServerEdit, apply_session_connection, share_session_connection
 
 logger = logging.getLogger(__name__)
@@ -573,7 +574,7 @@ class AppWindowMountPageMixin:
             state["at_park"] = view.at_park
             park_status_value.setText(view.park_status)
             park_btn.setEnabled(view.park_enabled)
-            unpark_btn.setEnabled(view.unpark_enabled)
+            unpark_btn.setEnabled(view.unpark_enabled and not is_unparking(state.get("adapter")))
             _sync_manual_motion(status)
             tracking_status_value.setText(view.tracking_status)
 
@@ -745,8 +746,17 @@ class AppWindowMountPageMixin:
         park_btn.clicked.connect(_park_clicked)
 
         def _unpark_clicked() -> None:
-            if _report(ops.unpark()):
-                _refresh_status()
+            adapter = state.get("adapter")
+            if adapter is None:
+                _report(ops.unpark())            # says "not connected"
+                return
+
+            def unparked(outcome) -> None:
+                if _report(outcome):
+                    _refresh_status()
+
+            if unpark_in_background(self._window, adapter, unparked):
+                unpark_btn.setEnabled(False)
 
         unpark_btn.clicked.connect(_unpark_clicked)
 

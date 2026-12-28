@@ -1046,6 +1046,9 @@ class ImagingService:
         self.last_saved_array = data
         self._announce_flat_adu(data, frame_type, duration, filter_name)
         await self._announce_frame_taken(data)
+        # A live stack built in the background may have put itself in current_frame during that wait (IMG-160);
+        # the caller saves current_frame as this exposure's sub.
+        self.current_frame = data
 
         if data is not None and analyse:
             if self.subtract_dark:

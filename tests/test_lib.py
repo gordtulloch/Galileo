@@ -3068,6 +3068,130 @@ def test_tc_lib_350_an_interrupted_move_is_undone(library, moves_made):
     assert not hidden.exists() and not made.exists() and fileMoves.select().count() == 0
 
 
+def _archived_raw_with_copy(library):
+    """A hidden raw frame in Archive whose calibrated copy has its name: what Restore swaps."""
+    from galileo.library.core import archive, lineage
+    from galileo.library.models import fitsFile
+
+    path, raw = _light_in_repository(library)
+    archive.hide(raw, "calibrated")
+    write_frame(path.parent, path.name, "Light Frame", "M42", 60, 2)
+    copy = fitsFile.create(fitsFileId="copy", fitsFileName=path.as_posix(), fitsFileCalibrated=1)
+    lineage.record(copy.fitsFileId, "calibrated_from", [(raw.fitsFileId, str(path))])
+    hidden = library.repo / "Archive" / "Light" / "M42" / path.name
+    return fitsFile.get_by_id(raw.fitsFileId), hidden, path
+
+
+def _swap_journal(library, **fields):
+    """The journal row and moves of a swap, over two small files."""
+    import json
+    from datetime import datetime
+
+    from galileo.library.models import fileMoves
+
+    hidden, visible = library.repo / "Archive" / "a.fits", library.repo / "a.fits"
+    hidden.parent.mkdir(parents=True, exist_ok=True)
+    hidden.write_text("raw")
+    visible.write_text("calibrated")
+    work = library.repo / ".galtmp-test"
+    work.mkdir()
+    held = work / "a.fits"
+    moves = [[str(hidden), str(held)], [str(visible), str(hidden)], [str(held), str(visible)]]
+    fileMoves.create(pid=0, moves=json.dumps(moves), outputs="[]", created=datetime(2026, 1, 1), **fields)
+    return hidden, visible, work, moves
+
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+@pytest.mark.parametrize(("started", "made"), [(0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (3, 2), (3, 3)])
+def test_tc_lib_350_an_interrupted_swap_is_undone(library, started, made):
+    """LIB-350: wherever a restore over the calibrated copy stops, both files end up where they began."""
+    from galileo.library.core import archive
+    from galileo.library.models import fileMoves
+
+    hidden, visible, work, moves = _swap_journal(library, started=started)
+    for source, destination in moves[:made]:
+        archive._move(source, destination)
+
+    assert archive.recover_pending() == 1
+    assert (hidden.read_text(), visible.read_text()) == ("raw", "calibrated")
+    assert not work.exists() and fileMoves.select().count() == 0
+
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+def test_tc_lib_350_an_old_journal_that_cannot_be_read_moves_nothing(library):
+    """LIB-350: a swap journalled before progress was recorded, with nothing in the holding place, could be either
+    not started or finished; the files are left as they are rather than exchanged on a guess."""
+    from galileo.library.core import archive
+    from galileo.library.models import fileMoves
+
+    hidden, visible, _work, _moves = _swap_journal(library)
+
+    archive.recover_pending()
+
+    assert (hidden.read_text(), visible.read_text()) == ("raw", "calibrated")
+    assert fileMoves.select().count() == 0
+
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+def test_tc_lib_350_a_restore_whose_first_move_fails_changes_nothing(library, monkeypatch):
+    """LIB-350: if the first move of a swap fails, the raw and calibrated files do not change places."""
+    from galileo.library.core import archive
+    from galileo.library.models import fileMoves
+
+    record, hidden, visible = _archived_raw_with_copy(library)
+    raw_bytes, calibrated_bytes = hidden.read_bytes(), visible.read_bytes()
+    real_move, calls = archive._move, []
+
+    def first_fails(source, destination):
+        calls.append(source)
+        if len(calls) == 1:
+            raise PermissionError("in use")
+        real_move(source, destination)
+
+    monkeypatch.setattr(archive, "_move", first_fails)
+    with pytest.raises(archive.ArchiveError):
+        archive.restore(record)
+
+    assert (hidden.read_bytes(), visible.read_bytes()) == (raw_bytes, calibrated_bytes)
+    assert fileMoves.select().count() == 0 and not list(visible.parent.glob(".galtmp-*"))
+
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+def test_tc_lib_350_a_frame_is_kept_when_a_restore_cannot_be_undone(library, monkeypatch):
+    """LIB-350: if a swap fails and cannot be undone, the frame stays in its holding folder and is put back at the
+    next start."""
+    from galileo.library.core import archive
+    from galileo.library.models import fileMoves, fitsFile
+
+    record, hidden, visible = _archived_raw_with_copy(library)
+    raw_bytes, calibrated_bytes = hidden.read_bytes(), visible.read_bytes()
+    real_move, calls = archive._move, []
+
+    def fails_from_the_third(source, destination):
+        calls.append(source)
+        if len(calls) >= 3:
+            raise PermissionError("drive gone")
+        real_move(source, destination)
+
+    monkeypatch.setattr(archive, "_move", fails_from_the_third)
+    with pytest.raises(archive.ArchiveError):
+        archive.restore(record)
+    held = list(visible.parent.glob(f".galtmp-*/{visible.name}"))
+    assert len(held) == 1 and held[0].read_bytes() == raw_bytes
+
+    monkeypatch.undo()
+    fileMoves.update(pid=0).execute()          # as at the next start
+
+    assert archive.recover_pending() == 1
+    assert (hidden.read_bytes(), visible.read_bytes()) == (raw_bytes, calibrated_bytes)
+    assert not list(visible.parent.glob(".galtmp-*"))
+    assert fitsFile.get_by_id(record.fitsFileId).fitsFileHidden
+
+
 @pytest.mark.requirement("TC-LIB-350")
 @pytest.mark.priority("MVP")
 def test_tc_lib_350_a_failed_catalog_write_puts_the_files_back(library):
@@ -3260,3 +3384,151 @@ def test_tc_lib_370_update_library_migrates_an_old_catalog(library):
 
     again = update_library(dry_run=True)
     assert again.changes == 0, again.details()
+
+
+# ---------------------------------------------------------------------------
+# Code review of 0.9.14alpha: concurrency, master naming, processed copies and cloud names
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+def test_tc_lib_350_a_frame_loaded_before_it_was_calibrated_is_not_calibrated_twice(library):
+    """LIB-350: two runs holding the same raw record leave one original, and the calibrated frame is redone from it."""
+    from galileo.library.core.light_calibration import calibrate_catalogued_light
+    from galileo.library.models import fitsFile
+
+    path, _ = _light_in_repository(library)
+    dark = write_frame(library.root, "dark.fits", "Dark Frame", "Dark", 60, 5, level=100)
+    stale_one, stale_two = fitsFile.get(), fitsFile.get()
+
+    first = calibrate_catalogued_light(stale_one, {"dark": str(dark)})
+    once = path.read_bytes()
+    second = calibrate_catalogued_light(stale_two, {"dark": str(dark)})
+
+    assert first["success"] and second["success"]
+    assert Path(second["output_path"]) == path
+    originals = list(fitsFile.select().where(~fitsFile.visible()))
+    assert len(originals) == 1 and fitsFile.select().count() == 2
+    assert len(list((library.repo / "Archive").rglob("*.fits"))) == 1
+    import numpy as np
+    from astropy.io import fits
+    (library.root / "once.fits").write_bytes(once)
+    assert np.allclose(fits.getdata(path), fits.getdata(library.root / "once.fits")), "the dark came off once"
+
+
+@pytest.mark.requirement("TC-LIB-160")
+@pytest.mark.priority("MVP")
+def test_tc_lib_160_two_threads_do_not_make_two_sessions_for_the_same_frames(library):
+    """LIB-160: a session run's end and a queued stack making sessions together still make each one once."""
+    import threading
+
+    from galileo.library.core import fitsProcessing
+    from galileo.library.models import fitsFile, fitsSession
+
+    write_light_frames(library.incoming)
+    ingest(library)
+    inside, release = threading.Event(), threading.Event()
+
+    def pause(*_args):
+        inside.set()
+        assert release.wait(10)
+        return True
+
+    first = threading.Thread(target=lambda: fitsProcessing().createLightSessions(pause))
+    second = threading.Thread(target=lambda: fitsProcessing().createLightSessions())
+    first.start()
+    assert inside.wait(10)
+    second.start()
+    second.join(0.5)
+    assert second.is_alive(), "the second waits for the first"
+    release.set()
+    first.join(10)
+    second.join(10)
+
+    assert fitsSession.select().count() == 1
+    assert {f.fitsFileSession for f in fitsFile.select()} == {fitsSession.get().fitsSessionId}
+
+
+@pytest.mark.requirement("TC-LIB-040")
+@pytest.mark.priority("MVP")
+def test_tc_lib_040_a_master_does_not_overwrite_another_sessions_master(library):
+    """LIB-040: two sessions whose masters would have one name keep a file each; remaking a session's own reuses it."""
+    from galileo.library.models import Masters, fitsFile, fitsSession
+
+    write_calibration_frames(library.incoming)
+    processor, _ = ingest(library)
+    processor.createCalibrationSessions()
+    first_session = fitsFile.get(fitsFile.fitsFileType == "DARK FRAME").fitsFileSession
+    ids = [f.fitsFileId for f in fitsFile.select().where(fitsFile.fitsFileType == "DARK FRAME")]
+    make = processor.master_manager.create_master_from_session
+    first = make(first_session, "dark", min_files=2)
+
+    other = fitsSession.get_by_id(first_session).__data__ | {"fitsSessionId": "other", "fitsSessionGain": "200"}
+    fitsSession.create(**other)
+    second = make("other", "dark", min_files=2, frame_ids=ids)
+    again = make(first_session, "dark", min_files=2, frame_ids=ids)
+
+    assert second.master_path != first.master_path
+    assert Path(first.master_path).exists() and Path(second.master_path).exists()
+    assert again.master_path == first.master_path
+    assert Masters.select().count() == 3
+
+
+@pytest.mark.requirement("TC-LIB-360")
+@pytest.mark.priority("MVP")
+def test_tc_lib_360_a_processed_file_with_an_archived_frames_id_is_cataloged(library):
+    """LIB-360: a file that carries a hidden frame's ID but has different contents is added, not called a copy."""
+    from astropy.io import fits
+
+    from galileo.library.core import archive
+    from galileo.library.core.reconcile import reconcile
+    from galileo.library.models import fitsFile
+
+    path, record = _light_in_repository(library)
+    reconcile()
+    record = fitsFile.get()
+    archive.hide(record, "user")
+    processed = path.parent / "processed.fits"
+    with fits.open(fitsFile.get().fitsFileName) as hdul:
+        fits.PrimaryHDU(hdul[0].data * 2, header=hdul[0].header).writeto(processed)
+
+    report = reconcile()
+
+    assert fitsFile.select().count() == 2
+    assert [Path(p).name for p in report.added] == ["processed.fits"]
+    assert fitsFile.get_by_id(record.fitsFileId).fitsFileHidden
+
+
+@pytest.mark.requirement("TC-LIB-130")
+@pytest.mark.priority("P2")
+def test_tc_lib_130_a_changed_file_is_not_taken_as_already_backed_up(tmp_path, monkeypatch):
+    """LIB-130: a name already in the bucket with other contents is kept, and the file is uploaded beside it."""
+    import base64
+    import hashlib
+
+    from galileo.library.services import gcs
+
+    objects: dict = {}
+
+    def blob_for(name):
+        data = objects.get(name)
+        return SimpleNamespace(
+            size=None if data is None else len(data),
+            md5_hash=None if data is None else base64.b64encode(hashlib.md5(data, usedforsecurity=False).digest()).decode(),
+            upload_from_filename=lambda path: objects.__setitem__(name, Path(path).read_bytes()))
+
+    bucket = SimpleNamespace(blob=blob_for, get_blob=lambda name: blob_for(name) if name in objects else None)
+    monkeypatch.setattr(gcs, "_get_gcs_client", lambda auth: SimpleNamespace(bucket=lambda name: bucket))
+    frame = tmp_path / "frame.fits"
+
+    frame.write_bytes(b"raw")
+    assert gcs.upload_file_to_backup("b", {}, str(frame), "M42/frame.fits")[1] == "gs://b/M42/frame.fits"
+    client = gcs._get_gcs_client({})
+    frame.write_bytes(b"calibrated")
+    assert not gcs.check_file_exists_in_gcs(client, "b", "M42/frame.fits", str(frame))
+    ok, url, _ = gcs.upload_file_to_backup("b", {}, str(frame), "M42/frame.fits")
+
+    assert ok and url != "gs://b/M42/frame.fits"
+    assert objects["M42/frame.fits"] == b"raw" and objects[url.removeprefix("gs://b/")] == b"calibrated"
+    assert gcs.check_file_exists_in_gcs(client, "b", "M42/frame.fits", str(frame))
+    assert gcs.upload_file_to_backup("b", {}, str(frame), "M42/frame.fits")[2] == "File already exists in cloud"

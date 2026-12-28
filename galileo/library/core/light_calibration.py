@@ -21,6 +21,7 @@ import os
 import logging
 import hashlib
 import tempfile
+import threading
 import numpy as np
 from datetime import UTC, datetime
 import time
@@ -381,6 +382,9 @@ def _first_calibration(record, made: str, output: str, masters: dict[str, str | 
     return output
 
 
+_calibration_lock = threading.RLock()
+
+
 def calibrate_catalogued_light(record, masters: dict[str, str | None],
                                progress_callback: Callable | None = None) -> dict:
     """Calibrate the cataloged light *record* with *masters* and catalog the result.
@@ -388,6 +392,26 @@ def calibrate_catalogued_light(record, masters: dict[str, str | None],
     The calibrated frame takes the source's name and the source moves to ``Archive``. A frame that is already a
     calibrated copy is redone from its source, never calibrated a second time.
     """
+    # A queued stack and the Calibrate action can reach the same frame: one at a time, each seeing what the last did.
+    with _calibration_lock:
+        current = _current_frame(record)
+        if current is None:
+            return {"error": "The frame was hidden while it was waiting to be calibrated"}
+        return _calibrate_light(current, masters, progress_callback)
+
+
+def _current_frame(record):
+    """*record* as the catalog has it now. If it was calibrated since it was loaded, that is its calibrated copy,
+    which is then redone from the original; ``None`` if it has been hidden for any other reason."""
+    fresh = FitsFileModel.get_or_none(FitsFileModel.fitsFileId == record.fitsFileId)
+    if fresh is None:
+        return record
+    if fresh.fitsFileHidden and not record.fitsFileHidden:
+        return archive.calibrated_copy(fresh)
+    return fresh
+
+
+def _calibrate_light(record, masters: dict[str, str | None], progress_callback: Callable | None) -> dict:
     from galileo.processing import CalibrationRequest, get_processing_service
 
     source = record.fitsFileName

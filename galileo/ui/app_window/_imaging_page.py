@@ -13,7 +13,7 @@ import logging
 
 from ._common import _camera_backend_key_for_slot, _new_form_layout, _OBSTRUCTED_MESSAGE, _PARKED_MESSAGE, QWidget
 from ._hold_to_move import HoldToMove, combo_rate, combo_rate_index
-from ._threads import _PreviewRenderer, _CaptureThread, _MosaicCaptureThread, _AnnotateThread
+from ._threads import _PreviewRenderer, _CaptureThread, _MosaicCaptureThread, _AnnotateThread, unpark_in_background
 
 logger = logging.getLogger(__name__)
 
@@ -1107,8 +1107,17 @@ class AppWindowImagingPageMixin:
                 self._poll_pier_pointing(on_done=_refresh_park_button)
 
         def _park_or_unpark() -> None:
+            adapter = _nudge_mount_adapter()
+            if park_state["at_park"] and adapter is not None:
+                def _unparked(outcome) -> None:
+                    if _mount_outcome(outcome):
+                        self._window.statusBar().showMessage("Mount unparked.", 4000)
+                    self._poll_pier_pointing(on_done=_refresh_park_button)
+
+                unpark_in_background(self._window, adapter, _unparked)
+                return
             if park_state["at_park"]:
-                _mount_action("unpark", mount_ops.unpark, "Mount unparked.")
+                _mount_action("unpark", mount_ops.unpark, "Mount unparked.")    # says "not connected"
             else:
                 _mount_action("park", mount_ops.park, "Parking the mount.")
             self._poll_pier_pointing(on_done=_refresh_park_button)     # re-read soon, so the label follows

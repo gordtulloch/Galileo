@@ -84,8 +84,9 @@ class DeviceOps:
     """Runs commands against the adapter ``get_adapter()`` returns *now* (so the same code serves a device the page
     connected itself or one a device service holds) and reports each as an :class:`Outcome`."""
 
-    def __init__(self, get_adapter: Callable[[], Any]) -> None:
+    def __init__(self, get_adapter: Callable[[], Any], run: Callable[[Any], Any] | None = None) -> None:
         self._get = get_adapter
+        self._run = run                       # runs a coroutine to completion; ``asyncio.run`` if not given
 
     @property
     def adapter(self) -> Any | None:
@@ -96,7 +97,7 @@ class DeviceOps:
         if adapter is None:
             return Outcome(False, NOT_CONNECTED)
         try:
-            asyncio.run(call(adapter))
+            (self._run or asyncio.run)(call(adapter))
         except Exception:
             logger.exception("Could not %s%s", name, detail)
             return Outcome(False, FAILED, failed)

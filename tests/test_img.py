@@ -4,6 +4,7 @@
 """IMG — Imaging Tab (TC-IMG-010 … TC-IMG-220)."""
 
 import itertools
+import time
 import pytest
 from tests.autosave_util import save_page
 from types import SimpleNamespace
@@ -1428,6 +1429,51 @@ async def test_tc_img_160_capture_stacks_into_the_buffer_instead_of_replacing_it
     service.wait_for_display()
     assert service.current_preview is not None
     assert service.get_frame_stats()["max"] == pytest.approx(1000.0, rel=1e-3), "stars kept their brightness"
+
+
+@pytest.mark.requirement("TC-IMG-160")
+@pytest.mark.priority("P2")
+async def test_tc_img_160_a_stack_finishing_during_a_capture_is_not_saved_as_the_sub():
+    """IMG-160: the frame saved and kept as the sub is the one the camera took, even when the live stack of an
+    earlier frame is completed while the capture is still asking the camera about it."""
+    import numpy as np
+    from galileo.bus import FrameTakenEvent, get_bus
+    from galileo.ui.imaging import ImagingService
+
+    class Camera(_DriftingCamera):
+        def __init__(self):
+            super().__init__(noise=1.0)
+            self.taken: list = []
+
+        async def get_image_array(self):
+            self.taken.append(await super().get_image_array() + len(self.taken))
+            return self.taken[-1]
+
+        async def get_bayer_pattern(self):
+            if service._stack_tail is not None:      # let the background stack finish inside the capture
+                await service._stack_tail
+            return None
+
+    camera = Camera()
+    service = ImagingService(camera=camera)
+    service.auto_save_to_library = False
+    service.live_stack_enabled = True
+    saved: list = []
+    service._save_captured_frame = lambda index: saved.append(service.current_frame)
+
+    def subscriber(event):
+        pass
+
+    get_bus().subscribe(FrameTakenEvent, subscriber)
+    try:
+        await service.capture_series(4, 10.0, frame_type="Light")
+    finally:
+        get_bus().unsubscribe(FrameTakenEvent, subscriber)
+
+    assert service.stack_frame_count == 4
+    assert [np.array_equal(a, b) for a, b in zip(saved, camera.taken, strict=True)] == [True] * 4
+    assert np.array_equal(service.last_sub_frame, camera.taken[-1])
+    assert np.array_equal(service.current_frame, service.stacker.result), "the screen still shows the stack"
 
 
 @pytest.mark.requirement("TC-IMG-160")
@@ -2895,7 +2941,16 @@ def test_tc_img_130_mount_control_dialog_buttons_run_the_mount_commands(window, 
     window._pier_pointing[pier_key(window._current_pier)] = {"at_park": True}
     ui["mount_control_btn"].click()
     assert buttons["park"].text() == "Unpark"
+    # Unpark waits for the mount, so it runs on a worker thread with its own MountOps.
+    from galileo.mount_ops import MountOps
+    from galileo.ui.app_window._threads import is_unparking
+    monkeypatch.setattr(MountOps, "unpark", lambda self: seen.append("unpark") or OK)
     buttons["park"].click()
+    deadline = time.monotonic() + 10
+    while not seen or is_unparking(window._device_pages["mount"]["adapter"]):
+        assert time.monotonic() < deadline, "the unpark did not finish"
+        window.app.processEvents()
+        time.sleep(0.01)
     assert seen == ["unpark"]
     window._pier_pointing[pier_key(window._current_pier)] = {"at_park": False}
     ui["mount_control_btn"].click()

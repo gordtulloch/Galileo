@@ -7,6 +7,7 @@ Lifted out of the Qt dialog module so the headless command-line utility doesn't
 have to import PySide6.
 """
 
+import hashlib
 import os
 import logging
 import base64
@@ -55,7 +56,39 @@ def _get_gcs_client(auth_info):
         raise CloudSyncError(f"Failed to authenticate with Google Cloud: {e}") from e
 
 
-def check_file_exists_in_gcs(client, bucket_name, gcs_object_name):
+def _digest(path: str) -> str:
+    """The file's MD5 as Cloud Storage reports it."""
+    md5 = hashlib.md5(usedforsecurity=False)
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            md5.update(block)
+    return base64.b64encode(md5.digest()).decode()
+
+
+def _holds(blob, local_file_path: str) -> bool:
+    if blob.size != os.path.getsize(local_file_path):
+        return False
+    return not blob.md5_hash or blob.md5_hash == _digest(local_file_path)      # composite objects have no MD5
+
+
+def _object_for(client, bucket_name: str, gcs_object_name: str, local_file_path: str) -> tuple[str, bool]:
+    """The object name for this file's contents, and whether they are already there. A name already holding
+    something else is left alone -- a calibrated frame takes its raw frame's name (LIB-350) -- and the file gets
+    one that carries its digest."""
+    bucket = client.bucket(bucket_name)
+    blob = bucket.get_blob(gcs_object_name)
+    if blob is None:
+        return gcs_object_name, False
+    if _holds(blob, local_file_path):
+        return gcs_object_name, True
+    stem, extension = os.path.splitext(gcs_object_name)
+    suffix = base64.b64decode(_digest(local_file_path)).hex()[:12]
+    other = f"{stem}__{suffix}{extension}"
+    blob = bucket.get_blob(other)
+    return other, blob is not None and _holds(blob, local_file_path)
+
+
+def check_file_exists_in_gcs(client, bucket_name, gcs_object_name, local_file_path=None):
     """
     Check if a file exists in Google Cloud Storage.
 
@@ -68,6 +101,8 @@ def check_file_exists_in_gcs(client, bucket_name, gcs_object_name):
         bool: True if file exists, False otherwise
     """
     try:
+        if local_file_path is not None:
+            return _object_for(client, bucket_name, gcs_object_name, local_file_path)[1]
         bucket = client.bucket(bucket_name)
         blob = bucket.blob(gcs_object_name)
         return blob.exists()
@@ -98,8 +133,9 @@ def upload_file_to_backup(bucket_name, auth_info, local_file_path, relative_path
         # Normalize the path for cloud storage (use forward slashes)
         gcs_object_name = relative_path.replace('\\', '/')
 
-        # Check if file already exists
-        if check_file_exists_in_gcs(client, bucket_name, gcs_object_name):
+        # Check if this file's contents are already there
+        gcs_object_name, present = _object_for(client, bucket_name, gcs_object_name, local_file_path)
+        if present:
             # File exists, just build the cloud URL
             cloud_url = f"gs://{bucket_name}/{gcs_object_name}"
             logger.info(f"File already exists in cloud: {gcs_object_name}")

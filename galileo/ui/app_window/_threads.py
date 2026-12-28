@@ -357,6 +357,41 @@ class _CallThread(_QThreadBase):
         self.done.emit(self._call())
 
 
+def start_call(parent, call, done) -> _CallThread:
+    """Run *call* on a worker thread and give what it returns to *done* on the UI thread."""
+    thread = _CallThread(call, parent)
+    thread.done.connect(done, Qt.ConnectionType.QueuedConnection)
+    thread.finished.connect(thread.deleteLater)
+    thread.start()
+    return thread
+
+
+#: Adapters with an unpark under way (by ``id``), so that no page starts a second one.
+_unparking: set[int] = set()
+
+
+def is_unparking(adapter) -> bool:
+    return id(adapter) in _unparking
+
+
+def unpark_in_background(parent, adapter, done) -> bool:
+    """Unpark *adapter* without holding up the window: the mount is waited for, which can take a minute. *done* gets
+    the ``MountOps`` outcome. False if it is already unparking."""
+    from galileo.mount_ops import MountOps
+
+    key = id(adapter)
+    if key in _unparking:
+        return False
+
+    def finished(outcome) -> None:
+        _unparking.discard(key)
+        done(outcome)
+
+    _unparking.add(key)
+    start_call(parent, lambda: MountOps(lambda: adapter, run=_run_mount_coro).unpark(), finished)
+    return True
+
+
 class _ResumeTrackingThread(_QThreadBase):
     """Waits for a slew to finish and then starts tracking at the target's rate (EQP-MNT-050).
 

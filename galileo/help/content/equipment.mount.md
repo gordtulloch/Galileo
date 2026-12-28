@@ -171,7 +171,7 @@ Moves the mount to its park position and, where the driver supports it, stops tr
 
 ## Unpark
 
-Releases the mount from its parked state so it can slew and track again.
+Releases the mount from its parked state so it can slew and track again. The button is greyed out until the mount answers, which can take a few seconds; the rest of the window stays usable.
 
 ## Set Park Position
 

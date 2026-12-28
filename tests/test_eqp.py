@@ -3,6 +3,7 @@
 
 """EQP — Equipment Control (TC-EQP-010 … TC-EQP-SAFE-010)."""
 
+import time
 import pytest
 from tests.autosave_util import save_page
 from unittest.mock import AsyncMock, MagicMock, call
@@ -1311,6 +1312,10 @@ def test_tc_eqp_mnt_020_park_and_tracking_controls_and_status_text(window):
     mount.get_status.return_value = {"tracking": False, "tracking_rate": "Sidereal", "at_park": True}
     buttons["Tracking On"].click()          # any action refreshes the status
     buttons["Unpark"].click()
+    from galileo.ui.app_window._threads import is_unparking
+    deadline = time.monotonic() + 10
+    while is_unparking(mount) and time.monotonic() < deadline:
+        QtWidgets.QApplication.processEvents()
     mount.unpark.assert_awaited_once()
     assert "Tracking: Off (Sidereal rate selected)" in labels() and "Park status: Parked" in labels()
     assert not buttons["Park"].isEnabled()

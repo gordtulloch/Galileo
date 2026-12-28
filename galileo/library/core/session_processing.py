@@ -7,7 +7,9 @@ This module handles session creation and management operations for FITS files,
 including creating light sessions, calibration sessions, and linking them together.
 """
 
+import functools
 import logging
+import threading
 import uuid
 from datetime import datetime, timedelta
 from peewee import IntegrityError
@@ -26,6 +28,19 @@ def _same_or_unrecorded(field, value):
     return (field == value) | field.is_null()
 
 
+#: The end of a session run and a queued stack both make sessions for the frames that have none (LIB-160).
+_session_lock = threading.RLock()
+
+
+def _one_at_a_time(method):
+    @functools.wraps(method)
+    def locked(*args, **kwargs):
+        with _session_lock:
+            return method(*args, **kwargs)
+
+    return locked
+
+
 class SessionProcessor:
     """
     Handles FITS file session processing operations including session creation and linking.
@@ -34,6 +49,7 @@ class SessionProcessor:
     def __init__(self) -> None:
         """Initialize SessionProcessor."""
 
+    @_one_at_a_time
     def createLightSessions(self, progress_callback=None):
         """
         Create sessions for all Light files not currently assigned to one.
@@ -320,6 +336,7 @@ class SessionProcessor:
         return (currentFile.fitsFileGain != currentSession.get('gain') or
             currentFile.fitsFileOffset != currentSession.get('offset'))
 
+    @_one_at_a_time
     def createCalibrationSessions(self, progress_callback=None):
         """
         Create sessions for all calibration files not currently assigned to one.

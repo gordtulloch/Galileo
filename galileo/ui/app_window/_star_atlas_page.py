@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import logging
 
 from ._common import _when_visible, _POINTING_POLL_MS, _SLEWING_POLL_MS, QWidget
+from ._threads import unpark_in_background
 
 logger = logging.getLogger(__name__)
 
@@ -425,7 +426,13 @@ class AppWindowStarAtlasPageMixin:
                 else "No mount is connected — connect it on Equipment > Mount")
 
             def do_park() -> None:
-                outcome = mount_ops.unpark() if at_park else mount_ops.park()
+                adapter = (self._device_pages.get("mount") or {}).get("adapter")
+                if at_park and adapter is not None:
+                    unpark_in_background(self._window, adapter, report_park)    # the mount is waited for
+                else:
+                    report_park(mount_ops.unpark() if at_park else mount_ops.park())
+
+            def report_park(outcome) -> None:
                 verb = "Unpark" if at_park else "Park"
                 if outcome.ok:
                     self._window.statusBar().showMessage(f"Mount {verb.lower()} requested.", 4000)
