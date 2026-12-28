@@ -87,6 +87,13 @@ def _pump(window, condition, timeout: float = 3.0) -> bool:
     return False
 
 
+def _enabled_after_tick(page, button) -> bool:
+    """Refresh the page and report the button. The model's state can be read a moment before its version moves on,
+    so one refresh may still show the old state; the running screen's timer simply refreshes again."""
+    page._tick()
+    return button.isEnabled()
+
+
 def _connect(window, phd2):
     page = window._build_guider_page()
     page.host_edit.setText("127.0.0.1")
@@ -319,7 +326,7 @@ def test_tc_guide_090_buttons_send_commands_to_phd2(window, phd2):
     sent("loop")
     phd2.push({"Event": "LoopingExposures", "Frame": 1})
     assert _pump(window, lambda: service.model.app_state == "Looping")
-    page._tick()
+    assert _pump(window, lambda: _enabled_after_tick(page, page.find_btn))
     page.find_btn.click()
     sent("find_star")
     page.recal_check.setChecked(True)
@@ -339,7 +346,7 @@ def test_tc_guide_090_buttons_send_commands_to_phd2(window, phd2):
 
     phd2.push({"Event": "StartGuiding"})
     assert _pump(window, lambda: service.model.app_state == "Guiding")
-    page._tick()
+    assert _pump(window, lambda: _enabled_after_tick(page, page.dither_btn))
     page.dither_btn.click()
     assert len(sent("dither")) == 3
 
