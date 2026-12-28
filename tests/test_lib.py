@@ -3086,3 +3086,177 @@ def test_tc_lib_350_a_failed_catalog_write_puts_the_files_back(library):
         move.commit(fail)
 
     assert source.read_text() == "raw" and not destination.exists() and fileMoves.select().count() == 0
+
+
+# ---------------------------------------------------------------------------
+# TC-LIB-360
+# ---------------------------------------------------------------------------
+
+def calibrate_m42(library):
+    """Ingest, build masters and calibrate the M42 lights: three visible copies, three hidden raws."""
+    from galileo.library.core.auto_calibration import calibrate_light_frames, create_master_frames
+    from galileo.library.models import fitsSession
+
+    config = calibration_ready(library)
+    assert create_master_frames(config) is True
+    importlib.import_module("galileo.library.core").fitsProcessing().linkSessions()
+    session = fitsSession.get(fitsSession.fitsSessionObjectName == "M42")
+    assert calibrate_light_frames(config, session_id=str(session.fitsSessionId)) is True
+
+
+def catalog_state():
+    """What must survive a re-scan: each frame's path, hidden state and calibration, and the lineage."""
+    from galileo.library.models import Masters, fitsFile, sourceFiles
+
+    frames = {r.fitsFileId: (Path(r.fitsFileName).as_posix(), bool(r.fitsFileHidden), r.fitsFileHiddenReason,
+                             r.fitsFileCalibrated) for r in fitsFile.select()}
+    masters = {m.galuid: (Path(m.master_path).as_posix(), m.master_type) for m in Masters.select()}
+    links = {(r.resultId, r.sourceId, r.relation) for r in sourceFiles.select()}
+    return frames, masters, links
+
+
+@pytest.mark.requirement("TC-LIB-360")
+@pytest.mark.priority("MVP")
+def test_tc_lib_360_regenerate_twice_changes_nothing(library):
+    """LIB-360: after calibration, Regenerate leaves the catalog identical and shows nothing hidden."""
+    from galileo.library.core.reconcile import reconcile
+    from galileo.library.models import fitsFile
+
+    calibrate_m42(library)
+    fitsFile.update(fitsFileNotes="keep me").execute()
+    before = catalog_state()
+
+    for _ in range(2):
+        report = reconcile()
+        assert not (report.added or report.updated or report.moved or report.missing or report.conflicts), \
+            report.details()
+
+    assert catalog_state() == before
+    assert {r.fitsFileNotes for r in fitsFile.select()} == {"keep me"}
+
+
+@pytest.mark.requirement("TC-LIB-360")
+@pytest.mark.priority("MVP")
+def test_tc_lib_360_recover_catalog_rebuilds_a_lost_database(library):
+    """LIB-360: with the database gone, Recover catalog restores calibration state, lineage and hidden state."""
+    from galileo.library.core.reconcile import recover_catalog
+    from galileo.library.database import db, init_db
+
+    calibrate_m42(library)
+    frames, masters, links = catalog_state()
+
+    db.close()
+    init_db(library.root / "rebuilt.db")
+    report = recover_catalog()
+
+    rebuilt_frames, rebuilt_masters, rebuilt_links = catalog_state()
+    assert rebuilt_frames == frames, report.details()
+    assert rebuilt_masters == masters
+    assert rebuilt_links == links
+
+
+@pytest.mark.requirement("TC-LIB-360")
+@pytest.mark.priority("MVP")
+def test_tc_lib_360_missing_moved_copied_and_on_master_files(library):
+    """LIB-360: a lost file is marked Missing and keeps its record, a moved file is followed, a copy is not cataloged
+    twice, an On Master record is left alone, and a found file is no longer Missing."""
+    import shutil
+
+    from galileo.library.core.reconcile import missing_ids, reconcile
+    from galileo.library.models import fitsFile
+
+    lost, moved, copied, remote = [
+        *write_light_frames(library.repo, 3), write_frame(library.repo, "remote.fits", "Light Frame", "M31", 60, 7)]
+    assert len(reconcile().added) == 4
+    ids = {Path(r.fitsFileName).name: r.fitsFileId for r in fitsFile.select()}
+    fitsFile.update(fitsFileLocation="on_master").where(fitsFile.fitsFileId == ids[remote.name]).execute()
+
+    parked = library.root / "parked.fits"
+    lost.rename(parked)
+    remote.unlink()
+    (library.repo / "sub").mkdir()
+    moved.rename(library.repo / "sub" / "renamed.fits")
+    shutil.copy2(copied, library.repo / "sub" / "again.fits")
+
+    report = reconcile()
+
+    assert fitsFile.select().count() == 4
+    assert missing_ids() == {ids[lost.name]} and len(report.missing) == 1
+    assert Path(fitsFile.get_by_id(ids[moved.name]).fitsFileName).name == "renamed.fits"
+    assert Path(fitsFile.get_by_id(ids[copied.name]).fitsFileName).name == copied.name
+    assert [c for c in report.conflicts if "again.fits" in c]
+
+    parked.rename(lost)
+    reconcile()
+    assert missing_ids() == set()
+
+
+@pytest.mark.requirement("TC-LIB-360")
+@pytest.mark.priority("MVP")
+def test_tc_lib_360_masters_with_the_same_settings_stay_separate(library):
+    """LIB-360: a second master for the same camera, exposure and binning does not take over the first's record."""
+    from galileo.library.core.reconcile import reconcile
+    from galileo.library.models import Masters
+
+    (library.repo / "Masters").mkdir()
+    first = write_frame(library.repo / "Masters", "dark_one.fits", "Master Dark", "Dark", 60, 1)
+    reconcile()
+    second = write_frame(library.repo / "Masters", "dark_two.fits", "Master Dark", "Dark", 60, 2)
+    reconcile()
+
+    assert sorted(Path(m.master_path).name for m in Masters.select()) == [first.name, second.name]
+
+
+# ---------------------------------------------------------------------------
+# TC-LIB-370
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-LIB-370")
+@pytest.mark.priority("MVP")
+def test_tc_lib_370_update_library_migrates_an_old_catalog(library):
+    """LIB-370: the dry run changes nothing; the real run backs up the database, hides raw and deleted frames for the
+    right reason, moves them to Archive, drops the cal_ prefix, writes IDs, and then has nothing left to do."""
+    import numpy as np
+    from astropy.io import fits
+
+    from galileo.library.core.update_library import update_library
+    from galileo.library.models import fitsFile
+
+    raw = write_frame(library.repo, "m42.fits", "Light Frame", "M42", 60, 1)
+    cal = write_frame(library.repo, "cal_m42.fits", "Light Frame", "M42", 60, 2)
+    trash = write_frame(library.repo, "bad.fits", "Light Frame", "M42", 60, 3)
+
+    def add(key, path, **extra):
+        fitsFile.create(fitsFileId=key, fitsFileName=path.as_posix(), fitsFileType="LIGHT FRAME",
+                        fitsFileObject="M42", **extra)
+
+    add("raw", raw, fitsFileCalibrated=0, fitsFileHidden=False)
+    add("cal", cal, fitsFileCalibrated=1, fitsFileHidden=False, fitsFileOriginalFile=raw.as_posix())
+    add("bad", trash, fitsFileCalibrated=0, fitsFileHidden=True)           # soft-deleted before reasons
+    pixels = {p.name: fits.getdata(p).copy() for p in (raw, cal, trash)}
+
+    def snapshot():
+        return (sorted(p.relative_to(library.repo).as_posix() for p in library.repo.rglob("*") if p.is_file()),
+                sorted(fitsFile.select().tuples()), catalog_state()[2])
+
+    before = snapshot()
+    plan = update_library(dry_run=True)
+    assert plan.backup is None and len(plan.moved) == 2 and len(plan.renamed) == 1 and len(plan.stamped) == 3
+    assert snapshot() == before
+
+    report = update_library(dry_run=False)
+
+    assert Path(report.backup).exists() and not report.problems, report.details()
+    rows = {r.fitsFileId: r for r in fitsFile.select()}
+    assert (rows["raw"].fitsFileHiddenReason, rows["bad"].fitsFileHiddenReason) == ("calibrated", "user")
+    assert not rows["cal"].fitsFileHidden
+    assert Path(rows["cal"].fitsFileName) == library.repo / "m42.fits"
+    assert Path(rows["raw"].fitsFileName) == library.repo / "Archive" / "m42.fits"
+    assert Path(rows["bad"].fitsFileName) == library.repo / "Archive" / "bad.fits"
+    for key, name in (("raw", "m42.fits"), ("cal", "cal_m42.fits"), ("bad", "bad.fits")):
+        assert np.array_equal(fits.getdata(rows[key].fitsFileName), pixels[name])
+        assert fits.getheader(rows[key].fitsFileName)["GALUID"] == key
+    assert ("cal", "raw", "calibrated_from") in catalog_state()[2]
+
+    again = update_library(dry_run=True)
+    assert again.changes == 0, again.details()

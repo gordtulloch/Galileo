@@ -42,6 +42,19 @@ def calibration_source(frame) -> str | None:
     return frame.fitsFileOriginalFile or None
 
 
+def masters_named_in(header) -> list[tuple[str, str]]:
+    """``(ID, path)`` of the cataloged masters a calibrated frame's header says were applied to it. The header is
+    what a lost database is rebuilt from, so it is also what the catalog records."""
+    from galileo.library.models.masters import Masters
+
+    names = {os.path.basename(str(header[card]).replace("\\", "/"))
+             for card in ("BIASREF", "DARKREF", "FLATREF", "FDARKREF") if header.get(card)}
+    if not names:
+        return []
+    return [(m.galuid, m.master_path) for m in Masters.select()
+            if m.galuid and m.master_path and os.path.basename(m.master_path.replace("\\", "/")) in names]
+
+
 def rename_result(old_id: str, new_id: str) -> None:
     """Give the links of *old_id* to *new_id*, replacing any it had (a recreated master keeps its identity)."""
     relations = [r.relation for r in sourceFiles.select(sourceFiles.relation).where(

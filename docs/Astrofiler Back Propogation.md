@@ -11,6 +11,15 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-27 — Reconciling Regenerate, Recover Catalog, Update Library — Status: Pending
+
+- New `library/core/reconcile.py`, `library/core/update_library.py`, `library/models/missing_file.py`, migration
+  `051_add_missing_files.py`; Images gets Update Library and Recover Catalog; `commands/sync_repo` uses `reconcile`.
+- Fixes worth taking on their own: `_register_master_file` must identify a master by ID, content or path, never
+  `find_matching_master`; `MasterFrameManager.masters_dir` must follow the configured repository; calibrated
+  frames must store the same hash (SHA-256) as other frames.
+- `lineage.masters_named_in` records only the masters a calibrated header says were applied.
+
 ## 2026-12-27 — Hidden frames move to Archive; calibrated frames keep the name — Status: Pending
 
 - New `library/core/archive.py` (journalled moves, hide, restore), `library/models/file_move.py`, migration

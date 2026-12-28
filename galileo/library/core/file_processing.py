@@ -7,6 +7,7 @@ This module handles FITS file registration, header processing, hash calculation,
 compression, and database operations for importing astronomical images.
 """
 
+import hashlib
 import os
 from pathlib import Path
 import logging
@@ -43,6 +44,19 @@ from .services.file_hash_calculator import get_file_hash_calculator
 from .compress_files import get_fits_compressor
 
 logger = logging.getLogger(__name__)
+
+
+def _path_key(path) -> str:
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def file_md5(path) -> str:
+    """The content hash ``Masters.hash_value`` holds."""
+    digest = hashlib.md5(usedforsecurity=False)
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 class FileProcessor:
@@ -351,23 +365,18 @@ class FileProcessor:
                 except ValueError:
                     file_count = 0
 
-            # Check if this master already exists
-            existing_master = Masters.find_matching_master(
-                session_data['telescope'],
-                session_data['instrument'],
-                master_type,
-                **{k: v for k, v in session_data.items()
-                   if k not in ['telescope', 'instrument', 'session_id'] and v}
-            )
-
-            if existing_master:
-                logger.info(f"Master {master_type} already exists in database: {existing_master.master_id}")
-                # Update path if different
-                if existing_master.master_path != file_path:
-                    existing_master.master_path = file_path
-                    existing_master.save()
+            # The same file already registered? Matched by identity, never by camera settings: two masters
+            # for one camera, exposure and binning are two masters (LIB-360).
+            known = self._known_master(str(file_path), hdr)
+            if known is not None:
+                same_path = _path_key(known.master_path) == _path_key(file_path)
+                if not same_path and os.path.exists(known.master_path):
+                    logger.warning(f"Duplicate master: {file_path} is a copy of {known.master_path}")
+                elif not same_path:
+                    known.master_path = str(file_path)
+                    known.save()
                     logger.info(f"Updated master path: {file_path}")
-                return existing_master.master_id
+                return known.master_id
 
             # Create new master record
             master_uid = galuid.read(hdr)
@@ -410,6 +419,20 @@ class FileProcessor:
                 file_path=file_path,
                 error_code="MASTER_REGISTER_ERROR"
             ) from e
+
+    @staticmethod
+    def _known_master(path: str, hdr):
+        """The master record for the file at *path*: by its ID, its content, then its path."""
+        from ..models import Masters
+
+        uid = galuid.read(hdr)
+        master = Masters.get_or_none(Masters.galuid == uid) if uid else None
+        if master is None and os.path.exists(path):
+            master = Masters.get_or_none(Masters.hash_value == file_md5(path))
+        if master is None:
+            key = _path_key(path)
+            master = next((m for m in Masters.select() if m.master_path and _path_key(m.master_path) == key), None)
+        return master
 
     def _determine_master_type(self, file_path, hdr):
         """
@@ -471,6 +494,43 @@ class FileProcessor:
             return 'flat'
 
         return None
+
+    def describe(self, hdr: Any, path, file_hash: str, precalibrated: bool = False) -> tuple[dict, bool]:
+        """The columns the header and file at *path* give a frame, and whether it arrived calibrated."""
+        image_type = str(hdr.get("IMAGETYP") or "")
+        telescope = hdr.get("TELESCOP", "Unknown")
+
+        # iTelescope delivers calibrated frames, and so do frames downloaded from a Seestar
+        # (*precalibrated*, set by the download paths). Seestar frames captured as BLOBs are raw.
+        is_precalibrated = False
+        if telescope and "itelescope" in telescope.lower():
+            is_precalibrated = True
+            logger.debug(f"Marking file as pre-calibrated from iTelescope: {telescope}")
+        elif precalibrated:
+            is_precalibrated = True
+            logger.debug(f"Marking file as pre-calibrated (downloaded from a Seestar): {path}")
+        elif hdr.get("DARKMAST"):
+            is_precalibrated = True      # its dark is already off; calibrating would take it off twice
+            logger.debug(f"Marking file as pre-calibrated (dark already subtracted): {path}")
+        if str(hdr.get("CALIBRAT", "")).strip().upper() in ("TRUE", "T", "1"):
+            is_precalibrated = True      # the file itself says it has been calibrated
+
+        described = {
+            "fitsFileDate": hdr.get("DATE-OBS"),
+            "fitsFileType": image_type.upper(),
+            # Use image type as object for calibration frames
+            "fitsFileObject": hdr["OBJECT"] if hdr.get("OBJECT") else image_type,
+            "fitsFileExpTime": hdr.get("EXPTIME", hdr.get("EXPOSURE")),
+            "fitsFileXBinning": hdr.get("XBINNING", 1),
+            "fitsFileYBinning": hdr.get("YBINNING", 1),
+            "fitsFileCCDTemp": hdr.get("CCD-TEMP", 0),
+            "fitsFileTelescop": telescope,
+            "fitsFileInstrument": hdr.get("INSTRUME", "Unknown"),
+            "fitsFileFilter": hdr.get("FILTER", None),
+            "fitsFileHash": file_hash,
+            **self._header_extras(hdr, path),
+        }
+        return described, is_precalibrated
 
     def submitFileToDB(self, fileName: str, hdr: Any, fileHash: str | None = None,
                        precalibrated: bool = False, refresh: bool = False) -> str | None:
@@ -562,41 +622,7 @@ class FileProcessor:
                     file_path=fileName
                 )
 
-            # Get telescope and instrument
-            telescope = hdr.get("TELESCOP", "Unknown")
-            instrument = hdr.get("INSTRUME", "Unknown")
-
-            # iTelescope delivers calibrated frames, and so do frames downloaded from a Seestar
-            # (*precalibrated*, set by the download paths). Seestar frames captured as BLOBs are raw.
-            is_precalibrated = False
-            if telescope and "itelescope" in telescope.lower():
-                is_precalibrated = True
-                logger.debug(f"Marking file as pre-calibrated from iTelescope: {telescope}")
-            elif precalibrated:
-                is_precalibrated = True
-                logger.debug(f"Marking file as pre-calibrated (downloaded from a Seestar): {fileName}")
-            elif hdr.get("DARKMAST"):
-                is_precalibrated = True      # its dark is already off; calibrating would take it off twice
-                logger.debug(f"Marking file as pre-calibrated (dark already subtracted): {fileName}")
-
-            described = {
-                "fitsFileDate": date_obs,
-                "fitsFileType": image_type.upper(),
-                # Use image type as object for calibration frames
-                "fitsFileObject": hdr["OBJECT"] if hdr.get("OBJECT") else image_type,
-                "fitsFileExpTime": exposure,
-                "fitsFileXBinning": hdr.get("XBINNING", 1),
-                "fitsFileYBinning": hdr.get("YBINNING", 1),
-                "fitsFileCCDTemp": hdr.get("CCD-TEMP", 0),
-                "fitsFileTelescop": telescope,
-                "fitsFileInstrument": instrument,
-                "fitsFileFilter": hdr.get("FILTER", None),
-                "fitsFileHash": fileHash,
-                **self._header_extras(hdr, fileName),
-            }
-
-            if str(hdr.get("CALIBRAT", "")).strip().upper() in ("TRUE", "T", "1"):
-                is_precalibrated = True      # the file itself says it has been calibrated
+            described, is_precalibrated = self.describe(hdr, fileName, fileHash, precalibrated)
 
             if known is not None:
                 for name, value in described.items():

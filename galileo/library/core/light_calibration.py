@@ -282,15 +282,6 @@ def _write_calibrated_frame(calibrated: np.ndarray, header: fits.Header, output_
     return stats
 
 
-def _file_md5(path: str) -> str | None:
-    try:
-        with open(path, "rb") as f:
-            return hashlib.md5(f.read(), usedforsecurity=False).hexdigest()
-    except OSError:
-        logger.warning("Failed to hash %s", path, exc_info=True)
-        return None
-
-
 def _save_with_retries(operation) -> None:
     """Run a catalog write in one transaction, retrying while the database is locked."""
     database = FitsFileModel._meta.database
@@ -310,16 +301,6 @@ _OWN_COLUMNS = frozenset({
     "fitsFileId", "fitsFileName", "fitsFileHash", "fitsFileOriginalHash", "fitsFileHidden", "fitsFileHiddenReason",
     "fitsFileCalibrated", "fitsFileCalibrationDate", "fitsFileCloudURL", "fitsFileOriginalFile",
     "fitsFileOriginalCloudURL", "fitsFileLocation", "fitsFileHolderNode", "fitsFileWCS", "fitsFileCompressed"})
-
-
-def _master_links(masters: dict[str, str | None]) -> list[tuple[str, str]]:
-    """``(ID, path)`` of each cataloged master among the paths that were applied."""
-    links = []
-    for path in filter(None, masters.values()):
-        master = Masters.get_or_none(Masters.master_path == path)
-        if master is not None and master.galuid:
-            links.append((master.galuid, path))
-    return links
 
 
 def _describe_output(output_path: str) -> dict:
@@ -350,7 +331,7 @@ def _recalibrated(record, made: str, output: str, masters: dict[str, str | None]
     """Put the redone file *made* in place of the calibrated frame *record*."""
     galuid.stamp(made, record.fitsFileId, lineage.source_ids(record.fitsFileId, CALIBRATED_FROM))
     described = _describe_output(made)
-    digest = _file_md5(made)
+    digest = lineage.file_sha256(made)
     os.replace(made, output)
 
     def write() -> None:
@@ -360,7 +341,7 @@ def _recalibrated(record, made: str, output: str, masters: dict[str, str | None]
         for column, value in described.items():
             setattr(record, column, value)
         record.save()
-        lineage.record(record.fitsFileId, CALIBRATED_WITH, _master_links(masters))
+        lineage.record(record.fitsFileId, CALIBRATED_WITH, lineage.masters_named_in(fits.getheader(output, 0)))
 
     _save_with_retries(write)
 
@@ -371,7 +352,7 @@ def _first_calibration(record, made: str, output: str, masters: dict[str, str | 
     result_id = galuid.new_id()
     lineage.stamp_frame(record)
     galuid.stamp(made, result_id, [record.fitsFileId])
-    digest = _file_md5(made)
+    digest = lineage.file_sha256(made)
     described = _describe_output(made)
 
     source = os.path.abspath(record.fitsFileName)
@@ -394,7 +375,7 @@ def _first_calibration(record, made: str, output: str, masters: dict[str, str | 
                 fitsFileCalibrationDate=datetime.now(UTC).replace(tzinfo=None),
                 fitsFileOriginalCloudURL=record.fitsFileCloudURL)
             lineage.record(result_id, CALIBRATED_FROM, [(record.fitsFileId, output)])
-            lineage.record(result_id, CALIBRATED_WITH, _master_links(masters))
+            lineage.record(result_id, CALIBRATED_WITH, lineage.masters_named_in(fits.getheader(output, 0)))
 
         move.commit(write)
     return output

@@ -46,6 +46,7 @@ from datetime import datetime
 
 
 from galileo.library.core import fitsProcessing
+from galileo.library.core.reconcile import reconcile
 from galileo.library.database import setup_database
 
 from galileo.commands._common import get_log_path, load_config
@@ -139,39 +140,16 @@ Examples:
         if args.repo:
             processor.repoFolder = repo_folder
 
-        # Process files - scan the repository folder instead of source folder
         logger.info("Starting repository sync...")
+        report = reconcile(processor.file_processor)
 
-        result = processor.registerFitsImages(
-            moveFiles=False,  # Never move files during sync
-            progress_callback=None,  # Disabled for non-interactive use
-            source_folder=repo_folder,  # Use repository folder as source
-            refresh=True
-        )
-
-        # Handle the new tuple return format (registered_files, duplicate_count)
-        if isinstance(result, tuple):
-            registered_files, duplicate_count = result
-        else:
-            # Backward compatibility for old return format
-            registered_files = result
-            duplicate_count = 0
-
-        # Report results
-        logger.info("=== Repository Sync Complete ===")
-        logger.info(f"Files synchronized: {len(registered_files)}")
-        if duplicate_count > 0:
-            logger.info(f"Duplicate files skipped: {duplicate_count}")
-
-        if len(registered_files) == 0:
-            if duplicate_count > 0:
-                logger.warning(f"No new FITS/XISF files synchronized! {duplicate_count} duplicate files were skipped.")
-            else:
-                logger.warning("No FITS or XISF files found to synchronize!")
+        logger.info("=== Repository Sync Complete ===\n%s", report.summary())
+        if report.details():
+            logger.info(report.details())
+        if not report.scanned:
+            logger.warning("No FITS or XISF files found to synchronize!")
             return 1
-        else:
-            logger.info("Repository sync completed successfully!")
-            return 0
+        return 0
 
     except KeyboardInterrupt:
         logger.info("Operation cancelled by user (Ctrl+C)")

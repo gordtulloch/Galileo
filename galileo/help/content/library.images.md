@@ -9,9 +9,17 @@ Select several frames with **Shift**-click (a range) or **Ctrl**-click (individu
 
 ## Regenerate
 
-Brings the Library database up to date with the files already in your repository. It adds new files and updates those that have changed or moved. It removes no records, so hidden frames stay hidden and notes and sessions are kept; if a recorded file can no longer be found, you are told how many. The repository's `Archive` folder is not scanned. It does *not* move or rename any file. You are asked to confirm first. To remove the record of a frame you no longer want, use **Hard Delete**.
+Brings the Library database up to date with the files already in your repository. Each file is matched to its record by the ID in its header, then by its content, then by where it was. New files are added; changed and moved files are updated. No record is removed, so hidden frames stay hidden and notes and sessions are kept. A recorded file that cannot be found is marked **Missing** in the **Local** column until a later scan finds it. A copy of a file that is already cataloged is not added twice. The repository's `Archive` folder is not scanned, and no file is moved or renamed. You are asked to confirm first, and a report lists what was added, updated, moved, missing and conflicting (**Show Details** names the files). To remove the record of a frame you no longer want, use **Hard Delete**.
 
 Each file Galileo catalogs is given a permanent ID in its header (`GALUID`), which it keeps if you rename or move it. Only the header changes, never the image. A read-only file is cataloged without one.
+
+## Update Library
+
+Brings a Library made by an earlier version up to date. It first shows what would change and asks before doing it: raw frames that have calibrated copies are hidden, the links between results and their source frames are recorded, files are given their ID, hidden files are moved to the `Archive` folder, and `cal_` files get their plain names. The database is backed up first, and no file is deleted. Run it again at any time; if there is nothing to do, it says so.
+
+## Recover Catalog
+
+For when the database has been lost or replaced. It does what **Regenerate** does and also adds every file under `Archive` as a hidden frame, reading calibration state and the links between frames back from the files. Notes, quality measurements and cloud addresses are only in the database, so keep a backup of it.
 
 ## Load New
 

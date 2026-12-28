@@ -117,6 +117,18 @@ class ImagesWidget(QWidget):
         self.regenerate_button.setToolTip("Regenerate repository database from existing files")
         self.regenerate_button.clicked.connect(self.sync_repo)
 
+        self.update_library_button = QPushButton("Update Library")
+        self.update_library_button.setMaximumHeight(28)
+        self.update_library_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
+        self.update_library_button.setToolTip("Bring a library from an earlier version up to date")
+        self.update_library_button.clicked.connect(self.update_library)
+
+        self.recover_button = QPushButton("Recover Catalog")
+        self.recover_button.setMaximumHeight(28)
+        self.recover_button.setStyleSheet(f"QPushButton {{ font-size: {fonts.px(10)}px; }}")
+        self.recover_button.setToolTip("Rebuild a lost database from the files, including hidden ones")
+        self.recover_button.clicked.connect(self.recover_catalog)
+
         # Add load new button after regenerate
         self.load_new_button = QPushButton("Load New")
         self.load_new_button.setMaximumHeight(28)
@@ -166,6 +178,8 @@ class ImagesWidget(QWidget):
 
         controls_layout.addWidget(self.regenerate_button)
         controls_layout.addWidget(self.load_new_button)
+        controls_layout.addWidget(self.update_library_button)
+        controls_layout.addWidget(self.recover_button)
         controls_layout.addWidget(self.download_button)
         controls_layout.addGroup(search_label, self.search_input)
         controls_layout.addWidget(self.search_button)
@@ -315,6 +329,9 @@ class ImagesWidget(QWidget):
 
     def _populate_tree(self, sort_method, groups):
         """Build the tree items from ``_query_groups`` output (UI thread)."""
+        from galileo.library.core.reconcile import missing_ids
+
+        missing = missing_ids()
         self.file_tree.setUpdatesEnabled(False)
         try:
             for heading, rows in groups:
@@ -340,6 +357,10 @@ class ImagesWidget(QWidget):
                     if filename and location == "on_master":              # LIB-220: only the catalog row is here
                         child.setIcon(8, self.master_icon)
                         child.setToolTip(8, f"On the Master: {os.path.basename(filename)} (right-click to Retrieve)")
+                        child.setText(10, filename)
+                    elif filename and frame_id in missing:                # LIB-360: not found by the last scan
+                        child.setText(8, "Missing")
+                        child.setToolTip(8, f"Not found by the last scan: {filename}")
                         child.setText(10, filename)
                     elif filename:
                         child.setIcon(8, self.local_icon)
@@ -949,176 +970,99 @@ class ImagesWidget(QWidget):
             QMessageBox.critical(self, "Error", f"An error occurred while loading the repository:\n{e!s}")
 
     def sync_repo(self):
-        """Sync the repository by running registerFitsImages with moveFiles=False."""
+        """Regenerate: match every file in the repository to its record, without removing any (LIB-360)."""
+        if not self._confirm("Regenerate",
+                             "This brings the Library up to date with the files in your repository.\n\n"
+                             "• Every folder except Archive is scanned\n"
+                             "• New files are added; changed and moved files are updated\n"
+                             "• No record is removed, so hidden frames, notes and sessions are kept\n"
+                             "• A recorded file that cannot be found is marked Missing\n"
+                             "• No file is moved or renamed\n\n"
+                             "Do you want to continue?"):
+            return
+        from galileo.library.core.reconcile import reconcile
+
+        report = self._run_with_progress("Regenerate", "Scanning", lambda progress: reconcile(progress=progress))
+        if report is not None:
+            self._show_report("Regenerate", report)
+            self.load_fits_data()
+
+    def recover_catalog(self):
+        """Rebuild a lost database from the files, including the hidden ones under Archive (LIB-360)."""
+        if not self._confirm("Recover Catalog",
+                             "Use this when the Library database has been lost or replaced.\n\n"
+                             "It does what Regenerate does, and also adds every file under Archive as a hidden "
+                             "frame. Calibration state, the links between frames and hidden state are read back "
+                             "from the files. Notes, quality measurements and cloud addresses cannot be recovered."
+                             "\n\nNo file is moved or renamed. Do you want to continue?"):
+            return
+        from galileo.library.core.reconcile import recover_catalog
+
+        report = self._run_with_progress("Recover Catalog", "Recovering",
+                                         lambda progress: recover_catalog(progress=progress))
+        if report is not None:
+            self._show_report("Recover Catalog", report)
+            self.load_fits_data()
+
+    def update_library(self):
+        """Bring a catalog from an earlier version into line: show what would change, then do it (LIB-370)."""
+        from galileo.library.core.update_library import update_library
+
+        plan = self._run_with_progress("Update Library", "Checking",
+                                       lambda progress: update_library(dry_run=True, progress=progress))
+        if plan is None:
+            return
+        if not plan.changes:
+            QMessageBox.information(self, "Update Library", "The Library is up to date. Nothing needs to change.")
+            return
+        box = QMessageBox(QMessageBox.Question, "Update Library",
+                          f"{plan.summary()}\n\nThe database is backed up first. Files are moved and renamed, "
+                          "never deleted. Do you want to continue?", QMessageBox.Ok | QMessageBox.Cancel, self)
+        box.setDefaultButton(QMessageBox.Cancel)
+        box.setDetailedText(plan.details())
+        if box.exec() != QMessageBox.Ok:
+            return
+        report = self._run_with_progress("Update Library", "Updating",
+                                         lambda progress: update_library(dry_run=False, progress=progress))
+        if report is not None:
+            self._show_report("Update Library", report)
+            self.load_fits_data()
+
+    def _confirm(self, title, text) -> bool:
+        return QMessageBox.question(self, title, text, QMessageBox.Ok | QMessageBox.Cancel,
+                                    QMessageBox.Cancel) == QMessageBox.Ok
+
+    def _run_with_progress(self, title, verb, work):
+        """Run *work(progress)* behind a cancellable progress dialog; its report, or None if it failed."""
+        dialog = QProgressDialog(f"{verb}...", "Cancel", 0, 100, self)
+        dialog.setWindowTitle(title)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(0)
+        dialog.show()
+
+        def progress(current, total, filename):
+            if dialog.wasCanceled():
+                return False
+            dialog.setValue(int(current / total * 100) if total else 0)
+            dialog.setLabelText(f"{verb} {current}/{total}: {os.path.basename(filename)}")
+            QApplication.processEvents()
+            return not dialog.wasCanceled()
+
         try:
-            from galileo.library.core import fitsProcessing
-
-            # Show information dialog first
-            info_msg = ("This function will synchronize the repository database with existing files.\n\n"
-                       "This operation will:\n"
-                       "• Scan your repository directory for FITS files, except the Archive folder\n"
-                       "• Add files that are new and update those that have changed or moved\n"
-                       "• Keep every existing record, including hidden frames, notes and sessions\n"
-                       "• Will NOT move or rename any files\n\n"
-                       "Do you want to continue?")
-
-            reply = QMessageBox.question(
-                self,
-                "Sync Repository",
-                info_msg,
-                QMessageBox.Ok | QMessageBox.Cancel,
-                QMessageBox.Cancel
-            )
-
-            if reply != QMessageBox.Ok:
-                return
-
-            progress_dialog = None
-            was_cancelled = False
-
-            # Create progress dialog
-            progress_dialog = QProgressDialog("Initializing...", "Cancel", 0, 100, self)
-            progress_dialog.setWindowTitle("Synchronizing Repository")
-            progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
-            progress_dialog.setMinimumDuration(0)  # Show immediately
-            progress_dialog.show()
-
-            def update_progress(current, total, filename):
-                """Progress callback function"""
-                nonlocal was_cancelled
-
-                # Don't check cancellation if already cancelled
-                if was_cancelled:
-                    return False
-
-                # Check if dialog was cancelled before updating
-                if progress_dialog and progress_dialog.wasCanceled():
-                    was_cancelled = True
-                    return False  # Signal to stop processing
-
-                progress = int((current / total) * 100) if total > 0 else 0
-                progress_dialog.setValue(progress)
-                progress_dialog.setLabelText(f"Syncing {current}/{total}: {os.path.basename(filename)}")
-                QApplication.processEvents()  # Keep UI responsive
-
-                # Check again after processing events
-                if progress_dialog and progress_dialog.wasCanceled():
-                    was_cancelled = True
-                    return False
-
-                return True  # Continue processing
-
-            # Create and run the FITS processing
-            fits_processor = fitsProcessing()
-
-            master_ids = []
-
-            # Register any existing master calibration frames in the repository folder (silent)
-            try:
-                if progress_dialog:
-                    progress_dialog.setLabelText("Registering master calibration frames...")
-                    progress_dialog.setRange(0, 0)
-                    progress_dialog.setValue(0)
-                    QApplication.processEvents()
-
-                def update_master_progress(_current, _total, filename):
-                    nonlocal was_cancelled
-                    try:
-                        if was_cancelled:
-                            return False
-                        if progress_dialog and progress_dialog.wasCanceled():
-                            was_cancelled = True
-                            return False
-                        if progress_dialog:
-                            progress_dialog.setLabelText(f"Registering master: {os.path.basename(filename)}")
-                            QApplication.processEvents()
-                            if progress_dialog.wasCanceled():
-                                was_cancelled = True
-                                return False
-                        return True
-                    except Exception:
-                        return True
-
-                master_ids = fits_processor.registerMasters(
-                    progress_callback=update_master_progress,
-                    # Masters live in the repository's Masters folder; don't open every image's header to find them
-                    source_folder=os.path.join(fits_processor.repoFolder, "Masters"),
-                    precount=False,
-                )
-
-                if was_cancelled:
-                    if progress_dialog:
-                        progress_dialog.close()
-                    QMessageBox.information(self, "Cancelled", "Repository synchronization was cancelled by user.")
-                    logger.info("Repository synchronization was cancelled by user during master registration")
-                    return
-
-                if progress_dialog:
-                    progress_dialog.setRange(0, 100)
-                    progress_dialog.setValue(0)
-                    progress_dialog.setLabelText("Syncing repository FITS files...")
-                    QApplication.processEvents()
-            except Exception as e:
-                logger.debug(f"registerMasters (Regenerate) failed or skipped: {e}")
-
-            # For regeneration, scan the repository folder instead of the source folder
-            result = fits_processor.registerFitsImages(
-                moveFiles=False,
-                progress_callback=update_progress,
-                source_folder=fits_processor.repoFolder,
-                refresh=True
-            )
-
-            # Handle the new tuple return format (registered_files, duplicate_count)
-            if isinstance(result, tuple):
-                registered_files, duplicate_count = result
-            else:
-                # Backward compatibility for old return format
-                registered_files = result
-                duplicate_count = 0
-
-            # Close progress dialog
-            if progress_dialog:
-                progress_dialog.close()
-
-            missing = fits_processor.missingFiles()
-            missing_note = (f"\n\n{missing} catalogued file(s) could not be found. Their records have been kept."
-                            if missing else "")
-            if missing:
-                logger.warning("%d catalogued file(s) were not found on disk; their records were kept", missing)
-
-            # Check if operation was cancelled or completed normally
-            if was_cancelled:
-                QMessageBox.information(self, "Cancelled", "Repository synchronization was cancelled by user.")
-                logger.info("Repository synchronization was cancelled by user")
-            elif len(registered_files) == 0:
-                if duplicate_count > 0:
-                    QMessageBox.information(self, "No New Files", f"No new FITS files were processed. {duplicate_count} duplicate files were skipped.")
-                else:
-                    if master_ids:
-                        QMessageBox.information(
-                            self,
-                            "No FITS Images",
-                            f"No FITS images found to process in the repository directory. Registered/updated {len(master_ids)} master files."
-                        )
-                    else:
-                        QMessageBox.information(self, "No Files", "No FITS files found to process in the repository directory.")
-                logger.info("No FITS files found to process")
-            else:
-                if duplicate_count > 0:
-                    QMessageBox.information(self, "Success", f"Repository synchronization completed successfully! Processed {len(registered_files)} files, skipped {duplicate_count} duplicates.{missing_note}")
-                else:
-                    QMessageBox.information(self, "Success", f"Repository synchronization completed successfully! Processed {len(registered_files)} files.{missing_note}")
-                self.load_fits_data()  # Refresh the display
-                logger.info("Repository synchronization completed successfully")
-
-        except ImportError:
-            QMessageBox.warning(self, "Error", "Could not import core module. Please check your installation.")
+            return work(progress)
         except Exception as e:
-            if progress_dialog:
-                progress_dialog.close()
-            logger.exception("Error in sync_repo")
-            QMessageBox.critical(self, "Error", f"An error occurred while synchronizing the repository:\n{e!s}")
+            logger.exception("Error in %s", title)
+            QMessageBox.critical(self, "Error", f"{title} failed:\n{e!s}")
+            return None
+        finally:
+            dialog.close()
+
+    def _show_report(self, title, report):
+        heading = f"{title} was cancelled before it finished." if report.cancelled else f"{title} has finished."
+        box = QMessageBox(QMessageBox.Information, title, f"{heading}\n\n{report.summary()}", QMessageBox.Ok, self)
+        if report.details():
+            box.setDetailedText(report.details())
+        box.exec()
 
     def clear_files(self):
         """Clear the file tree and delete all records from the database."""

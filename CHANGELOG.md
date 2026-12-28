@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`scripts/clean_sim_images.py` removes simulator images from the Library**: files, catalog records, simulator masters and the sessions left empty. It only lists them unless run with `--apply`, and backs up the database first. A developer tool; no change to the application.
+- **Update Library on Library > Images** (`LIB-370`): brings a library from an earlier version into line. It first shows what would change, backs up the database, then hides raw frames that have calibrated copies (the cause of doubled session counts), moves hidden files to `Archive`, gives `cal_` files their plain names and writes each file's ID.
+- **Recover Catalog on Library > Images** (`LIB-360`): rebuilds a lost database from the files, including hidden frames under `Archive` and which frames each result was made from.
+- **The wiki now walks through setting up a Pier, with and without the INDI Server plugin.** Getting Started has the setup order, AutoConfigure and a checklist of what to do after it (camera details, Optics, guiding, safety, Library); the INDI Server article explains how the plugin, the Control Panel and the Equipment pages relate, and gives the workflow from install to a connected Pier. Documentation only.
 - **The wiki's Imaging article now explains how to stretch an image**: the quick slider, setting the points by hand, colour frames, reading the histogram for exposure, and Set Stretch in the Library. The control-by-control reference stays in the built-in help.
 - **Restore on Library > Images** (`LIB-350`): right-click a hidden frame to show it again and move it back.
 - **Every file in the Library now has a permanent ID in its header** (`LIB-340`), and calibrated frames and masters record which frames they were made from, both in their headers and in a new `sourceFiles` table. Adding the ID rewrites the file's header once (never the image); it is done on a copy that is checked before it replaces the original. **Recreate Master** now finds its frames by these links. Files already cataloged get their ID when they are next calibrated or stacked.
@@ -27,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Regenerate matches files to records instead of re-adding them** (`LIB-360`). It follows renamed and moved files, ignores extra copies, marks files it cannot find as **Missing** without removing their records, and reports what it added, updated, moved, missed and could not reconcile. `galileo-sync-repo` does the same.
 - **Hidden frames are moved to the repository's `Archive` folder** (`LIB-350`), whether you deleted them, calibration replaced them or a master holds them. The files are not rewritten. Moves never overwrite, and one interrupted part-way is undone the next time Galileo starts.
 - **Calibrated frames keep their original file name** instead of gaining `cal_`; the original is in `Archive`. Scripts that look for `cal_` files will not find new ones. Frames calibrated earlier are not renamed.
 - **`PROC-110` is narrowed:** an original's pixels and capture headers are never changed, but Galileo writes its permanent ID into the header once, when the file is cataloged.
@@ -60,6 +65,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A second master with the same camera, exposure and binning no longer takes over the first one's record** (`LIB-360`).
+- **Masters are created in the repository that is configured now.** After changing the repository folder they went on being written to the old one until Galileo was restarted.
+- **Calibrated frames are no longer seen as changed by every rescan**: their content hash was stored in a different format from other frames'.
 - **Gain, offset and observer were never read into the Library** although sessions are grouped by gain and offset. New files record them, and **Regenerate** fills them in for files already cataloged.
 - **Session frame counts no longer include hidden frames** (`LIB-320`), so a calibrated session is not counted twice. A session whose frames are all hidden shows `0 (+n hidden)`. Session file lists and check-out leave hidden lights out too.
 - **Regenerate no longer empties the catalog** (`LIB-330`). It used to delete every record and rescan, which brought hidden frames back, lost notes and links to original frames, and dropped frames held only on the Master. It now adds new files, updates changed and moved ones, keeps every record, says how many files it could not find, and does not scan the repository's `Archive` folder. `galileo-sync-repo --clear` is ignored with a warning.

@@ -1,6 +1,6 @@
 # Calibration Update: plan
 
-**Status:** phases 1 to 3 implemented on 2026-12-27 (`LIB-320` to `LIB-350`); phases 4 and 5 are a proposal.
+**Status:** phases 1 to 4 implemented on 2026-12-27 (`LIB-320` to `LIB-370`); phase 5 is a proposal.
 
 As built: hidden state is **not** written into any header (decided 2026-12-27), so hiding and restoring never rewrite a file; an occupied `Archive` destination gets a numbered name instead of stopping the operation; and frames held On Master are marked hidden without being moved.
 **Scope:** how the Library records calibrated frames, masters and their source frames; where those files live; and how Regenerate rebuilds the catalog. Cloud sync is deferred from this release (`galileo/features.py`), so it is not part of this work; section 9 records what it will need.
@@ -183,6 +183,8 @@ A separate **Update Library** step does the file work, with a dry-run report fir
 **Decision needed (D2):** rename existing `cal_frame.fits` files to `frame.fits`? **Recommended: yes**, during step 5, so there is one naming rule. External scripts that look for `cal_` would break.
 
 **Regenerate must stay disabled until Update Library has run**, or the reconcile would see hidden files still outside `Archive`.
+
+As built: Regenerate is not disabled before Update Library has run. It removes nothing and leaves hidden frames hidden wherever their files are, and reports those outside `Archive`. The Missing mark is held in its own node-local table, so one computer's missing drive is not replicated to others. Sessions are not created by Regenerate; new frames are grouped from the Sessions screen as before.
 
 ## 6. Delivery in phases
 

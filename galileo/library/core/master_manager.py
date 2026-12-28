@@ -60,7 +60,11 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
     def __init__(self):
         """Initialize the master frame manager."""
         self.config = _get_config()
-        self.masters_dir = self._get_master_calibration_path()
+
+    @property
+    def masters_dir(self) -> str:
+        """The repository's Masters folder as configured now: this object outlives a change of repository."""
+        return self._get_master_calibration_path()
 
     def _get_master_calibration_path(self) -> str:
         """

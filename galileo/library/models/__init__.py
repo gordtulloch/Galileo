@@ -14,6 +14,7 @@ from galileo.library.models.autofocus_settings import AutofocusSettingsRecord
 from galileo.library.models.base import BaseModel, db
 from galileo.library.models.device_config import DeviceConfigRecord
 from galileo.library.models.file_move import fileMoves
+from galileo.library.models.missing_file import missingFiles
 from galileo.library.models.filter_offset import FilterOffsetRecord
 from galileo.library.models.fits_file import fitsFile
 from galileo.library.models.fits_session import fitsSession
@@ -54,5 +55,6 @@ __all__ = [
     "fileMoves",
     "fitsFile",
     "fitsSession",
+    "missingFiles",
     "sourceFiles",
 ]
