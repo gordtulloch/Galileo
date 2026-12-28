@@ -220,6 +220,12 @@ def test_tc_lib_060_stack_registers_dithered_frames(library, photometric, real_e
     processor, _ = ingest(library)
     processor.createLightSessions()
     fitsFile.update(fitsFileCalibrated=1).where(fitsFile.fitsFileType == "LIGHT FRAME").execute()   # as delivered
+    # The stars are checked where frame 0 has them, so make it the reference: without quality figures that is the
+    # first frame ingested, and the order a folder is listed in differs from one filesystem to another.
+    lights = fitsFile.fitsFileType == "LIGHT FRAME"
+    fitsFile.update(fitsFileAvgHFRArcsec=2.0).where(lights).execute()
+    first = fitsFile.fitsFileName.contains("-20260916220000-")
+    assert fitsFile.update(fitsFileAvgHFRArcsec=1.0).where(lights & first).execute() == 1
     sky = SimpleNamespace(session=fitsSession.get(fitsSession.fitsSessionObjectName == "M42"))
 
     data = fits.getdata(stack(sky, photometric=photometric)).astype(np.float64)
