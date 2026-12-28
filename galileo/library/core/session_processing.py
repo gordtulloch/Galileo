@@ -9,10 +9,10 @@ including creating light sessions, calibration sessions, and linking them togeth
 
 import functools
 import logging
-import threading
 import uuid
 from datetime import datetime, timedelta
 from peewee import IntegrityError
+from galileo.library.core.turn_lock import TurnLock
 
 from ..models.fits_file import fitsFile as FitsFileModel
 from ..models.fits_session import fitsSession as fitsSessionModel
@@ -29,14 +29,19 @@ def _same_or_unrecorded(field, value):
 
 
 #: The end of a session run and a queued stack both make sessions for the frames that have none (LIB-160).
-_session_lock = threading.RLock()
+_session_lock = TurnLock()
 
 
 def _one_at_a_time(method):
     @functools.wraps(method)
-    def locked(*args, **kwargs):
-        with _session_lock:
-            return method(*args, **kwargs)
+    def locked(self, progress_callback=None):
+        def waiting() -> bool:
+            # 0 of 0: the screens show the text without moving their bar. False from them is Cancel.
+            return progress_callback is None or progress_callback(
+                0, 0, "Waiting for another task to finish making sessions...") is not False
+
+        with _session_lock.turn(waiting) as mine:
+            return method(self, progress_callback) if mine else []
 
     return locked
 

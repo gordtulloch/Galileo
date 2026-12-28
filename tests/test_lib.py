@@ -3473,6 +3473,12 @@ def test_tc_lib_040_a_master_does_not_overwrite_another_sessions_master(library)
     assert again.master_path == first.master_path
     assert Masters.select().count() == 3
 
+    # The session that was given a numbered name is remade into that file, not into "(3)".
+    second_path = second.master_path
+    remade = make("other", "dark", min_files=2, frame_ids=ids)
+    assert Path(remade.master_path) == Path(second_path)
+    assert len(list(Path(second_path).parent.glob("*.fits"))) == 2
+
 
 @pytest.mark.requirement("TC-LIB-360")
 @pytest.mark.priority("MVP")
@@ -3532,3 +3538,84 @@ def test_tc_lib_130_a_changed_file_is_not_taken_as_already_backed_up(tmp_path, m
     assert objects["M42/frame.fits"] == b"raw" and objects[url.removeprefix("gs://b/")] == b"calibrated"
     assert gcs.check_file_exists_in_gcs(client, "b", "M42/frame.fits", str(frame))
     assert gcs.upload_file_to_backup("b", {}, str(frame), "M42/frame.fits")[2] == "File already exists in cloud"
+
+
+@pytest.mark.requirement("TC-LIB-350")
+@pytest.mark.priority("MVP")
+def test_tc_lib_350_a_run_that_does_not_redo_skips_a_frame_calibrated_while_it_waited(library):
+    """LIB-350: with replace off, a stale record of a frame calibrated meanwhile is left alone."""
+    from galileo.library.core.light_calibration import calibrate_catalogued_light
+    from galileo.library.models import fitsFile
+
+    path, _ = _light_in_repository(library)
+    dark = write_frame(library.root, "dark.fits", "Dark Frame", "Dark", 60, 5, level=100)
+    stale_one, stale_two = fitsFile.get(), fitsFile.get()
+
+    calibrate_catalogued_light(stale_one, {"dark": str(dark)})
+    once = path.read_bytes()
+    second = calibrate_catalogued_light(stale_two, {"dark": str(dark)}, redo=False)
+
+    assert second["success"] and second["skipped"]
+    assert path.read_bytes() == once
+
+
+@pytest.mark.requirement("TC-LIB-160")
+@pytest.mark.priority("MVP")
+def test_tc_lib_160_a_thread_waiting_for_a_library_lock_is_called_back_and_goes_next():
+    """LIB-160: the waiter keeps running, gets the next turn ahead of a holder that asks again, and can give up."""
+    import threading
+
+    from galileo.library.core.turn_lock import TurnLock
+
+    lock, held, let_go, order = TurnLock(), threading.Event(), threading.Event(), []
+
+    def batch():
+        with lock.turn():
+            held.set()
+            assert let_go.wait(10)
+        with lock.turn():                    # the next frame of the same batch
+            order.append("batch")
+
+    other = threading.Thread(target=batch)
+    other.start()
+    assert held.wait(10)
+
+    assert not lock.acquire(lambda: False), "a cancelled wait does not take the lock"
+
+    def pump():
+        let_go.set()
+
+    with lock.turn(pump) as mine:
+        assert mine
+        with lock.turn(pump):                # reentrant
+            order.append("waiter")
+    other.join(10)
+
+    assert order == ["waiter", "batch"]
+
+
+@pytest.mark.requirement("TC-LIB-360")
+@pytest.mark.priority("MVP")
+def test_tc_lib_360_recover_catalog_keeps_an_archived_raw_whose_id_a_processed_copy_carries(library):
+    """LIB-360: with the database gone, the processed copy and the hidden raw frame both get a record, once."""
+    from astropy.io import fits
+
+    from galileo.library.core import archive
+    from galileo.library.core.reconcile import reconcile, recover_catalog
+    from galileo.library.database import db, init_db
+    from galileo.library.models import fitsFile
+
+    path, _ = _light_in_repository(library)
+    reconcile()
+    archive.hide(fitsFile.get(), "user")
+    with fits.open(fitsFile.get().fitsFileName) as hdul:
+        fits.PrimaryHDU(hdul[0].data * 2, header=hdul[0].header).writeto(path.parent / "processed.fits")
+
+    db.close()
+    init_db(library.root / "rebuilt.db")
+    recover_catalog()
+    recover_catalog()
+
+    found = {Path(r.fitsFileName).name: bool(r.fitsFileHidden) for r in fitsFile.select()}
+    assert found == {"processed.fits": False, path.name: True}
+    assert fitsFile.select().count() == 2

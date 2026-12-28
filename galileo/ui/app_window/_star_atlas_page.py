@@ -428,7 +428,7 @@ class AppWindowStarAtlasPageMixin:
             def do_park() -> None:
                 adapter = (self._device_pages.get("mount") or {}).get("adapter")
                 if at_park and adapter is not None:
-                    unpark_in_background(self._window, adapter, report_park)    # the mount is waited for
+                    unpark_in_background(adapter, report_park)    # the mount is waited for
                 else:
                     report_park(mount_ops.unpark() if at_park else mount_ops.park())
 

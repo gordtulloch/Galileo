@@ -12,6 +12,7 @@ This module provides advanced master calibration frame operations including:
 """
 
 import os
+import re
 import logging
 import datetime
 from galileo.library.config import load_config as load_library_config
@@ -56,15 +57,27 @@ def _get_config():
 
 def _free_master_path(path: str, session_id: str) -> str:
     """*path*, unless a file there belongs to something else. Only *session_id*'s own master is written over: the
-    name has no gain or offset, so another session's master can have it."""
-    if not os.path.exists(path):
-        return path
-
+    name has no gain or offset, so another session's master can have it. A session that was given a numbered name
+    gets that file again."""
     def key(value: str) -> str:
         return os.path.normcase(os.path.abspath(value))
 
-    owners = {str(m.source_session_id) for m in Masters.select() if m.master_path and key(m.master_path) == key(path)}
-    return path if owners == {session_id} else archive.unused_path(path)
+    owners: dict[str, set[str]] = {}
+    for m in Masters.select():
+        if m.master_path:
+            owners.setdefault(key(m.master_path), set()).add(str(m.source_session_id))
+
+    stem, extension = os.path.splitext(key(path))
+    numbered = re.compile(re.escape(stem) + r"( \(\d+\))?" + re.escape(extension))
+    mine = sorted((found for found, sessions in owners.items()
+                   if sessions == {session_id} and numbered.fullmatch(found) and os.path.exists(found)),
+                  key=lambda found: (len(found), found))
+    if mine:
+        directory, name = os.path.split(path)
+        suffix = os.path.splitext(mine[0])[0][len(stem):]          # "" or " (n)"; keeps the name's own capitals
+        root, ending = os.path.splitext(name)
+        return os.path.join(directory, f"{root}{suffix}{ending}")
+    return archive.unused_path(path)
 
 
 class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):

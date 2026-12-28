@@ -259,3 +259,26 @@ def test_tc_dome_020_session_context_carries_dome_service(window):
     from galileo.ui.session_runner import build_session_context
     ctx = build_session_context(window)
     assert ctx.dome is dome and ctx.dome_service is not None
+
+
+@pytest.mark.requirement("TC-EQP-DOME-010")
+@pytest.mark.priority("P2")
+def test_tc_eqp_dome_010_quitting_waits_for_a_command_still_under_way(window):
+    """EQP-DOME-010: a background command is finished before Galileo exits, and its thread is not the window's."""
+    import threading
+
+    from galileo.ui.app_window._threads import calls_running, start_call, wait_for_calls
+
+    release, finished = threading.Event(), []
+
+    def command():
+        release.wait(10)
+        finished.append(True)
+
+    thread = start_call(command, lambda _result: None)
+    assert thread.parent() is None and calls_running()
+
+    wait_for_calls(release.set)
+
+    assert finished == [True] and not calls_running()
+    _until(window, lambda: True)

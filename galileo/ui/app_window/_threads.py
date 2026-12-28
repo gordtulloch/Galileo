@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
+from collections.abc import Callable
 
 from PySide6.QtCore import QObject as _QObject, Qt
 
@@ -357,13 +358,35 @@ class _CallThread(_QThreadBase):
         self.done.emit(self._call())
 
 
-def start_call(parent, call, done) -> _CallThread:
+#: Calls still running. The threads have no parent: a window destroyed with a running child thread aborts the process.
+_calls: set[_CallThread] = set()
+
+
+def start_call(call, done) -> _CallThread:
     """Run *call* on a worker thread and give what it returns to *done* on the UI thread."""
-    thread = _CallThread(call, parent)
+    thread = _CallThread(call)
     thread.done.connect(done, Qt.ConnectionType.QueuedConnection)
-    thread.finished.connect(thread.deleteLater)
+
+    def forget() -> None:
+        thread.wait()                    # "finished" is sent just before the thread has ended
+        _calls.discard(thread)
+
+    thread.finished.connect(forget, Qt.ConnectionType.QueuedConnection)
+    _calls.add(thread)
     thread.start()
     return thread
+
+
+def calls_running() -> bool:
+    return any(thread.isRunning() for thread in _calls)
+
+
+def wait_for_calls(pump: Callable[[], object] | None = None) -> None:
+    """Wait for every call to return, calling *pump* meanwhile. Each is bounded by its device's own time limit."""
+    for thread in list(_calls):
+        while not thread.wait(50):
+            if pump:
+                pump()
 
 
 #: Adapters with an unpark under way (by ``id``), so that no page starts a second one.
@@ -374,7 +397,7 @@ def is_unparking(adapter) -> bool:
     return id(adapter) in _unparking
 
 
-def unpark_in_background(parent, adapter, done) -> bool:
+def unpark_in_background(adapter, done) -> bool:
     """Unpark *adapter* without holding up the window: the mount is waited for, which can take a minute. *done* gets
     the ``MountOps`` outcome. False if it is already unparking."""
     from galileo.mount_ops import MountOps
@@ -388,7 +411,7 @@ def unpark_in_background(parent, adapter, done) -> bool:
         done(outcome)
 
     _unparking.add(key)
-    start_call(parent, lambda: MountOps(lambda: adapter, run=_run_mount_coro).unpark(), finished)
+    start_call(lambda: MountOps(lambda: adapter, run=_run_mount_coro).unpark(), finished)
     return True
 
 

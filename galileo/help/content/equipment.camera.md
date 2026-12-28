@@ -43,11 +43,11 @@ The offset the Imaging screen's Offset field is set to, under the same condition
 
 ## Cool on connect
 
-When ticked, the camera's cooler is switched on as soon as the camera connects (with **Connect**, at start-up, on a Pier switch, or from a remote client), so it can be cooling while you set up everything else. It cools to the **Cooling temperature** beside the box, and the Imaging screen's **Cooler on** box is ticked. The setting is saved as you tick it; ticking it does not start the cooler of a camera that is already connected. Unticked by default. A camera without a cooler stays connected and the log says cooling could not be started.
+When ticked, the camera's cooler is switched on as soon as the camera connects (with **Connect**, at start-up, on a Pier switch, or from a remote client), so it can be cooling while you set up everything else. It cools to the **Cooling temperature** beside the box, and **Cooler on** is ticked in the Imaging screen's **Cooling** window. The setting is saved as you tick it; ticking it does not start the cooler of a camera that is already connected. Unticked by default. A camera without a cooler stays connected and the log says cooling could not be started.
 
 ## Cooling temperature
 
-The sensor temperature, in °C, that **Cool on connect** cools to (-10 °C until you change it). It is the same value as the **Target** on the Imaging screen: change either and the other follows. It is saved when you leave the field; saving does not retarget a cooler that is already running.
+The sensor temperature, in °C, that **Cool on connect** cools to (-10 °C until you change it). It is the same value as the **Target** in the Imaging screen's **Cooling** window: change either and the other follows. It is saved when you leave the field; saving does not retarget a cooler that is already running.
 
 ## Download Info
 

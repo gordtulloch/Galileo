@@ -2036,7 +2036,7 @@ async def test_tc_eqp_cam_050_engine_connect_cools_and_survives_a_refusal(tmp_pa
 def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
     """EQP-CAM-050: the Camera page's checkbox is saved, and connecting ticks the Imaging page's Cooler on box."""
     from unittest.mock import AsyncMock, MagicMock
-    from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox
+    from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QLayout, QPushButton
     from galileo.observatory import get_device_config, save_device_config
     pier = window._current_pier
     save_device_config(pier, "camera", driver="Alpaca", server="", port=1)
@@ -2062,6 +2062,17 @@ def test_tc_eqp_cam_050_camera_toggle_saves_and_imaging_box_is_ticked(window):
     camera.set_cooler.assert_awaited_once_with(True)
     box = window._imaging_ui["cooler_check"]
     assert isinstance(box, QCheckBox) and box.isChecked()
+
+    # The controls are in their own window, opened by the button after Refocus.
+    dialog, button = window._imaging_ui["cooling_dialog"], window._imaging_ui["cooling_button"]
+    assert box.window() is dialog and not dialog.isVisible()
+    refocus = next(b for b in button.parentWidget().findChildren(QPushButton) if b.text() == "Refocus")
+    toolbar = next(lay for lay in button.parentWidget().findChildren(QLayout) if lay.indexOf(button) >= 0)
+    assert toolbar.indexOf(button) == toolbar.indexOf(refocus) + 1
+    button.click()
+    assert dialog.isVisible()
+    dialog.hide()
+    assert toolbar.indexOf(window._imaging_ui["mount_control_btn"]) == toolbar.indexOf(button) + 1
 
 
 @pytest.mark.requirement("TC-EQP-070")

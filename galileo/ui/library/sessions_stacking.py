@@ -167,7 +167,8 @@ class SessionsStackingMixin(_MixinBase):
                     progress.setValue(i)
                     QApplication.processEvents()
 
-                    outcome = self._calibrate_frame(light_file, masters, replace=replace, done=done)
+                    outcome = self._calibrate_frame(light_file, masters, replace=replace, done=done,
+                                                    cancelled=progress.wasCanceled)
                     calibrated_count += outcome == "calibrated"
                     skipped_count += outcome == "skipped"
                     error_count += outcome == "error"
@@ -229,8 +230,8 @@ class SessionsStackingMixin(_MixinBase):
             logger.exception("Error in calibrate_session")
             return {"error": str(e)}
 
-    def _calibrate_frame(self, light_file, masters, *, replace: bool, done: set[str]) -> str:
-        """Calibrate one light frame: ``"calibrated"``, ``"skipped"`` or ``"error"``."""
+    def _calibrate_frame(self, light_file, masters, *, replace: bool, done: set[str], cancelled=None) -> str:
+        """Calibrate one light frame: ``"calibrated"``, ``"skipped"``, ``"cancelled"`` or ``"error"``."""
         # A frame that arrived precalibrated names no original, so there is nothing to redo it from.
         redo = replace and calibration_source(light_file) and light_file.fitsFileName not in done
         if is_calibrated(light_file) and not redo:
@@ -243,7 +244,12 @@ class SessionsStackingMixin(_MixinBase):
             return "error"
 
         # The callback keeps the window alive if the frame has to wait for another processing job.
-        result = calibrate_catalogued_light(light_file, masters, lambda _message: QApplication.processEvents())
+        result = calibrate_catalogued_light(light_file, masters, lambda _message: QApplication.processEvents(),
+                                            redo=replace and light_file.fitsFileName not in done, cancelled=cancelled)
+        if result.get("skipped"):
+            return "skipped"
+        if result.get("cancelled"):
+            return "cancelled"
         if not result.get("success"):
             logger.error(f"Error calibrating {light_file.fitsFileName}: {result.get('error')}")
             return "error"

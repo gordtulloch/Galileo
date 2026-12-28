@@ -57,17 +57,9 @@ The filter to use, from the filter wheel associated with the selected optics (co
 
 When ticked, changing filter also moves the focuser by the difference between the two filters' saved focus offsets, so the new filter is in focus without a refocus. It applies to every way of changing filter: this screen's **Filter** box, the Filter Wheel page and Sessions. The offsets come from the **Filter Offsets** assistant on the Focus screen; a filter with no measured offset, or an unknown previous filter, leaves the focuser where it is. The box is ticked by default once you have run the assistant for this Pier; your choice is then remembered per Pier.
 
-## Camera Temp
+## Cooling
 
-The camera's current sensor temperature, refreshed every few seconds, with the cooler power in brackets when the camera reports it. Shows a dash when no camera is connected or it cannot report a temperature.
-
-## Target
-
-The sensor temperature to cool to, in °C. It is sent to the camera when you tick **Cooler on**, and again if you change it while the cooler is on. The value is remembered for each camera, and is the same value as **Cooling temperature** beside **Cool on connect** (Equipment › Camera).
-
-## Cooler on
-
-Switches the camera's cooler on (cooling to **Target**) or off. It is ticked for you when the camera has **Cool on connect** turned on (Equipment › Camera). The box follows the camera, so if the cooler is switched elsewhere it updates within a few seconds. Cooling and warming too fast can stress the sensor — step the target gradually.
+Opens the **Camera Cooling** window: the sensor temperature, the temperature to cool to and the cooler switch. It stays open beside the preview until you close it. The button is at the top of the screen beside **Refocus** (under **Tools** in the portrait layout).
 
 ## Capture
 
@@ -133,7 +125,7 @@ A group for extra tools that plugins add. Hidden when none are installed.
 
 ## Mount Control
 
-Opens the mount nudge pad in a small window that stays in front of Galileo without blocking it, so you can nudge while watching the preview. It stays open when you move to other screens, until you close it, and you can drag it anywhere, including to another monitor. It controls the mount of the Pier currently selected. Below the nudge pad it also holds the mount's Park / Unpark, Home, Track On, Track Off and Do Meridian Flip buttons.
+The button is at the top of the screen beside **Cooling** (under **Tools** in the portrait layout). It opens the mount nudge pad in a small window that stays in front of Galileo without blocking it, so you can nudge while watching the preview. It stays open when you move to other screens, until you close it, and you can drag it anywhere, including to another monitor. It controls the mount of the Pier currently selected. Below the nudge pad it also holds the mount's Park / Unpark, Home, Track On, Track Off and Do Meridian Flip buttons.
 
 ## Park
 

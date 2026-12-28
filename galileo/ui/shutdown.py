@@ -28,6 +28,10 @@ def shut_down(window: Any, engine_attachment: Any = None) -> None:
     window._pier_switching = True
     plugins = getattr(window, "_plugin_manager", None)
     steps: list[tuple[str | None, Callable[[], Any]]] = []
+    from galileo.ui.app_window._threads import calls_running
+    if calls_running():
+        # A roof or mount command still under way, finished before its device is closed.
+        steps.append(("Waiting for the roof or mount to finish", _wait_for_device_calls))
     if engine_attachment is not None:
         # The desktop's own exit prompts already ran.
         steps.append(("Stopping the device engine", lambda: engine_attachment.close(confirmed=True)))
@@ -46,6 +50,13 @@ def shut_down(window: Any, engine_attachment: Any = None) -> None:
                 step()
             except Exception:
                 logger.exception("%s failed", message or "Stopping plugins")
+
+
+def _wait_for_device_calls() -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from galileo.ui.app_window._threads import wait_for_calls
+    wait_for_calls(QApplication.processEvents)
 
 
 def _close_connect_link() -> None:

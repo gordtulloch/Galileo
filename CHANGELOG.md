@@ -30,6 +30,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Restoring a hidden frame could swap the raw and calibrated files** (`LIB-350`). If the first file move failed, or Galileo ended just as the restore began, undoing it exchanged the two while the Library still described them the other way round. The journal of moves now records each one as it starts, and only those are undone (database migration 052). If you restored a frame in 0.9.14alpha and saw an error or a crash, check that the two files are what their names say.
 - **A restore that failed twice could delete the raw frame** (`LIB-350`): the move failed and so did putting it back, and the temporary folder holding the frame was then removed. The folder is now kept while it has a file in it, and the frame is put back when Galileo next starts.
 
+### Changed (Imaging)
+
+- **The wiki's Getting Started page shows the AutoConfigure dialog** (`assets/screenshots/autoconfigure.png`).
+- **Camera cooling is in its own window**, opened by a **Cooling** button beside **Refocus**, which leaves more room in the capture settings. The controls and what they do are unchanged. The wiki's Imaging screenshot still shows the old box.
+- **Mount Control moved beside Cooling**, above the image preview (under **Tools** in the portrait layout).
+
+### Fixed (review of the fixes above)
+
+- **Calibrate and Library > Sessions froze while another task held the Library** (`NFR-PERF-020`), with Cancel dead.
+  They now stay responsive while waiting, can be cancelled, and get the next turn rather than waiting out a whole
+  queued stack.
+- **Calibrate without replace could redo a frame** that a queued stack had just calibrated; it is now skipped
+  (`LIB-350`).
+- **Remaking a numbered master made another file** each time, `(3)`, `(4)` and so on (`LIB-040`). It is written back
+  to its own file.
+- **Quitting during a roof or unpark command could crash Galileo** (`EQP-DOME-010`). It now waits for the command to
+  finish, which for a slow roof can take up to three minutes.
+- **Recover Catalog could leave a hidden raw frame without a record** when a processed copy carried its ID
+  (`LIB-360`).
+- **The command-line cloud sync checked the wrong cloud object** before deleting a local copy (`LIB-130`).
+
 ## Releases
 
 | Version | Date | Notes |

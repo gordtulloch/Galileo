@@ -340,7 +340,7 @@ def perform_backup_sync_cli(cloud_config, repo_path):
                         client = _get_gcs_client(auth_info)
                         gcs_object_name = relative_path.replace('\\', '/')
 
-                        if check_file_exists_in_gcs(client, bucket_name, gcs_object_name):
+                        if check_file_exists_in_gcs(client, bucket_name, gcs_object_name, full_path):
                             # File verified in cloud, safe to delete locally
                             os.remove(full_path)
                             print("    → Uploaded and deleted soft-deleted file after cloud verification")
@@ -441,7 +441,7 @@ def perform_ondemand_sync_cli(cloud_config, repo_path):
                     client = _get_gcs_client(auth_info)
                     gcs_object_name = relative_path.replace('\\', '/')
 
-                    if check_file_exists_in_gcs(client, bucket_name, gcs_object_name):
+                    if check_file_exists_in_gcs(client, bucket_name, gcs_object_name, full_path):
                         # File verified in cloud, safe to delete locally
                         os.remove(full_path)
                         deleted_count += 1

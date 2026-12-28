@@ -462,7 +462,7 @@ class AppWindowDomePageMixin:
             moving.add(id(adapter))
             _hold_motion_controls()
             dome = DomeOps(lambda: adapter, run=_run_mount_coro)
-            start_call(self._window, lambda: dome.run(method, action=action), finished)
+            start_call(lambda: dome.run(method, action=action), finished)
 
         def _open_clicked() -> None:
             _move("open_shutter", "open", "shutter opened")

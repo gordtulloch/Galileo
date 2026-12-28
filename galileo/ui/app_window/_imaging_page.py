@@ -189,7 +189,18 @@ class AppWindowImagingPageMixin:
         cooler_check = QCheckBox("Cooler on")
         cooler_check.setToolTip("Switch the camera's cooler on (cooling to Target) or off.")
         cooling_form.addRow(cooler_check)
-        settings_layout.addWidget(cooling_group)
+        # Its own small window, opened by the Cooling button beside Refocus. Modeless, so the temperature
+        # can be watched while the preview and the rest of the screen stay usable.
+        cooling_dialog = QDialog(self._window)
+        cooling_dialog.setObjectName("CoolingDialog")
+        cooling_dialog.setWindowTitle("Camera Cooling")
+        cooling_dialog.setWindowFlag(Qt.WindowType.Tool, True)
+        cooling_dialog.setModal(False)
+        cooling_dialog.setMinimumWidth(300)
+        cooling_dialog_layout = QVBoxLayout(cooling_dialog)
+        cooling_dialog_layout.setContentsMargins(12, 32, 12, 12)      # room for the ? button
+        cooling_dialog_layout.addWidget(cooling_group)
+        tag_help_screen(cooling_dialog, "imaging.cooling")
 
         mosaic_indicator = QLabel("")
         mosaic_indicator.setProperty("helpKey", "mosaic")
@@ -345,7 +356,6 @@ class AppWindowImagingPageMixin:
         mount_control_btn = QPushButton("Mount Control")
         mount_control_btn.setToolTip("Open the mount nudge pad in a small window that stays open "
                                      "while you use other screens (IMG-130).")
-        settings_layout.addWidget(mount_control_btn)
         nudge_dialog = QDialog(self._window)
         nudge_dialog.setObjectName("MountControlDialog")
         nudge_dialog.setWindowTitle("Mount Control")
@@ -401,7 +411,7 @@ class AppWindowImagingPageMixin:
         rotator_row.addWidget(rotation_spin, 1)
         rotator_row.addWidget(rotation_set_btn)
         rotator_layout.addLayout(rotator_row)
-        settings_layout.insertWidget(settings_layout.indexOf(cooling_group) + 1, rotator_group)   # under Camera Cooling
+        settings_layout.insertWidget(settings_layout.indexOf(capture_group) + 1, rotator_group)   # under Capture Settings
 
         settings_layout.addStretch(1)
 
@@ -464,6 +474,9 @@ class AppWindowImagingPageMixin:
             "(from the device you pick), when a frame's HFR rises above a limit, and/or every set number "
             "of exposures. Needs a connected focuser; applies to the next Capture or Loop."
         )
+        cooling_btn = QPushButton("Cooling")
+        cooling_btn.setToolTip("Camera cooling (EQP-CAM-050): the sensor temperature, the Target to cool to "
+                               "and the cooler switch.")
         self._assistant_buttons = {"flats": flats_btn, "darks": darks_btn}
         annotate_status = QLabel("")
         annotate_status.setObjectName("StatusHint")
@@ -493,6 +506,8 @@ class AppWindowImagingPageMixin:
         more_menu = QMenu(more_btn)
         more_btn.setMenu(more_menu)
         zoom_toolbar.insertWidget(0, more_btn)
+        zoom_toolbar.insertWidget(0, mount_control_btn)
+        zoom_toolbar.insertWidget(0, cooling_btn)
         zoom_toolbar.insertWidget(0, refocus_btn)
         zoom_toolbar.insertWidget(0, darks_btn)
         zoom_toolbar.insertWidget(0, flats_btn)
@@ -574,7 +589,7 @@ class AppWindowImagingPageMixin:
                     dock_layout.insertWidget(i, widget)
                     widget.setVisible(True)
             else:
-                back_at = settings_layout.indexOf(mount_control_btn)   # back to their place above Mount Control
+                back_at = settings_layout.count() - 1      # back to the end, above the trailing stretch
                 settings_layout.insertWidget(back_at, view_group)
                 settings_layout.insertWidget(back_at + 1, tools_group)
                 for widget in secondary_widgets:
@@ -582,7 +597,8 @@ class AppWindowImagingPageMixin:
                     widget.setVisible(True)
             # Move Annotate / Framing / Flats / Darks between the zoom toolbar (landscape)
             # and the Tools panel under View (portrait — IMG-120).
-            for btn in (annotate_btn, photometry_btn, framing_btn, flats_btn, darks_btn, refocus_btn):
+            for btn in (annotate_btn, photometry_btn, framing_btn, flats_btn, darks_btn, refocus_btn, cooling_btn,
+                        mount_control_btn):
                 zoom_toolbar.removeWidget(btn)
                 tools_group_layout.removeWidget(btn)
             if portrait:
@@ -592,8 +608,12 @@ class AppWindowImagingPageMixin:
                 tools_group_layout.addWidget(flats_btn)
                 tools_group_layout.addWidget(darks_btn)
                 tools_group_layout.addWidget(refocus_btn)
+                tools_group_layout.addWidget(cooling_btn)
+                tools_group_layout.addWidget(mount_control_btn)
                 tools_group.setVisible(True)
             else:
+                zoom_toolbar.insertWidget(0, mount_control_btn)
+                zoom_toolbar.insertWidget(0, cooling_btn)
                 zoom_toolbar.insertWidget(0, refocus_btn)
                 zoom_toolbar.insertWidget(0, darks_btn)
                 zoom_toolbar.insertWidget(0, flats_btn)
@@ -1114,7 +1134,7 @@ class AppWindowImagingPageMixin:
                         self._window.statusBar().showMessage("Mount unparked.", 4000)
                     self._poll_pier_pointing(on_done=_refresh_park_button)
 
-                unpark_in_background(self._window, adapter, _unparked)
+                unpark_in_background(adapter, _unparked)
                 return
             if park_state["at_park"]:
                 _mount_action("unpark", mount_ops.unpark, "Mount unparked.")    # says "not connected"
@@ -1183,6 +1203,7 @@ class AppWindowImagingPageMixin:
             "apply_orientation": lambda: _apply_orientation(_current_service()), "layout_state": layout_state,
             "quantity": quantity_spin, "gain": gain_spin, "offset": offset_spin, "bin_x": bin_x_spin, "bin_y": bin_y_spin, "auto_save": auto_save_check,
             "target_temp": target_temp_spin, "cooler_check": cooler_check,
+            "cooling_button": cooling_btn, "cooling_dialog": cooling_dialog,
             "more_button": more_btn, "more_menu": more_menu, "capture_button": capture_btn, "loop_button": loop_btn, "stop_button": stop_capture_btn, "status": status_label,
             "annotate_button": annotate_btn, "photometry_button": photometry_btn, "annotate_status": annotate_status,
             "object_edit": object_edit, "nudge_group": nudge_group, "nudge_dialog": nudge_dialog, "mount_actions": mount_action_buttons, "emergency_stop": emergency_stop_btn, "mount_ops": mount_ops, "mount_control_btn": mount_control_btn, "nudge_buttons": nudge_dir_buttons, "nudge_stop": nudge_stop_btn,
@@ -1692,6 +1713,14 @@ class AppWindowImagingPageMixin:
         cooling_timer = QTimer(page)
         cooling_timer.timeout.connect(lambda: _cooling_call())
         cooling_timer.start(5000)
+
+        def _show_cooling() -> None:
+            cooling_dialog.show()
+            cooling_dialog.raise_()
+            cooling_dialog.activateWindow()
+            _cooling_call()                       # a current reading at once, not at the next tick
+
+        cooling_btn.clicked.connect(_show_cooling)
         QTimer.singleShot(500, lambda: _cooling_call())
 
         def _populate_more_menu() -> None:

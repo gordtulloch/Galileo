@@ -21,13 +21,13 @@ import os
 import logging
 import hashlib
 import tempfile
-import threading
 import numpy as np
 from datetime import UTC, datetime
 import time
 from collections.abc import Callable
 from functools import partial
 from astropy.io import fits
+from galileo.library.core.turn_lock import TurnLock
 from galileo.processing.types import EngineError, ProcessingJobFailed
 
 from ..models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel
@@ -382,21 +382,34 @@ def _first_calibration(record, made: str, output: str, masters: dict[str, str | 
     return output
 
 
-_calibration_lock = threading.RLock()
+_calibration_lock = TurnLock()
 
 
 def calibrate_catalogued_light(record, masters: dict[str, str | None],
-                               progress_callback: Callable | None = None) -> dict:
+                               progress_callback: Callable | None = None, *, redo: bool = True,
+                               cancelled: Callable[[], bool] | None = None) -> dict:
     """Calibrate the cataloged light *record* with *masters* and catalog the result.
 
     The calibrated frame takes the source's name and the source moves to ``Archive``. A frame that is already a
-    calibrated copy is redone from its source, never calibrated a second time.
+    calibrated copy is redone from its source, never calibrated a second time; unless *redo* is False, when it is
+    left alone and the result says ``skipped``. *progress_callback* is called while another calibration has the
+    turn, and *cancelled* then ends the wait.
     """
     # A queued stack and the Calibrate action can reach the same frame: one at a time, each seeing what the last did.
-    with _calibration_lock:
+    def waiting() -> bool:
+        if progress_callback:
+            progress_callback("Waiting for another calibration to finish...")
+        return not (cancelled and cancelled())
+
+    with _calibration_lock.turn(waiting) as mine:
+        if not mine:
+            return {"error": "Calibration was cancelled", "cancelled": True}
         current = _current_frame(record)
         if current is None:
             return {"error": "The frame was hidden while it was waiting to be calibrated"}
+        # The caller's record can be out of date: ask the one the catalog has now.
+        if not redo and is_calibrated(current):
+            return {"success": True, "skipped": True, "output_path": os.path.abspath(current.fitsFileName)}
         return _calibrate_light(current, masters, progress_callback)
 
 
@@ -508,9 +521,12 @@ def calibrate_session_lights(session_id: str, progress_callback: Callable | None
                 skipped_count += 1
                 continue
 
-            result = calibrate_catalogued_light(light_file, master_frames, progress_callback)
+            result = calibrate_catalogued_light(light_file, master_frames, progress_callback,
+                                                redo=force_recalibrate)
 
-            if result.get('success'):
+            if result.get('skipped'):
+                skipped_count += 1
+            elif result.get('success'):
                 calibrated_count += 1
                 results.append({
                     "light_file": os.path.basename(light_file.fitsFileName or ''),

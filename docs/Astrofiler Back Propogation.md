@@ -11,6 +11,18 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-28 — Review follow-ups: waiting on locks, numbered masters, recovery — Status: Pending
+
+- `library/core/turn_lock.py` (new): a reentrant first-come lock that calls back while waiting. It replaces the two
+  `RLock`s in `light_calibration` and `session_processing`, which froze the window and could be kept by a batch.
+- `calibrate_catalogued_light(..., redo=, cancelled=)`: with `redo=False`, a frame calibrated while it waited is
+  skipped; used by `ui/library/sessions_stacking.py`.
+- `master_manager._free_master_path` gives a session its own numbered master again instead of adding `(3)`.
+- `reconcile._recover_file` matches by contents first, so an archived raw frame whose ID a processed copy carries
+  still gets its own record.
+- `commands/cloud_sync.py` compares file contents before deleting a local copy (needs the `gcs.py` change below).
+- Apply with the entry below; the lock's callbacks are Qt `processEvents` and need no translation.
+
 ## 2026-12-28 — Calibration and session races, master names, processed copies, cloud names — Status: Pending
 
 - `light_calibration.calibrate_catalogued_light` holds a lock and re-reads the record; `session_processing` makes

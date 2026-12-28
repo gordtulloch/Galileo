@@ -414,9 +414,14 @@ def _recover_file(processor: FileProcessor, path: str) -> str | None:
     header = _header(path)
     digest = processor.calculateFileHash(path)
     uid = galuid.read(header)
-    known = fitsFile.get_or_none(fitsFile.fitsFileId == uid) if uid else None
-    known = known or fitsFile.get_or_none(
+    known = fitsFile.get_or_none(
         (fitsFile.fitsFileHash == digest) | (fitsFile.fitsFileOriginalHash == digest))
+    if known is None and uid:
+        known = fitsFile.get_or_none(fitsFile.fitsFileId == uid)
+        # A processed copy keeps its source's ID. With both on disk and different, they are two files.
+        if (known is not None and known.fitsFileName and os.path.exists(known.fitsFileName)
+                and not _same_content(known, _Found(path, header, digest))):
+            known = None
     if known is not None:
         if known.fitsFileName and os.path.exists(known.fitsFileName):
             return None

@@ -755,7 +755,7 @@ class AppWindowMountPageMixin:
                 if _report(outcome):
                     _refresh_status()
 
-            if unpark_in_background(self._window, adapter, unparked):
+            if unpark_in_background(adapter, unparked):
                 unpark_btn.setEnabled(False)
 
         unpark_btn.clicked.connect(_unpark_clicked)
