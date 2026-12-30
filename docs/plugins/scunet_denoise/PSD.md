@@ -25,6 +25,7 @@ Changing any FITS image; full-size or finished images; GPU inference.
 
 ## Constraints and open points
 
-- SCUNet's code is Apache-2.0. **No licence is stated for its trained weights**, so the exported model must not be published until the author agrees. Until then the plugin is left out of the marketplace and the model is chosen from a file.
+- SCUNet's code is Apache-2.0. **No licence is stated specifically for its trained weights** (open upstream question, cszn/SCUNet#32). The maintainer chose to publish the converted model as a release asset of Galileo-Plugins, with attribution, and to list the plugin in the marketplace. If the authors object, delete that release and unlist the plugin.
+- Needs a Galileo with `PLUG-270` (newer than 0.9.14alpha).
 - About 1 GB of free memory is needed while working. Speed on a Raspberry Pi has not been measured.
 - Tested on Windows x64 only.
