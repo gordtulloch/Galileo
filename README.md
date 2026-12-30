@@ -35,7 +35,7 @@ Two things motivate this project:
 
 ## Status
 
-**Alpha — current pre-release: [v0.9.14alpha](https://github.com/gordtulloch/Galileo/releases/tag/v0.9.14alpha).** Galileo is a runnable PySide6 desktop application, but some screens are still placeholders. Installers are published as GitHub pre-releases. Please try it and report problems, but **do not use it for production imaging yet**.
+**Alpha — current pre-release: [v0.9.14alpha](https://github.com/gordtulloch/Galileo/releases/tag/v0.9.14alpha).** Galileo is fully functional, but we are still debugging some functions. Testers very welcome! Installers are published as GitHub pre-releases. Please try it and report problems, but **use with care for production imaging**. In particular while using the Library function keep a backup of your precious FITS files!
 
 ### What works today
 
