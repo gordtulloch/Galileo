@@ -1723,3 +1723,144 @@ def test_tc_plug_260_held_back_features_are_not_offered_or_loaded(tmp_path, monk
     monkeypatch.setenv("GALILEO_ENABLE_DEFERRED", "generic_relay")
     assert features.is_enabled("generic_relay")
     assert not features.is_enabled("switchbot_bot")
+
+
+# ---------------------------------------------------------------------------
+# TC-PLUG-270
+# ---------------------------------------------------------------------------
+
+class _Inverter:
+    """A thumbnail processor that turns the picture negative, optionally waiting until told to go on."""
+
+    label = "Inverting"
+    oversample = 2
+
+    def __init__(self, gate=None):
+        self.gate, self.seen = gate, []
+
+    def ready(self):
+        return True
+
+    def process(self, image, report):
+        self.seen.append(image.shape)
+        report(0.5)
+        if self.gate is not None:
+            assert self.gate.wait(5)
+        report(0.75)
+        return 255 - image
+
+
+def _wait_idle():
+    import time
+
+    from galileo import thumbnail_processing as tp
+    for _ in range(500):
+        if not tp.status().busy:
+            return
+        time.sleep(0.01)
+    raise AssertionError("the thumbnail queue did not finish")
+
+
+@pytest.mark.requirement("TC-PLUG-270")
+@pytest.mark.priority("P2")
+def test_tc_plug_270_processed_thumbnail_replaces_the_plain_one(tmp_path):
+    """PLUG-270: a queued picture replaces the PNG at the thumbnail's size, with progress and a finished notice."""
+    import threading
+
+    import numpy as np
+    from PIL import Image
+
+    from galileo import thumbnail_processing as tp
+
+    path = str(tmp_path / "a.png")
+    Image.new("RGB", (10, 8)).save(path)
+    gate = threading.Event()
+    tp.take_finished()
+    tp.supersede(path)
+    tp.submit(path, "M27", np.zeros((16, 20, 3), np.uint8), (10, 8), "t", _Inverter(gate))
+    state = tp.status()
+    assert state.busy and state.label == "Inverting" and state.name == "M27"
+    assert (state.number, state.total) == (1, 1)
+    gate.set()
+    _wait_idle()
+    assert tp.take_finished() == [path]
+    with Image.open(path) as picture:
+        assert picture.size == (10, 8) and picture.getpixel((0, 0)) == (255, 255, 255)
+
+
+@pytest.mark.requirement("TC-PLUG-270")
+@pytest.mark.priority("P2")
+@pytest.mark.parametrize("stop", ["cancel", "rewrite"])
+def test_tc_plug_270_cancel_or_a_newer_thumbnail_leaves_the_file_alone(tmp_path, stop):
+    """PLUG-270: cancelling, or rewriting the thumbnail meanwhile, keeps the file from being overwritten."""
+    import threading
+
+    import numpy as np
+    from PIL import Image
+
+    from galileo import thumbnail_processing as tp
+
+    path = str(tmp_path / "a.png")
+    Image.new("RGB", (10, 8)).save(path)
+    before = Path(path).read_bytes()
+    gate = threading.Event()
+    tp.take_finished()
+    tp.submit(path, "M27", np.zeros((16, 20, 3), np.uint8), (10, 8), "t", _Inverter(gate))
+    tp.cancel() if stop == "cancel" else tp.supersede(path)
+    gate.set()
+    _wait_idle()
+    assert Path(path).read_bytes() == before and tp.take_finished() == []
+    assert not list(tmp_path.glob("*.part"))
+
+
+@pytest.mark.requirement("TC-PLUG-270")
+@pytest.mark.priority("P2")
+def test_tc_plug_270_library_thumbnail_is_offered_to_the_processor(tmp_path, monkeypatch):
+    """PLUG-270, PLUG-120: the Library hands a ready processor a picture ``oversample`` times the thumbnail's
+    size; unloading the owner removes the processor."""
+    import numpy as np
+    from astropy.io import fits
+
+    from galileo import thumbnail_processing as tp
+    from galileo.library.core.master_stacking import MasterStackingMixin
+    from galileo.plugins import PluginContext
+
+    class Writer(MasterStackingMixin):
+        def _get_thumbnails_directory(self):
+            return str(tmp_path)
+
+    stack = tmp_path / "stack.fits"
+    fits.PrimaryHDU(np.random.default_rng(0).integers(0, 1000, (80, 120), np.uint16)).writeto(stack)
+    processor = _Inverter()
+    assert PluginContext(plugin_name="t").register_thumbnail_processor(processor)
+    try:
+        out = Writer()._write_light_session_thumbnail(str(stack), "7", width_px=30)
+        _wait_idle()
+    finally:
+        tp.unregister_owner("t")
+    assert out and processor.seen == [(40, 60)]
+    assert tp.active() is None
+    assert not PluginContext(plugin_name="bad").register_thumbnail_processor(object())
+
+
+@pytest.mark.requirement("TC-PLUG-270")
+@pytest.mark.priority("P2")
+def test_tc_plug_270_status_bar_shows_progress_only_while_working(tmp_path, monkeypatch):
+    """PLUG-270: the status bar indicator names the picture and its place in the batch, then hides."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    widgets = pytest.importorskip("PySide6.QtWidgets")
+    app = widgets.QApplication.instance() or widgets.QApplication([])
+
+    from galileo import thumbnail_processing as tp
+    from galileo.ui.thumbnail_progress import ThumbnailProgress
+
+    bar = widgets.QStatusBar()
+    indicator = ThumbnailProgress(bar)
+    monkeypatch.setattr(tp, "status", lambda: tp.Status(True, "Denoising", "M27", 2, 5, 0.4))
+    indicator.poll()
+    assert not indicator.isHidden() and indicator.label.text() == "Denoising: 2 of 5 — M27"
+    assert indicator.bar.value() == 40
+    monkeypatch.setattr(tp, "status", lambda: tp.Status())
+    indicator.poll()
+    assert indicator.isHidden() and "finished" in bar.currentMessage()
+    app.processEvents()

@@ -86,6 +86,8 @@ In **Set Stretch**: closes it, leaving the thumbnail as it was.
 
 Right-click menu: recreates the session's thumbnail from the most recent stack file, stretched as the Histogram window's **Autostretch** does (in colour for a colour stack).
 
+If a plugin that processes thumbnails is installed (such as SCUNet Denoise), the new thumbnail appears first as usual and is then replaced; the status bar shows the progress and a **Cancel** button.
+
 ## View Master
 
 Right-click menu on a calibration session: opens its master frame in your FITS viewer.
