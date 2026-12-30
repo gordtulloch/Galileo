@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The version is now 0.9.15alpha**, the next release, which has not been cut yet. The published pre-release is still 0.9.14alpha.
+
 ### Added
 
 - **`scripts/Build.PHD2.sh` builds PHD2 from source** on macOS, Linux (Debian, Ubuntu) and Raspberry Pi OS, for those who want a newer PHD2 than their system offers. It installs or builds what PHD2 needs, keeps everything under `~/galileo-phd2-build`, and installs only when given `--install`. A change to developer and user tooling only: Galileo itself is unchanged.
