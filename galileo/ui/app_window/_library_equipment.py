@@ -107,4 +107,9 @@ class AppWindowLibraryEquipmentMixin:
         layout.addWidget(secondary)
         layout.addWidget(device_stack, 1)
 
+        # Connect only now that every device page exists, so that the Startup Sequence can order them (EQP-100).
+        # The Guiding page is not one of them: it connects to PHD2 itself as it is built.
+        if self._startup_autoconnect_allowed():
+            self._autoconnect_in_order(skip=("guider",))
+
         return page

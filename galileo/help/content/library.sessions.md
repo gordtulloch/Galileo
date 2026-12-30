@@ -25,11 +25,15 @@ Right-click menu: copies the selected session's ID (or IDs) to the clipboard.
 
 Right-click menu: makes the session's files available in a folder you choose, as symbolic links so nothing is copied, for use by a stacking program. A dialog asks for the **Target directory** and has options: *Copy Files, Don't Link (Slower)*, *Decompress* and *Masters Only*. With several light sessions selected it checks them all out.
 
+## View Full Size
+
+Right-click a session (or an object with a color image): opens the full size JPG of the image in your computer's picture viewer. It is offered only when that JPG exists, which it does for stacks made while **Create full size Image JPG** was ticked under Options › Library › Processing.
+
 ## LRGB Color Image
 
 Right-click an object's row: makes a color picture of the object from its Luminance, Red, Green and Blue sessions, of all nights. Each filter is calibrated if need be and stacked from its subs, then Siril aligns the four stacks, removes the sky gradient and combines them. If your plate solver and a star catalogue are available the color is calibrated against the stars; if not, you are told and the image is made without it.
 
-The picture's thumbnail replaces those of the sessions it was made from, spanning their rows; double-click it to open the image. It is saved beside the frames as `color_<object>_LRGB_<dates>.fits`. Needs Siril.
+The picture's thumbnail replaces those of the sessions it was made from, spanning their rows; double-click it to open the image. It is saved beside the frames as `color_<object>_LRGB_<dates>.fits`. To get full size JPGs of color images and stacks, tick **Create full size Image JPG** under Options › Library › Processing. Needs Siril.
 
 ## SHO Color Image
 

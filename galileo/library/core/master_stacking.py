@@ -98,6 +98,19 @@ def read_stretch_source(stacked_fits_path: str):
         return replace(prepare(data), linked=calibrated)
 
 
+def write_full_size_jpg(fits_path: str, linked: bool | None = None) -> str:
+    """Write the stacked image *fits_path* as a full size JPG of the same name beside it, and return its path
+    (LIB-380). It is stretched as the thumbnail is; *linked* overrides whether the channels are stretched together."""
+    from PIL import Image
+    from galileo.histogram_stretch import DEFAULT_STRETCH_LEVEL, autostretch, render
+
+    source = read_stretch_source(fits_path)
+    stretch = autostretch(source.histograms, DEFAULT_STRETCH_LEVEL, source.linked if linked is None else linked)
+    out_path = f"{os.path.splitext(fits_path)[0]}.jpg"
+    Image.fromarray(render(source, stretch)).save(out_path, format="JPEG", quality=95)
+    return out_path
+
+
 def _extract_stack_data(hdul):
     """The first HDU's image, of two or three dimensions."""
     for hdu in hdul:
@@ -137,7 +150,9 @@ class MasterStackingMixin:
             if not stacked_fits_path or not os.path.exists(stacked_fits_path) or not session_id:
                 return None
 
+            import numpy as np
             from PIL import Image
+            from galileo import thumbnail_processing
             from galileo.histogram_stretch import DEFAULT_STRETCH_LEVEL, autostretch, render
 
             source = read_stretch_source(stacked_fits_path)
@@ -145,9 +160,16 @@ class MasterStackingMixin:
                 stretch = autostretch(source.histograms, DEFAULT_STRETCH_LEVEL, source.linked)
             im = Image.fromarray(render(source, stretch))
             height = max(1, round(width_px * im.height / im.width))
-            im = im.resize((width_px, height), Image.Resampling.LANCZOS)
             out_path = os.path.join(self._get_thumbnails_directory(), f"{session_id}.png")
-            im.save(out_path, format='PNG')
+            thumbnail_processing.supersede(out_path)
+            im.resize((width_px, height), Image.Resampling.LANCZOS).save(out_path, format='PNG')
+            found = thumbnail_processing.active()        # a plugin's denoiser, say (PLUG-270)
+            if found is not None:
+                owner, processor = found
+                larger = min(width_px * processor.oversample, im.width)
+                copy = im.resize((larger, max(1, round(larger * im.height / im.width))), Image.Resampling.LANCZOS)
+                thumbnail_processing.submit(out_path, os.path.splitext(os.path.basename(stacked_fits_path))[0],
+                                            np.asarray(copy), (width_px, height), owner, processor)
             return out_path
 
         except Exception as e:

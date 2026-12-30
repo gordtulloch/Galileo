@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Full size JPGs of stacks and color images** (`LIB-380`). A new **Processing** tab under Options > Library has **Create full size Image JPG**, off by default. When ticked, each stack, LRGB or SHO color image and finished image is also saved as a stretched full-resolution JPG beside its FITS file, ready to share. Right-clicking on Library > Sessions then offers **View Full Size**, which opens the JPG in your picture viewer.
+- **A Startup Sequence number (1–10) on every equipment record** sets the order devices are connected in, lowest first, so that a power box or USB hub such as a Wanderer Box can be connected before the devices plugged into it. It is on each Equipment screen, defaults to 5, and is honoured at start-up, on a Pier switch, by the top bar's Connect button and by the headless engine. To make that possible, Equipment screens now connect after all of them are built rather than each as it is built. Adds database migration 053 (`EQP-100`). Galileo then waits between one number and the next so that attached devices can come up: **Startup settle delay** in Options > Equipment, 5 seconds by default, 0 for none.
+
 ## Releases
 
 | Version | Date | Notes |

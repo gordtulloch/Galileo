@@ -422,6 +422,55 @@ def save_horizon_points(observatory: ObservatoryRecord, points: list[tuple[float
             ).execute()
 
 
+#: Startup Sequence (EQP-100): 1 connects first, 10 last.
+STARTUP_ORDER_MIN = 1
+STARTUP_ORDER_MAX = 10
+DEFAULT_STARTUP_ORDER = 5
+
+
+def clamp_startup_order(value: int) -> int:
+    return min(max(int(value), STARTUP_ORDER_MIN), STARTUP_ORDER_MAX)
+
+
+def startup_order_of(config: object) -> int:
+    """The Startup Sequence number of a saved device configuration (the default when it has none)."""
+    return getattr(config, "startup_order", None) or DEFAULT_STARTUP_ORDER
+
+
+#: Pause between one Startup Sequence number and the next, in seconds (app-wide, Options > Equipment).
+DEFAULT_STARTUP_SETTLE_S = 5.0
+MAX_STARTUP_SETTLE_S = 60.0
+_EQUIPMENT_NAMESPACE = "equipment"
+_SETTLE_KEY = "startup_settle_s"
+
+
+def startup_settle_s() -> float:
+    """How long to wait after a Startup Sequence number's devices connect before starting the next (EQP-100)."""
+    from galileo.settings_store import get_setting
+    try:
+        value = float(get_setting(_EQUIPMENT_NAMESPACE, _SETTLE_KEY, DEFAULT_STARTUP_SETTLE_S))
+    except Exception:
+        logger.exception("Could not read the startup settle delay; using the default")
+        return DEFAULT_STARTUP_SETTLE_S
+    return min(max(value, 0.0), MAX_STARTUP_SETTLE_S)
+
+
+def set_startup_settle_s(seconds: float) -> bool:
+    from galileo.settings_store import set_setting
+    return set_setting(_EQUIPMENT_NAMESPACE, _SETTLE_KEY, min(max(float(seconds), 0.0), MAX_STARTUP_SETTLE_S))
+
+
+def startup_orders(pier: PierRecord | None) -> dict[tuple[str, str], int]:
+    """``{(category, slot): Startup Sequence}`` for every device saved on *pier*, including the safety devices of
+    its Observatory (EQP-100)."""
+    if pier is None:
+        return {}
+    from galileo.library.models.weather_safety_rule import SafetyDeviceConfigRecord
+    configs: list = list_device_configs(pier)
+    configs += list(SafetyDeviceConfigRecord.select().where(SafetyDeviceConfigRecord.observatory == pier.observatory))
+    return {(c.category, c.slot): startup_order_of(c) for c in configs}
+
+
 def get_device_config(
     pier: PierRecord, category: str, slot: str = "primary"
 ) -> DeviceConfigRecord | None:
@@ -498,6 +547,7 @@ def save_device_config(
     mount_limits: MountLimits | None = None,
     cool_on_connect: bool | None = None,
     cool_target_c: float | None = None,
+    startup_order: int | None = None,
 ) -> DeviceConfigRecord:
     """Create or update the saved device configuration for *category*/*slot*
     on *pier* (saved by the Equipment page). *bayer_pattern*
@@ -506,7 +556,8 @@ def save_device_config(
     *default_offset* (cameras only) initialise the Imaging page when the camera is selected.
     *panel_type* (flat panel only) is left as it was when omitted, and starts
     as ``"Flat Panel"``. *mount_limits* (mount only) is left as it was when omitted, as is
-    *cool_on_connect* and *cool_target_c* (cameras only, EQP-CAM-050)."""
+    *cool_on_connect* and *cool_target_c* (cameras only, EQP-CAM-050). *startup_order* (EQP-100) is likewise
+    left as it was when omitted."""
     from galileo.library.models.device_config import DeviceConfigRecord
     record = DeviceConfigRecord.get_or_none(
         (DeviceConfigRecord.pier == pier)
@@ -529,6 +580,8 @@ def save_device_config(
         fields["cool_on_connect"] = cool_on_connect
     if cool_target_c is not None:
         fields["cool_target_c"] = cool_target_c
+    if startup_order is not None:
+        fields["startup_order"] = clamp_startup_order(startup_order)
     if mount_limits is not None:
         fields.update(dataclasses.asdict(mount_limits))
     if record is None:
@@ -864,12 +917,14 @@ def get_safety_device_config(
 
 def save_safety_device_config(
     observatory: ObservatoryRecord, category: str, driver: str, server: str, port: int,
-    device_name: str | None = None, slot: str = "primary",
+    device_name: str | None = None, slot: str = "primary", startup_order: int | None = None,
 ) -> SafetyDeviceConfigRecord:
     """Create or update the safety device for *category*/*slot* on *observatory* (saved by the Safety
     page)."""
     from galileo.library.models.weather_safety_rule import SafetyDeviceConfigRecord
     fields = {"driver": driver, "server": server, "port": port, "device_name": device_name}
+    if startup_order is not None:
+        fields["startup_order"] = clamp_startup_order(startup_order)
     record = get_safety_device_config(observatory, category, slot)
     if record is None:
         return SafetyDeviceConfigRecord.create(observatory=observatory, category=category, slot=slot, **fields)

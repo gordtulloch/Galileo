@@ -15,6 +15,8 @@ import logging
 import time
 
 from ._autosave import install_autosave
+from ._common import add_startup_order
+from galileo.observatory import startup_order_of
 from ._common import _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo import features
 from galileo.device_ops import disconnect_all, scan_devices
@@ -164,6 +166,7 @@ class AppWindowWeatherPageMixin:
         connect_btn = QPushButton("Connect")
         connect_btn.setObjectName("AccentButton")
         device_row.addWidget(connect_btn)
+        startup_spin = add_startup_order(device_row)
         layout.addLayout(device_row)
 
         driver_info_row, apply_driver_info = self._build_driver_info_row()
@@ -404,7 +407,7 @@ class AppWindowWeatherPageMixin:
             save_safety_device_config(
                 observatory, device_type, slot=slot,
                 driver=driver_combo.currentText(), server=server_edit.text().strip(),
-                port=port_spin.value(), device_name=device_combo.currentText().strip() or None,
+                port=port_spin.value(), device_name=device_combo.currentText().strip() or None, startup_order=startup_spin.value(),
             )
             for rule in _current_rules():
                 save_weather_safety_rule(observatory, rule, slot=slot)
@@ -442,6 +445,7 @@ class AppWindowWeatherPageMixin:
             try:
                 device_combo.clear()
                 device_combo.addItem("")
+                startup_spin.setValue(startup_order_of(cfg))
                 if cfg is not None:
                     idx = driver_combo.findText(cfg.driver)
                     if idx >= 0:
@@ -486,7 +490,8 @@ class AppWindowWeatherPageMixin:
 
         def autoconnect_page() -> None:
             device_name = device_combo.currentText().strip()
-            if device_name and adapters_by_observatory.get(self._safety_observatory_key()) is None:
+            if (device_name and adapters_by_observatory.get(self._safety_observatory_key()) is None
+                    and self._autoconnect_due(device_type, slot)):
                 _do_connect(device_name)
 
         def disconnect_page() -> None:
@@ -517,8 +522,6 @@ class AppWindowWeatherPageMixin:
             "device_type": device_type, "slot": slot, "delete_button": delete_btn,
         }
         reload_page()
-        if self._startup_autoconnect_allowed():
-            autoconnect_page()
 
         return page, api
 

@@ -456,6 +456,31 @@ def _when_visible(page, refresh):
     return tick
 
 
+def make_startup_order_spin():
+    """The "Startup Sequence" field of an equipment record (EQP-100)."""
+    from PySide6.QtWidgets import QSpinBox
+
+    from galileo.observatory import DEFAULT_STARTUP_ORDER, STARTUP_ORDER_MAX, STARTUP_ORDER_MIN
+
+    spin = QSpinBox()
+    spin.setRange(STARTUP_ORDER_MIN, STARTUP_ORDER_MAX)
+    spin.setValue(DEFAULT_STARTUP_ORDER)
+    spin.setToolTip(f"The order devices are connected in: {STARTUP_ORDER_MIN} connects first, "
+                    f"{STARTUP_ORDER_MAX} last. Give a power or USB hub a lower number than what is plugged into it.")
+    spin.setProperty("helpKey", "startup sequence")
+    return spin
+
+
+def add_startup_order(row):
+    """Add the "Startup Sequence" field to the end of a device row; returns its spin box."""
+    from PySide6.QtWidgets import QLabel
+
+    spin = make_startup_order_spin()
+    row.addWidget(QLabel("Startup Sequence"))
+    row.addWidget(spin)
+    return spin
+
+
 def add_delete_button(window, footer_row, cat_id: str, label: str, state_ref) -> None:
     """Put a Delete button at the right of an Equipment page's footer *footer_row*.
 

@@ -31,6 +31,7 @@ class SafetyDeviceConfigRecord(BaseModel):
     server = pw.TextField()
     port = pw.IntegerField()
     device_name = pw.TextField(null=True)
+    startup_order = pw.IntegerField(default=5)           # EQP-100, as on DeviceConfigRecord
 
     class Meta:
         table_name = "safety_device_configs"

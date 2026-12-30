@@ -73,6 +73,7 @@ class StackRequest:
     reference_path: str | None = None
     thumbnail_id: str | None = None            # also write Thumbnails/<id>.png
     green_only: bool = False                   # keep only the green plane of colour frames (photometry)
+    jpg: bool = True                     # a JPG too, if the Library settings ask (LIB-380); False for working stacks
 
 
 @dataclass(frozen=True)

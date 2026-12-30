@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 import logging
 
 from ._autosave import install_autosave
+from ._common import make_startup_order_spin
+from galileo.observatory import startup_order_of
 from ._threads import _CallThread
 from ._common import _new_form_layout, _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.focuser_settings import (
@@ -154,6 +156,8 @@ class AppWindowFocuserPageMixin:
             device_combo.setEditable(True)
             device_combo.addItem("")
             form.addRow("Device", device_combo)
+            startup_spin = make_startup_order_spin()
+            form.addRow("Startup Sequence", startup_spin)
 
             driver_info_row, apply_driver_info = self._build_driver_info_row()
             form.addRow(driver_info_row)
@@ -264,7 +268,7 @@ class AppWindowFocuserPageMixin:
 
             return {
                 "frame": frame, "title_label": title_label, "remove_btn": remove_btn,
-                "connect_btn": connect_btn, "device": device_combo,
+                "connect_btn": connect_btn, "device": device_combo, "startup_order": startup_spin,
                 "apply_driver_info": apply_driver_info,
                 "mode_combo": mode_combo, "pulse_widgets": pulse_widgets,
                 "reset_middle_btn": reset_middle_btn, "settings": FocuserSettings(),
@@ -679,6 +683,7 @@ class AppWindowFocuserPageMixin:
                 save_device_config(
                     self._current_pier, "focuser", driver=driver, server=server, port=port,
                     device_name=panel["device"].currentText().strip() or None, slot=slot,
+                    startup_order=panel["startup_order"].value(),
                 )
                 panel["settings"].mode = panel["mode_combo"].currentText()
                 save_focuser_settings(self._current_pier, panel["settings"], slot)
@@ -704,6 +709,7 @@ class AppWindowFocuserPageMixin:
                 combo.addItem(cfg.device_name)
             combo.setCurrentText(cfg.device_name if cfg is not None and cfg.device_name else "")
             combo.blockSignals(False)
+            panel["startup_order"].setValue(startup_order_of(cfg))
             from galileo.current_object import pier_key
             from galileo.observatory import get_focuser_settings
             try:
@@ -779,7 +785,8 @@ class AppWindowFocuserPageMixin:
             connected = adapters_by_pier.get(pier_key(self._current_pier), {})
             for i, panel in enumerate(panels):
                 device_name = panel["device"].currentText().strip()
-                if device_name and connected.get(_slot_for_index(i)) is None:
+                if (device_name and connected.get(_slot_for_index(i)) is None
+                        and self._autoconnect_due("focuser", _slot_for_index(i))):
                     _do_connect(panel, device_name, panel["title_label"].text())
 
         status_timer = QTimer(page)
@@ -820,7 +827,5 @@ class AppWindowFocuserPageMixin:
         }
         self._device_pages["focuser"] = state
         reload_page()
-        if self._startup_autoconnect_allowed():
-            autoconnect_page()
 
         return page

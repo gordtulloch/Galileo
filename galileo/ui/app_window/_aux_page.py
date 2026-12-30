@@ -699,7 +699,5 @@ class AppWindowAuxPageMixin:
         state["connected"] = _is_connected
         self._device_pages["aux"] = state
         reload_page()
-        if self._startup_autoconnect_allowed():
-            autoconnect_page()
 
         return page

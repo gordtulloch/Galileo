@@ -7,6 +7,10 @@ Set-up: choose the **Driver**, **Server**, press **Scan**, pick the rotator, **C
 
 **If an INDI device does not connect** and it uses a serial port, Galileo turns on the driver's **Auto Search**, has it scan the serial ports and connects again. The status bar and a progress window say what is being tried and which port answered. The search can take up to a minute and a half.
 
+## Startup Sequence
+
+A number from 1 to 10 that sets the order devices are connected in: **1 connects first**, 10 last, and 5 is the value until you change it. Give a power box or USB hub (a Wanderer Box, for example) a lower number than the devices plugged into it. It applies when Galileo starts, when you switch Pier and when you press **Connect** in the top bar; devices with the same number have no set order among themselves. Galileo pauses between one number and the next (Options > Equipment > Startup settle delay). Connecting a single device with its own button ignores it.
+
 ## Backlash
 
 Mechanical slack in the rotator's gears, in steps (0 to 100). If the driver supports it, the slider sets how many steps the rotator overshoots and returns on a move, so it always arrives from the same direction. Greyed out when the driver has no backlash setting. Move the slider and press **OK** to apply it.

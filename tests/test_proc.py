@@ -1989,3 +1989,65 @@ def test_tc_proc_180_colour_stack_is_photometrically_colour_calibrated(tmp_path,
     fits.writeto(mono, data[0])
     assert service._calibrate_colour(engine, mono, None, None) == ""
     assert "COLORCAL" not in fits.getheader(mono)
+
+
+@pytest.mark.requirement("TC-LIB-380")
+@pytest.mark.priority("P2")
+def test_tc_lib_380_full_size_jpg_of_color_image(tmp_path, monkeypatch):
+    """LIB-380: with the option on, a color image is also saved as a JPG of its full size; with it off, it is not."""
+    from astropy.io import fits
+    from PIL import Image
+
+    from galileo.library import config
+    from galileo.processing.service import ProcessingService
+
+    path = tmp_path / "color.fits"
+    data = np.random.default_rng(1).normal(1000.0, 30.0, (3, 40, 60)).astype(np.float32)
+    fits.PrimaryHDU(data).writeto(path)
+
+    for value, made in (("False", False), ("True", True)):
+        monkeypatch.setattr(config, "get_setting", lambda key, fallback="", v=value: v)
+        notes: list[str] = []
+        ProcessingService._full_size_jpg(str(path), notes)
+        assert (tmp_path / "color.jpg").exists() is made and not notes
+    with Image.open(tmp_path / "color.jpg") as picture:
+        assert picture.size == (60, 40) and picture.mode == "RGB"
+
+
+@pytest.mark.requirement("TC-LIB-380")
+@pytest.mark.priority("P2")
+def test_tc_lib_380_stack_makes_jpg_unless_a_working_stack(tmp_path, monkeypatch):
+    """LIB-380: an ordinary stack gets a JPG when the option is on; a working stack (``jpg=False``) does not."""
+    from astropy.io import fits
+
+    from galileo.library import config
+    from galileo.processing.service import ProcessingService
+    from galileo.processing.types import StackRequest, StackResult
+
+    class Engine:
+        name, version, JOBS = "fake", "1", ()
+
+        def stack(self, request, progress=None):
+            data = np.random.default_rng(1).normal(1000.0, 30.0, (40, 60)).astype(np.float32)
+            fits.PrimaryHDU(data).writeto(request.output_path)
+            return StackResult(True)
+
+    monkeypatch.setattr(config, "get_setting", lambda key, fallback="": "True")
+    service = ProcessingService(engine=Engine())
+    assert service.stack(StackRequest(files=["a", "b"], output_path=str(tmp_path / "work.fits"), jpg=False))
+    assert not (tmp_path / "work.jpg").exists()
+    assert service.stack(StackRequest(files=["a", "b"], output_path=str(tmp_path / "stack.fits")))
+    assert (tmp_path / "stack.jpg").exists()
+
+
+@pytest.mark.requirement("TC-LIB-380")
+@pytest.mark.priority("P2")
+def test_tc_lib_380_view_full_size_offered_only_when_the_jpg_exists(tmp_path):
+    """LIB-380: a row showing a color image has a JPG to view only when that file is there."""
+    from galileo.ui.library.sessions_menu import SessionsMenuMixin
+
+    fits_path = str(tmp_path / "color.fits")
+    item = SimpleNamespace(parent=lambda: object(), data=lambda column, role: ("thumb.png", fits_path, 0, 3))
+    assert SessionsMenuMixin()._full_size_jpg_for(item) == ""
+    (tmp_path / "color.jpg").write_bytes(b"jpg")
+    assert SessionsMenuMixin()._full_size_jpg_for(item) == str(tmp_path / "color.jpg")

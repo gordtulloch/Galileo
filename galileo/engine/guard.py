@@ -18,6 +18,7 @@ import threading
 import time
 from typing import Any
 
+from galileo import connect_status
 from galileo.safety_supervisor import DatabaseStore, Roof, SafetySupervisor, Site, Source, State
 
 logger = logging.getLogger(__name__)
@@ -69,22 +70,32 @@ class Guard:
             if self.supervisor.scope:      # not found this time is not the same as having no safety devices
                 raise RuntimeError("the engine's Observatory could not be read")
             return []
-        from galileo.observatory import get_safety_device_config, get_weather_safety_rules, registered_safety_slots
+        from galileo.observatory import get_safety_device_config, get_weather_safety_rules, registered_safety_slots, startup_order_of, startup_settle_s
         from galileo.safety import default_weather_safety_rules
         found = []
-        for kind, category in _DEVICE_CATEGORY.items():
-            for slot in registered_safety_slots(observatory, kind):
-                key = f"{kind}:{slot}"
-                adapter = self._observatory_adapters.get(key)
-                if adapter is None or getattr(adapter, "is_connected", True) is False:
-                    adapter = await self._connect(category, get_safety_device_config(observatory, kind, slot))
-                    self._observatory_adapters[key] = adapter
-                rules = []
-                if kind == "weather":
-                    rules = get_weather_safety_rules(observatory, slot) or default_weather_safety_rules()
-                name = "weather station" if kind == "weather" else "safety monitor"
-                found.append(Source(key=key, name=name if slot == "primary" else f"{name} ({slot})", kind=kind,
-                                    adapter=adapter, rules=rules))
+        registered = [(kind, category, slot) for kind, category in _DEVICE_CATEGORY.items()
+                      for slot in registered_safety_slots(observatory, kind)]
+        registered.sort(key=lambda r: startup_order_of(get_safety_device_config(observatory, r[0], r[2])))  # EQP-100
+        connected_at: int | None = None      # Startup Sequence number of the last device newly connected
+        for kind, category, slot in registered:
+            key = f"{kind}:{slot}"
+            adapter = self._observatory_adapters.get(key)
+            if adapter is None or getattr(adapter, "is_connected", True) is False:
+                config = get_safety_device_config(observatory, kind, slot)
+                order = startup_order_of(config)
+                if connected_at is not None and order > connected_at:
+                    await connect_status.settle(startup_settle_s())
+                    connected_at = None
+                adapter = await self._connect(category, config)
+                self._observatory_adapters[key] = adapter
+                if adapter is not None:
+                    connected_at = order
+            rules = []
+            if kind == "weather":
+                rules = get_weather_safety_rules(observatory, slot) or default_weather_safety_rules()
+            name = "weather station" if kind == "weather" else "safety monitor"
+            found.append(Source(key=key, name=name if slot == "primary" else f"{name} ({slot})", kind=kind,
+                                adapter=adapter, rules=rules))
         return found
 
     async def _connect(self, category: str, config: Any) -> Any | None:

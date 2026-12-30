@@ -85,6 +85,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `EQP-070` | MVP | SDD 4.1 `galileo.core.devices` | Test | `TC-EQP-070` |
 | `EQP-080` | P2 | SDD 4.4b `galileo.ui.app_window` (`galileo.autoconfigure`) | Test | `TC-EQP-080` |
 | `EQP-090` | P2 | SDD 4.2 `galileo.adapters.indi`; SDD 4.4b `galileo.ui.app_window` | Test | `TC-EQP-090` |
+| `EQP-100` | P2 | SDD 4.4b `galileo.ui.app_window` (`galileo.observatory`, `galileo.engine.devices`) | Test | `TC-EQP-100` |
 | `EQP-CAM-010` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-010` |
 | `EQP-CAM-020` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-020` |
 | `EQP-CAM-030` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-030` |
@@ -742,6 +743,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LIB-350` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-350` |
 | `LIB-360` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-360` |
 | `LIB-370` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-370` |
+| `LIB-380` | P2 | SDD 4.23 `galileo.library` / 4.34 `galileo.processing` | Test | `TC-LIB-380` |
 | `LIB-250` | P2 | SDD 4.34 `galileo.processing` / 4.23 `galileo.library` | Test | `TC-LIB-250` |
 | `LIB-260` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-260` |
 | `LIB-290` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-290` |

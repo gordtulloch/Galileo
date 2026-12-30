@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 import logging
 
 from ._autosave import install_autosave
+from ._common import make_startup_order_spin
+from galileo.observatory import startup_order_of
 from ._common import _parse_alpaca_device_number, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.camera_cooling import DEFAULT_TARGET_C, cooling_target
 from galileo.device_ops import DeviceOps, scan_devices
@@ -149,6 +151,8 @@ class AppWindowCameraPageMixin:
             device_combo.setEditable(True)
             device_combo.addItem("")
             form.addRow("Device", device_combo)
+            startup_spin = make_startup_order_spin()
+            form.addRow("Startup Sequence", startup_spin)
 
             driver_info_row, apply_driver_info = self._build_driver_info_row()
             form.addRow(driver_info_row)
@@ -245,7 +249,7 @@ class AppWindowCameraPageMixin:
             return {
                 "frame": frame, "title_label": title_label, "remove_btn": remove_btn,
                 "connect_btn": connect_btn,
-                "device": device_combo, "apply_driver_info": apply_driver_info,
+                "device": device_combo, "startup_order": startup_spin, "apply_driver_info": apply_driver_info,
                 "pixel_size": pixel_size,
                 "sensor_w": sensor_w, "sensor_h": sensor_h, "sensor_name": sensor_name,
                 "bayer": bayer_combo, "max_well_depth": max_well_depth,
@@ -480,6 +484,7 @@ class AppWindowCameraPageMixin:
                 save_device_config(
                     self._current_pier, "camera", driver=driver, server=server, port=port,
                     device_name=panel["device"].currentText().strip() or None, slot=slot,
+                    startup_order=panel["startup_order"].value(),
                     pixel_size_um=panel["pixel_size"].value() or None,
                     sensor_width_px=panel["sensor_w"].value() or None,
                     sensor_height_px=panel["sensor_h"].value() or None,
@@ -522,6 +527,7 @@ class AppWindowCameraPageMixin:
                 combo.addItem(cfg.device_name)
             combo.setCurrentText(cfg.device_name if cfg is not None and cfg.device_name else "")
             combo.blockSignals(False)
+            panel["startup_order"].setValue(startup_order_of(cfg))
             panel["pixel_size"].setValue(cfg.pixel_size_um if cfg is not None and cfg.pixel_size_um else 0.0)
             panel["sensor_w"].setValue(cfg.sensor_width_px if cfg is not None and cfg.sensor_width_px else 0)
             panel["sensor_h"].setValue(cfg.sensor_height_px if cfg is not None and cfg.sensor_height_px else 0)
@@ -604,7 +610,7 @@ class AppWindowCameraPageMixin:
         def autoconnect_page() -> None:
             for i, panel in enumerate(panels):
                 device_name = panel["device"].currentText().strip()
-                if not device_name:
+                if not device_name or not self._autoconnect_due("camera", _slot_for_index(i)):
                     continue
                 slot_label = "primary camera" if i == 0 else f"camera {i + 1}"
                 if slot_label in self._camera_backends:
@@ -635,7 +641,5 @@ class AppWindowCameraPageMixin:
         state["show_cool_target"] = show_cool_target
         self._device_pages["camera"] = state
         reload_page()
-        if self._startup_autoconnect_allowed():
-            autoconnect_page()
 
         return page

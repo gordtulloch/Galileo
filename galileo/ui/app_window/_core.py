@@ -121,6 +121,8 @@ class AppWindowCoreMixin:
         status_bar.setObjectName("StatusBar")
         status_bar.showMessage("Galileo ready — no equipment connected")
         self._window.setStatusBar(status_bar)
+        from galileo.ui.thumbnail_progress import ThumbnailProgress
+        ThumbnailProgress(status_bar)        # shows itself while a plugin works on thumbnails (PLUG-270)
 
         central = QWidget()
         central.setObjectName("ContentArea")

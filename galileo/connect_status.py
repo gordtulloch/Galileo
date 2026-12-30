@@ -26,6 +26,14 @@ def report(message: str) -> None:
         listener(message)
 
 
+async def settle(seconds: float) -> None:
+    """Give devices that have just connected time to bring up the ones attached to them (EQP-100)."""
+    if seconds <= 0:
+        return
+    report(f"Waiting {seconds:g} s for devices to settle")
+    await asyncio.sleep(seconds)
+
+
 def add_listener(listener: Callable[[str], None]) -> None:
     _listeners.append(listener)
 

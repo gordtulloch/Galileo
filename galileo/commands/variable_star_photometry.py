@@ -122,7 +122,7 @@ def _build_session_stack(session_id: str, logger) -> tuple[str | None, int]:
         ok = get_processing_service().stack(
             StackRequest(files=file_paths, output_path=stacked_path, mode=PHOTOMETRIC,
                          reference_path=best_hfr_reference_path(candidates),  # prefer the best-HFR frame as the reference
-                         thumbnail_id=str(session.fitsSessionId), green_only=True),
+                         thumbnail_id=str(session.fitsSessionId), green_only=True, jpg=False),
             _progress)
     except ProcessingError as e:
         logger.error(f"Photometric stacking failed: {e}")  # noqa: TRY400 -- the reason is for the user

@@ -18,6 +18,8 @@ from galileo.mount_ops import (
 
 from ._hold_to_move import HoldToMove, combo_rate, combo_rate_index, sync_rate_combo
 from ._autosave import install_autosave
+from ._common import add_startup_order
+from galileo.observatory import startup_order_of
 from ._threads import is_unparking, unpark_in_background
 from ._common import _when_visible, _DEFAULT_PORTS, _PARKED_MESSAGE, _OBSTRUCTED_MESSAGE, QLabel, QWidget, ServerEdit, apply_session_connection, share_session_connection
 
@@ -115,6 +117,7 @@ class AppWindowMountPageMixin:
         connect_btn = QPushButton("Connect")
         connect_btn.setObjectName("AccentButton")
         device_row.addWidget(connect_btn)
+        startup_spin = add_startup_order(device_row)
         layout.addLayout(device_row)
 
         # --- status (left) + manual coordinates/control (right), scrollable
@@ -601,6 +604,7 @@ class AppWindowMountPageMixin:
                 self._window.statusBar().showMessage(f"Could not connect to Mount {device_name!r} — see log.", 6000)
                 return
             startup_progress.end_detail(f"Connected to {target}", True)
+            self._devices_connected += 1
             # Give the driver the active tube's focal length and aperture
             # (TELESCOPE_INFO) — the mount page doesn't go through
             # _connect_device_adapter, which does this for other devices.
@@ -814,7 +818,7 @@ class AppWindowMountPageMixin:
             save_device_config(
                 self._current_pier, "mount",
                 driver=driver_combo.currentText(), server=server_edit.text().strip(),
-                port=port_spin.value(), device_name=device_combo.currentText().strip() or None,
+                port=port_spin.value(), device_name=device_combo.currentText().strip() or None, startup_order=startup_spin.value(),
                 mount_limits=_current_limits(),
             )
             logger.info(
@@ -844,6 +848,7 @@ class AppWindowMountPageMixin:
             try:
                 device_combo.clear()
                 device_combo.addItem("")
+                startup_spin.setValue(startup_order_of(cfg))
                 if cfg is not None:
                     idx = driver_combo.findText(cfg.driver)
                     if idx >= 0:
@@ -917,7 +922,5 @@ class AppWindowMountPageMixin:
         state["adapter_for"] = adapters_by_pier.get      # any Pier's mount, by pier_key (multi-Pier sessions)
         self._device_pages["mount"] = state
         reload_page()
-        if self._startup_autoconnect_allowed():
-            autoconnect_page()
 
         return page

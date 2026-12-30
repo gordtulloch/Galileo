@@ -229,6 +229,7 @@ class AppWindowImagingSupportMixin:
             startup_progress.end_detail(f"Failed to connect to {target}", False)
             return None
         startup_progress.end_detail(f"Connected to {target}", True)
+        self._devices_connected += 1
         self._push_context_to_devices([adapter])
         return adapter
 

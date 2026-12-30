@@ -418,6 +418,15 @@ class PluginContext:
         probe = (lambda: host.is_active(owner)) if host is not None and owner else None
         return SolverBackendRegistry.register(backend, owner=owner, is_active=probe)
 
+    def register_thumbnail_processor(self, processor) -> bool:
+        """Register a processor for library thumbnails (PLUG-270), e.g. a denoiser; the interface is described
+        in ``galileo.thumbnail_processing``. It runs in the background after the plain thumbnail is written.
+        While the registering plugin is disabled it is not used (PLUG-060); unloading drops it (PLUG-120)."""
+        from galileo import thumbnail_processing
+        owner, host = self._plugin_name, self._host
+        probe = (lambda: host.is_active(owner)) if host is not None and owner else None
+        return thumbnail_processing.register(processor, owner=owner, is_active=probe)
+
     def register_instruction_type(self, instruction_cls) -> None:
         """Register a new session block type (PLUG-020, SES-340)."""
         from galileo.session_exec import BlockRegistry
@@ -748,6 +757,8 @@ class PluginManager:
         SwitchProfileRegistry.unregister_owner(name)
         from galileo.platesolve import SolverBackendRegistry
         SolverBackendRegistry.unregister_owner(name)
+        from galileo import thumbnail_processing
+        thumbnail_processing.unregister_owner(name)
         from galileo.observatory import unregister_indi_server_provider
         unregister_indi_server_provider(name)
         self._ui_registry._panels = [p for p in self._ui_registry._panels if p.plugin is not plugin]

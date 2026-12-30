@@ -9,10 +9,12 @@ from typing import TYPE_CHECKING, Any
 import logging
 import os
 import glob
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QTreeWidgetItem
 from galileo.library.models import fitsFile as FitsFileModel, fitsSession as FitsSessionModel, Masters
 from galileo.library.config import load_config as load_library_config
+from galileo.library.core import color_image
 from galileo.processing import get_processing_service
 from galileo.ui.library.sessions_color import COLOR_ROLE, THUMBNAIL_COLUMN
 
@@ -254,6 +256,27 @@ class SessionsMenuMixin(_MixinBase):
             logger.exception("Error checking for master")
             return None
 
+    def _full_size_jpg_for(self, item) -> str:
+        """The full size JPG of the image this row shows (LIB-380), or ``""`` if there is none."""
+        try:
+            parent = item.parent()
+            if parent is None:                       # an object row: its color image
+                found = color_image.recall(item.text(0))
+                stack = found["fits"] if found else ""
+            elif item.data(THUMBNAIL_COLUMN, COLOR_ROLE):
+                stack = item.data(THUMBNAIL_COLUMN, COLOR_ROLE)[1]
+            elif parent.text(0) in ['Bias', 'Dark', 'Flat', 'FlatDark']:
+                return ""
+            else:
+                session = FitsSessionModel.get_by_id(item.data(0, Qt.ItemDataRole.UserRole))
+                folder = self._get_session_stack_output_dir(session)
+                stack = self._find_best_stack_for_session(session, parent.text(0), folder) if folder else ""
+            path = f"{os.path.splitext(stack)[0]}.jpg" if stack else ""
+            return path if os.path.isfile(path) else ""
+        except Exception:
+            logger.debug("Could not look for a full size JPG", exc_info=True)
+            return ""
+
     def show_context_menu(self, position):
         """Show context menu for session items with master frame management"""
         item = self.sessions_tree.itemAt(position)
@@ -285,6 +308,12 @@ class SessionsMenuMixin(_MixinBase):
 
         color_actions = self._add_color_actions(context_menu, selected_items)
 
+        full_size_action = None
+        jpg_path = self._full_size_jpg_for(selected_items[0]) if len(selected_items) == 1 else ""
+        if jpg_path:
+            full_size_action = context_menu.addAction("🖼️ View Full Size")
+            full_size_action.setToolTip(f"Open {os.path.basename(jpg_path)} in your picture viewer")
+
         # Show the menu and handle selected action
         if context_menu.isEmpty():
             return
@@ -294,7 +323,10 @@ class SessionsMenuMixin(_MixinBase):
             return
 
         # === HANDLE ACTIONS ===
-        if action in color_actions:
+        if action == full_size_action:
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(jpg_path)):
+                QMessageBox.warning(self, "View Full Size", f"Could not open:\n{jpg_path}")
+        elif action in color_actions:
             self._run_color_action(*color_actions[action])
         elif action == actions.get("checkout"):
             if len(light_sessions) == 1:

@@ -4,6 +4,7 @@ import os
 import logging
 from PySide6.QtCore import Qt
 from PySide6.QtCore import QSize
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QTreeWidget, QAbstractItemView,
                                QMessageBox)
@@ -44,6 +45,26 @@ class SessionsWidget(SessionsColorMixin, SessionsMenuMixin, SessionsTreeMixin, S
 
         # Load existing data on startup
         self.load_sessions_data()
+
+    def refresh_thumbnail(self, path: str) -> None:
+        """Redraw the thumbnail at *path* wherever the list shows it, after it was replaced (PLUG-270)."""
+        def same(other: str) -> bool:
+            return os.path.normcase(os.path.abspath(other)) == os.path.normcase(os.path.abspath(path))
+
+        delegate = self.sessions_tree.itemDelegateForColumn(THUMBNAIL_COLUMN)
+        delegate.forget()
+        self.sessions_tree.viewport().update()
+        for top in range(self.sessions_tree.topLevelItemCount()):
+            parent = self.sessions_tree.topLevelItem(top)
+            for number in range(parent.childCount()):
+                item = parent.child(number)
+                tip = item.toolTip(THUMBNAIL_COLUMN)
+                if not (tip.startswith("Thumbnail: ") and same(tip.removeprefix("Thumbnail: "))):
+                    continue
+                picture = QPixmap(path)
+                if not picture.isNull():
+                    item.setIcon(THUMBNAIL_COLUMN, QIcon(picture.scaled(
+                        150, 150, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
 
     def init_ui(self):
         layout = QVBoxLayout(self)

@@ -204,7 +204,7 @@ class SessionsColorMixin(_MixinBase):
                               stack_file_name("stack", object_name, first.fitsSessionFilter, date_str))
         result = self._run_stack(StackRequest(files=files, output_path=output, mode=DEEP,
                                               reference_path=best_hfr_reference_path(frames),
-                                              thumbnail_id=str(first.fitsSessionId)))
+                                              thumbnail_id=str(first.fitsSessionId), jpg=False))
         if result is None:
             return None
         if not result or not os.path.exists(output):

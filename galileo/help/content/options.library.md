@@ -1,7 +1,7 @@
 <!-- order: 97 -->
 # Library settings
 
-Settings for the Library: where your images are kept, compression, calibration and downloading from smart telescopes. They are grouped on tabs: **General**, **Cloud Sync**, **Calibration** and **Smart Telescopes**. Each change is saved as you make it; **Reset to Defaults** puts the standard values back.
+Settings for the Library: where your images are kept, compression, calibration and downloading from smart telescopes. They are grouped on tabs: **General**, **Cloud Sync**, **Calibration**, **Processing** and **Smart Telescopes**. Each change is saved as you make it; **Reset to Defaults** puts the standard values back.
 
 ## General Settings
 
@@ -112,6 +112,14 @@ How the Library makes master calibration frames automatically.
 ## Min Files per Master
 
 The fewest calibration frames needed to build a master frame, 2 to 100. More frames make a better master (3–10 is recommended).
+
+## Stacked Images
+
+What is made along with a stack or color image (the **Processing** tab).
+
+## Create full size Image JPG
+
+When ticked, every stack is also saved as a JPG at its full size, beside the FITS file and with the same name. This covers **Stack** on Library › Sessions, the **Stack** session block, automatic stacking, color images (**LRGB Color Image**, **SHO Color Image** and recipes that combine filters) and the images finishing recipes make. The single-filter stacks made on the way to an LRGB or SHO image, and the stacks made for photometry, get no JPG. The JPG is stretched as the thumbnails are; the FITS file is not changed. Making the image again replaces the JPG. Off by default.
 
 ## Show Progress Dialogs
 

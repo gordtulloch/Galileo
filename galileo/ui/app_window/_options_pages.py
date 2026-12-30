@@ -66,6 +66,19 @@ class AppWindowOptionsPagesMixin:
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
+        from galileo.observatory import MAX_STARTUP_SETTLE_S, set_startup_settle_s, startup_settle_s
+        settle_form = _new_form_layout()
+        settle_form.setSpacing(8)
+        layout.addLayout(settle_form)
+        settle = QDoubleSpinBox()
+        settle.setRange(0, MAX_STARTUP_SETTLE_S)
+        settle.setDecimals(0)
+        settle.setSuffix(" s")
+        settle.setValue(startup_settle_s())
+        settle.setToolTip("How long to wait after each Startup Sequence number before connecting the next. 0 is no wait.")
+        settle.valueChanged.connect(set_startup_settle_s)
+        settle_form.addRow("Startup settle delay", settle)
+
         from galileo import desktop_devices
         use_service = QCheckBox("Hold devices in the device service")
         use_service.setChecked(desktop_devices.enabled())

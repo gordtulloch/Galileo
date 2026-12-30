@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 import logging
 
 from ._autosave import install_autosave
+from ._common import add_startup_order
+from galileo.observatory import startup_order_of
 from ._common import apply_filter_focus_offset, _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
 from galileo.device_ops import disconnect_all, scan_devices
@@ -104,6 +106,7 @@ class AppWindowFilterWheelPageMixin:
         connect_btn = QPushButton("Connect")
         connect_btn.setObjectName("AccentButton")
         device_row.addWidget(connect_btn)
+        startup_spin = add_startup_order(device_row)
         layout.addLayout(device_row)
 
         # --- status (left) + filters list (right) ------------------------
@@ -316,7 +319,7 @@ class AppWindowFilterWheelPageMixin:
             save_device_config(
                 self._current_pier, "filter_wheel",
                 driver=driver_combo.currentText(), server=server_edit.text().strip(),
-                port=port_spin.value(), device_name=device_combo.currentText().strip() or None,
+                port=port_spin.value(), device_name=device_combo.currentText().strip() or None, startup_order=startup_spin.value(),
             )
             logger.info(
                 "Saved filter wheel settings for Pier %r: %s %s:%s, device: %s",
@@ -345,6 +348,7 @@ class AppWindowFilterWheelPageMixin:
             try:
                 device_combo.clear()
                 device_combo.addItem("")
+                startup_spin.setValue(startup_order_of(cfg))
                 if cfg is not None:
                     idx = driver_combo.findText(cfg.driver)
                     if idx >= 0:
@@ -397,7 +401,5 @@ class AppWindowFilterWheelPageMixin:
         state["adapter_for"] = adapters_by_pier.get      # any Pier's wheel, by pier_key (multi-Pier sessions)
         self._device_pages["filter_wheel"] = state
         reload_page()
-        if self._startup_autoconnect_allowed():
-            autoconnect_page()
 
         return page

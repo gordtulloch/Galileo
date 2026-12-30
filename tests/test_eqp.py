@@ -2164,3 +2164,86 @@ def test_tc_eqp_090_progress_reaches_the_status_bar_and_a_dialog(window, monkeyp
     assert shown == ["Focuser: scanning for serial ports"]
     window.app.processEvents()
     assert window._window.statusBar().currentMessage() == "Focuser: scanning for serial ports"
+
+
+@pytest.mark.requirement("TC-EQP-100")
+@pytest.mark.priority("P2")
+async def test_tc_eqp_100_devices_connect_in_startup_sequence(settings_db, monkeypatch):
+    """EQP-100: a Startup Sequence number is saved per equipment record, and devices connect lowest first."""
+    from galileo import connect_status
+    from galileo import observatory as obs
+    from galileo.engine.devices import DeviceService
+
+    assert obs.startup_settle_s() == 5
+    obs.set_startup_settle_s(3)
+    pier = obs.create_pier(obs.create_observatory("Obs"), "Pier")
+    obs.save_device_config(pier, "camera", "Alpaca", "h", 1, device_name="Cam")
+    obs.save_device_config(pier, "mount", "Alpaca", "h", 1, device_name="Mount", startup_order=8)
+    obs.save_device_config(pier, "switch", "Alpaca", "h", 1, device_name="Wanderer Box", startup_order=1)
+    assert obs.startup_orders(pier) == {("camera", "primary"): 5, ("mount", "primary"): 8, ("switch", "primary"): 1}
+    obs.save_device_config(pier, "switch", "Alpaca", "h", 1, device_name="Wanderer Box")   # omitted: kept
+    assert obs.get_device_config(pier, "switch").startup_order == 1
+    obs.save_device_config(pier, "mount", "Alpaca", "h", 1, device_name="Mount", startup_order=99)
+    assert obs.get_device_config(pier, "mount").startup_order == 10
+
+    connected: list[str] = []
+
+    def factory(category, driver, server, port, device_name):
+        adapter = MagicMock(spec=["connect", "is_connected", "notice_pier"])
+        adapter.is_connected = False
+
+        async def connect():
+            connected.append(device_name)
+
+        adapter.connect = connect
+        return adapter
+
+    async def settle(seconds):
+        connected.append(f"wait {seconds:g}")
+
+    monkeypatch.setattr(connect_status, "settle", settle)
+    service = DeviceService(factory=factory)
+    service.load_piers()
+    await service.connect_pier(str(pier.id))
+    # A pause after each number's devices, and none after the last.
+    assert connected == ["Wanderer Box", "wait 3", "Cam", "wait 3", "Mount"]
+
+
+@pytest.mark.requirement("TC-EQP-100")
+@pytest.mark.priority("P2")
+def test_tc_eqp_100_desktop_pauses_only_after_a_new_connection(monkeypatch):
+    """EQP-100: the Equipment screens wait the settle delay after a number that connected something, not otherwise."""
+    from galileo import connect_status
+    from galileo import observatory as obs
+    from galileo.ui.app_window._observatory_pier import AppWindowObservatoryPierMixin
+
+    monkeypatch.setattr(obs, "startup_orders", lambda pier: {("switch", "primary"): 1, ("mount", "primary"): 8})
+    monkeypatch.setattr(obs, "startup_settle_s", lambda: 3.0)
+    events: list[str] = []
+
+    async def settle(seconds):
+        events.append(f"wait {seconds:g}")
+
+    monkeypatch.setattr(connect_status, "settle", settle)
+
+    class Window(AppWindowObservatoryPierMixin):
+        _current_pier = None
+        hub_is_new = True
+
+        def connect_switch(self):
+            events.append("switch")
+            self._devices_connected += self.hub_is_new
+
+        def connect_mount(self):
+            events.append("mount")
+
+    window = Window()
+    window._device_pages = {"mount": {"autoconnect": window.connect_mount},
+                            "switch": {"autoconnect": window.connect_switch}}
+    window._autoconnect_in_order()
+    assert events == ["switch", "wait 3", "mount"]
+
+    events.clear()
+    window.hub_is_new = False       # already connected, as when switching back to a Pier
+    window._autoconnect_in_order()
+    assert events == ["switch", "mount"]

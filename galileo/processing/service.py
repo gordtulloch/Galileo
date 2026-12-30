@@ -280,6 +280,10 @@ class ProcessingService:
             ok = self._dispatch("stack", use_internal, attempt)
         for path, why in result.left_out:
             logger.warning("Left out of %s: %s -- %s", request.output_path, path, why)
+        if ok and request.jpg:
+            notes = list(result.notes)
+            self._full_size_jpg(request.output_path, notes)
+            result = replace(result, notes=notes)
         return replace(result, success=ok)
 
     def _calibrate_colour(self, engine: Any, path: str, thumbnail_id: str | None, report: Any) -> str:
@@ -376,11 +380,15 @@ class ProcessingService:
             output, preview = f"{stem}_finished.fits", f"{stem}_preview.jpg"
             preview_part = os.path.join(os.path.dirname(os.path.abspath(preview)), f".g-{uuid.uuid4().hex[:8]}.jpg")
 
+            calibrated = False
+
             def job(part: str, report: Any) -> bool:
                 def attempt(engine: Any) -> bool:
+                    nonlocal calibrated
                     finished, left_out = self._siril_only(engine).finish(
                         images, recipe, wcs, preview_part if recipe.preview else None, report)
                     notes.extend(left_out)
+                    calibrated = bool(recipe.colour and wcs) and not any("olour calibration" in n for n in left_out)
                     self._write_finished(part, finished, header, wcs, recipe, left_out)
                     return True
 
@@ -394,6 +402,7 @@ class ProcessingService:
             finally:
                 with contextlib.suppress(OSError):
                     os.remove(preview_part)
+            self._full_size_jpg(output, notes, calibrated)
             return output, notes
 
     def color_image(self, stacks: dict[str, str], kind: str, output_path: str,
@@ -451,7 +460,24 @@ class ProcessingService:
 
             if not self._produce(self._siril, f"{kind} color image", output_path, progress, job):
                 raise ProcessingError("The color image was not made")
+            self._full_size_jpg(output_path, notes)
         return notes
+
+    @staticmethod
+    def _full_size_jpg(path: str, notes: list[str], linked: bool | None = None) -> None:
+        """Also save the stacked or color image *path* as a JPG, if Options > Library > Processing asks for it (LIB-380).
+        A failure is added to *notes*: the image itself has been made."""
+        from galileo.library.config import get_setting
+
+        if get_setting("create_full_size_jpg").lower() not in ("true", "1", "yes", "on"):
+            return
+        try:
+            from galileo.library.core.master_stacking import write_full_size_jpg
+
+            logger.info("Full size JPG saved as %s", write_full_size_jpg(path, linked))
+        except Exception as e:
+            logger.warning("Could not make a JPG of %s", path, exc_info=True)
+            notes.append(f"The full size JPG could not be made. {e}")
 
     def _siril_for(self, job: str) -> Any:
         engine = self._choose(job, False)

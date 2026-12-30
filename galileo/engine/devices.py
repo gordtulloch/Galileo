@@ -16,6 +16,7 @@ however it was connected.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import re
 import threading
@@ -125,7 +126,7 @@ class DeviceService:
         from galileo.observatory import list_device_configs
         results: dict[str, bool] = {}
         configs = [c for c in list_device_configs(record) if c.driver and c.server and c.device_name != ""]
-        outcomes = await asyncio.gather(*(self._connect_one(pier, c) for c in configs))
+        configs, outcomes = await self._connect_in_order(pier, configs)
         for cfg, ok in zip(configs, outcomes, strict=True):
             results[f"{cfg.category}/{cfg.slot}"] = ok
         await self._push_context(pier)
@@ -146,7 +147,7 @@ class DeviceService:
                    and self._category_of(c.category) == wanted]
         if not configs:
             raise LookupError(f"this Pier has no {wanted.value} configured (Equipment > {wanted.value})")
-        outcomes = await asyncio.gather(*(self._connect_one(pier, c) for c in configs))
+        _, outcomes = await self._connect_in_order(pier, configs)
         await self._push_context(pier)
         return all(outcomes)
 
@@ -218,6 +219,23 @@ class DeviceService:
         if wanted is None:
             raise LookupError(f"there is no device category {category!r}")
         return self._factory(wanted, driver, server, int(port), device_name)
+
+    async def _connect_in_order(self, pier: str, configs: list) -> tuple[list, list[bool]]:
+        """Connect *configs* by Startup Sequence (EQP-100): those sharing a number together, the next number only
+        once they have finished and, if any of them was newly connected, the settle delay has passed. Returns the
+        configs in the order tried, with their outcomes."""
+        from galileo import connect_status
+        from galileo.observatory import startup_order_of, startup_settle_s
+        ordered = sorted(configs, key=startup_order_of)
+        outcomes: list[bool] = []
+        settle = False
+        for _, group in itertools.groupby(ordered, key=startup_order_of):
+            if settle:
+                await connect_status.settle(startup_settle_s())
+            before = set(map(id, self._adapters.values()))
+            outcomes += await asyncio.gather(*(self._connect_one(pier, c) for c in group))
+            settle = any(id(a) not in before for a in self._adapters.values())
+        return ordered, outcomes
 
     async def _connect_one(self, pier: str, cfg: Any) -> bool:
         key = (pier, str(cfg.category).lower(), cfg.slot or PRIMARY)

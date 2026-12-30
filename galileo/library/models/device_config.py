@@ -39,6 +39,8 @@ class DeviceConfigRecord(BaseModel):
     server = pw.TextField()
     port = pw.IntegerField()
     device_name = pw.TextField(null=True)
+    # Startup Sequence (EQP-100): the order devices are connected in, 1 (first) to 10.
+    startup_order = pw.IntegerField(default=5)
     # Camera-specific configuration, either typed in by hand or fetched live
     # from the device's own standard properties (ASCOM PixelSizeX/Y and
     # CameraXSize/YSize, or INDI's CCD_INFO vector) via a "Download Info"

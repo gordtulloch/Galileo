@@ -47,6 +47,7 @@ class ConfigWidget(QWidget):
         self.create_general_tab()
         self.create_cloud_sync_tab()
         self.create_calibration_tab()
+        self.create_processing_tab()
         self.create_smart_telescopes_tab()
 
         button_layout = QHBoxLayout()
@@ -344,6 +345,24 @@ class ConfigWidget(QWidget):
 
         self.tab_widget.addTab(calibration_tab, "Calibration")
 
+    def create_processing_tab(self):
+        """Create the Processing tab: what else is made when images are processed."""
+        processing_tab = QWidget()
+        layout = QVBoxLayout(processing_tab)
+
+        color_group = QGroupBox("Stacked Images")
+        color_layout = QFormLayout(color_group)
+
+        self.create_full_size_jpg = QCheckBox()
+        self.create_full_size_jpg.setToolTip(
+            "Also save each stack and color image as a full size JPG beside its FITS file.")
+        color_layout.addRow("Create full size Image JPG:", self.create_full_size_jpg)
+
+        layout.addWidget(color_group)
+        layout.addStretch()
+
+        self.tab_widget.addTab(processing_tab, "Processing")
+
     def create_smart_telescopes_tab(self):
         """Create the Smart Telescopes tab."""
         smart_telescopes_tab = QWidget()
@@ -446,6 +465,9 @@ class ConfigWidget(QWidget):
             config.set('DEFAULT', 'min_files_per_master', str(self.min_files_per_master.value()))
             config.set('DEFAULT', 'auto_calibration_progress', str(self.auto_calibration_progress.isChecked()))
 
+            # Processing settings
+            config.set('DEFAULT', 'create_full_size_jpg', str(self.create_full_size_jpg.isChecked()))
+
             # Celestron Origin settings
             config.set('DEFAULT', 'celestron_hostname', self.celestron_hostname.text().strip())
 
@@ -489,6 +511,7 @@ class ConfigWidget(QWidget):
         ("refresh_on_startup", "refresh_on_startup"), ("save_modified_headers", "save_modified_headers"),
         ("auto_cleanup_backed_files", "auto_cleanup_backed_files"), ("auto_calibration_progress", "auto_calibration_progress"),
         ("compress_fits", "compress_fits"), ("verify_compression", "verify_compression"),
+        ("create_full_size_jpg", "create_full_size_jpg"),
     )
     _NUMBER_SETTINGS = (
         ("min_files_per_master", "min_files_per_master", 3), ("compression_level", "compression_level", 6),
@@ -589,6 +612,9 @@ class ConfigWidget(QWidget):
         # Auto-calibration defaults
         self.min_files_per_master.setValue(3)
         self.auto_calibration_progress.setChecked(True)
+
+        # Processing default
+        self.create_full_size_jpg.setChecked(False)
 
         # Celestron Origin default
         self.celestron_hostname.setText("")

@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 from galileo.ui.qt_helpers import need
 from typing import TYPE_CHECKING, Any
 
@@ -495,6 +498,56 @@ class AppWindowObservatoryPierMixin:
         always auto-connects regardless of this setting)."""
         return bool(getattr(self._current_pier, "connect_on_startup", True))
 
+    #: While an ordered connect runs, the Startup Sequence number being connected (EQP-100); else ``None``.
+    _connect_level: int | None = None
+    _connect_orders: Mapping[tuple[str, str], int] = MappingProxyType({})
+    #: Devices the screens have connected so far; an ordered connect pauses only after a number that added to it.
+    _devices_connected: int = 0
+
+    def _autoconnect_due(self: AppWindowState, category: str, slot: str = "primary") -> bool:
+        """Whether a page with several device slots should connect *slot* now: always, except during an ordered
+        connect, where only at the slot's own Startup Sequence number."""
+        from galileo.observatory import DEFAULT_STARTUP_ORDER
+        level = self._connect_level
+        return level is None or self._connect_orders.get((category, slot), DEFAULT_STARTUP_ORDER) == level
+
+    def _autoconnect_in_order(self: AppWindowState, run=None, skip: tuple[str, ...] = ()) -> None:
+        """Run the Equipment pages' auto-connects for the current Pier by Startup Sequence, 1 first (EQP-100).
+        *run* is called as ``run(page_id, autoconnect)`` in place of calling ``autoconnect()``."""
+        from galileo import connect_status
+        from galileo.observatory import DEFAULT_STARTUP_ORDER, startup_orders, startup_settle_s
+
+        connectors = [(page_id, state["autoconnect"]) for page_id, state in self._device_pages.items()
+                      if state.get("autoconnect") is not None and page_id not in skip]
+        try:
+            orders = startup_orders(self._current_pier)
+        except Exception:
+            logger.exception("Could not read the Startup Sequence; connecting in screen order")
+            orders = {}
+        levels = {}
+        for page_id, _ in connectors:
+            categories = ("weather", "safety_monitor") if page_id == "weather" else (page_id,)
+            levels[page_id] = ({n for (category, _slot), n in orders.items() if category in categories}
+                               or {DEFAULT_STARTUP_ORDER})
+        self._connect_orders = orders
+        settle = False
+        try:
+            for level in sorted(set().union(*levels.values())):
+                if settle:
+                    connect_status.run(connect_status.settle(startup_settle_s()))
+                before = self._devices_connected
+                self._connect_level = level
+                for page_id, connect in connectors:
+                    if level not in levels[page_id]:
+                        continue
+                    if run is None:
+                        connect()
+                    else:
+                        run(page_id, connect)
+                settle = self._devices_connected > before
+        finally:
+            self._connect_level = None
+
     def open_control_panel_on_startup(self: AppWindowState) -> None:
         """Preload Equipment > Control Panel at start-up with the INDI server set up for the selected Pier
         (its own, else one saved on another Equipment page) and connect it. The screen shown stays the
@@ -556,9 +609,11 @@ class AppWindowObservatoryPierMixin:
         progress = startup_progress.transient_progress(len(connectors) + 1) if window_shown else nullcontext(False)
         with progress:
             startup_progress.report(f"Connecting Pier {pier_name}" if pier_name else "Connecting Pier")
-            for page_id, connect in connectors:
+            def announce(page_id: str, connect) -> None:
                 startup_progress.report(f"Connecting {page_id} devices")
                 connect()
+
+            self._autoconnect_in_order(announce)
         self._adopt_held_devices()
         self._refresh_pier_connect_controls()
 
@@ -677,10 +732,8 @@ class AppWindowObservatoryPierMixin:
                 startup_progress.report(f"Switching to Pier {pier_name}" if pier_name else "Switching Pier")
                 for page_id, state in self._device_pages.items():
                     timed(f"{page_id} reload", state["reload"], f"Loading {page_id} settings")
-                for page_id, state in self._device_pages.items():
-                    autoconnect = state.get("autoconnect")
-                    if autoconnect is not None:
-                        timed(f"{page_id} autoconnect", autoconnect, f"Connecting {page_id} devices")
+                self._autoconnect_in_order(lambda page_id, autoconnect: timed(
+                    f"{page_id} autoconnect", autoconnect, f"Connecting {page_id} devices"))
                 timed("optics combo", self._refresh_optics_combo, "Selecting optical train")
                 # Auto-connects above pushed the optics before the combo settled on this
                 # Pier's tube; re-send now that the active tube is the new Pier's.
