@@ -881,27 +881,66 @@ def test_tc_sky_100_simbad_magnitude_lookup_returns_unknown_for_anything_unusabl
 
 @pytest.mark.requirement("TC-SKY-100")
 @pytest.mark.priority("MVP")
-def test_tc_sky_100_simbad_mirror_is_tried_when_the_primary_server_fails(monkeypatch):
-    """SKY-100: A failing primary Simbad server falls through to the mirror; all failing raises."""
+def test_tc_sky_100_simbad_mirror_answers_when_the_primary_server_fails(monkeypatch):
+    """SKY-100: With the CDS server down, the mirror's per-object page gives name, position, type and magnitude."""
     sky_mod = pytest.importorskip("galileo.planning.sky_atlas")
     simbad_mod = pytest.importorskip("astroquery.simbad")
-    down = {sky_mod._SIMBAD_SERVERS[0]}
 
-    class FakeSimbad:
+    class DownSimbad:
         def add_votable_fields(self, *fields):
-            pass
+            raise OSError("404")
 
-        def query_object(self, name, wildcard=False):
-            if self.server in down:
-                raise OSError("404")
-            return self.server
+    page = ('<VOTABLE xmlns="http://www.ivoa.net/xml/VOTable/v1.2"><RESOURCE><TABLE><DATA><TABLEDATA>'
+            "<TR><TD>NAME Horsehead Nebula</TD><TD>085.2458</TD><TD>-02.4583</TD><TD>DarkNeb</TD><TD></TD></TR>"
+            "</TABLEDATA></DATA></TABLE></RESOURCE></VOTABLE>")
+    monkeypatch.setattr(simbad_mod, "Simbad", DownSimbad)
+    monkeypatch.setattr(sky_mod, "_fetch_mirror_page", lambda name: page)
 
-    monkeypatch.setattr(simbad_mod, "Simbad", FakeSimbad)
+    [found] = sky_mod._search_simbad_sync("Barnard 33")
+    assert (found.primary_name, found.object_type, found.magnitude) == (
+        "HorseheadNebula", sky_mod.ObjectType.NEBULA, 99.0)
+    assert found.ra_deg == pytest.approx(85.2458) and found.dec_deg == pytest.approx(-2.4583)
 
-    assert sky_mod._query_simbad("M42", "otype", wildcard=False) == sky_mod._SIMBAD_SERVERS[1]
-    down.update(sky_mod._SIMBAD_SERVERS)
-    with pytest.raises(OSError):
-        sky_mod._query_simbad("M42", "otype", wildcard=False)
+    unknown = '<VOTABLE><INFO name="Error" value="No known catalog could be found"/></VOTABLE>'
+    monkeypatch.setattr(sky_mod, "_fetch_mirror_page", lambda name: unknown)
+    assert sky_mod._search_simbad_sync("zzqq") == []
+    monkeypatch.setattr(sky_mod, "_fetch_mirror_page", lambda name: "<html><body>Unavailable</body></html>")
+    with pytest.raises(ValueError):
+        sky_mod._search_simbad_sync("M42")
+
+
+# ---------------------------------------------------------------------------
+# TC-SKY-140
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-SKY-140")
+@pytest.mark.priority("P2")
+def test_tc_sky_140_add_object_by_hand(monkeypatch):
+    """SKY-140: A hand-typed object is stored and searchable; a duplicate or blank name is refused."""
+    sky_mod = pytest.importorskip("galileo.planning.sky_atlas")
+    stored = []
+    monkeypatch.setattr(sky_mod, "_store_user_object", stored.append)
+    atlas = sky_mod.SkyAtlas(catalog=[])
+
+    obj = atlas.add_manual_object(" My Nova ", 83.6, 22.0, sky_mod.ObjectType.STAR, 8.5)
+    assert stored == [obj] and obj.user_added and obj.primary_name == "My Nova"
+    assert atlas.search("my nova") == [obj]
+    for bad in ("mynova", "  "):
+        with pytest.raises(ValueError):
+            atlas.add_manual_object(bad, 0.0, 0.0)
+    assert stored == [obj]
+
+
+@pytest.mark.requirement("TC-SKY-140")
+@pytest.mark.priority("P2")
+def test_tc_sky_140_typed_position_is_hours_and_degrees():
+    """SKY-140: RA is read as hours and Dec as degrees; nonsense and out-of-range values are refused."""
+    dialog = pytest.importorskip("galileo.ui.add_object_dialog")
+    assert dialog.parse_position("05 30 00", "+22:30:00") == pytest.approx((82.5, 22.5))
+    assert dialog.parse_position("5.5", "-0 30 00") == pytest.approx((82.5, -0.5))
+    for ra, dec in (("", "0"), ("24", "0"), ("-1", "0"), ("5", "91"), ("5 70", "0"), ("abc", "0"), ("5", "")):
+        with pytest.raises(ValueError):
+            dialog.parse_position(ra, dec)
 
 
 # ---------------------------------------------------------------------------

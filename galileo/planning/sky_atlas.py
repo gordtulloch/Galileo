@@ -246,7 +246,7 @@ def _object_type_from_simbad_otype(otype: str) -> ObjectType:
         return ObjectType.PLANETARY_NEBULA
     if t.startswith("snr"):
         return ObjectType.SUPERNOVA_REMNANT
-    if "neb" in t or t == "hii":
+    if "neb" in t or t.startswith("hii"):
         return ObjectType.NEBULA
     if t == "**":
         return ObjectType.DOUBLE_STAR
@@ -279,26 +279,56 @@ def _simbad_row_to_object(row) -> DeepSkyObject:
     )
 
 
-# The primary CDS server first, then its Harvard mirror, for when CDS is down.
-_SIMBAD_SERVERS = ("simbad.cds.unistra.fr", "simbad.harvard.edu")
+# SIMBAD's Harvard mirror, for when the CDS server is down. Exact names use its per-object page: its query
+# (TAP) service turns most requests away as "too busy".
+_SIMBAD_MIRROR = "simbad.cfa.harvard.edu"
+
+
+def _fetch_mirror_page(name: str) -> str:
+    import requests
+
+    response = requests.get(f"https://{_SIMBAD_MIRROR}/simbad/sim-id", timeout=30, params={
+        "Ident": name, "output.format": "votable", "output.params": "main_id,ra(d),dec(d),otype,flux(V)"})
+    response.raise_for_status()
+    return response.text
+
+
+def _query_mirror_by_name(name: str):
+    """The mirror's answer for *name* as a table of ``main_id``, ``ra``, ``dec`` (degrees), ``otype`` and ``V``;
+    ``None`` when SIMBAD does not know the name. Raises if the answer is not a VOTable."""
+    from xml.etree import ElementTree
+
+    from astropy.table import Table
+
+    root = ElementTree.fromstring(_fetch_mirror_page(name).strip().encode("utf-8"))    # noqa: S314 - SIMBAD, no DTD
+    if not root.tag.endswith("VOTABLE"):
+        raise ValueError("SIMBAD mirror did not return a VOTable")
+    rows = [[(cell.text or "").strip() for cell in row] for row in root.iter() if row.tag.endswith("TR")]
+    if not rows:
+        return None
+    return Table(rows=[(main_id, float(ra), float(dec), otype, float(v) if v else float("nan"))
+                       for main_id, ra, dec, otype, v in rows],
+                 names=("main_id", "ra", "dec", "otype", "V"))
 
 
 def _query_simbad(name: str, field: str, wildcard: bool):
-    """``query_object`` for *name* with the extra votable *field*, trying each of
-    :data:`_SIMBAD_SERVERS` in turn and raising the last error if none answers."""
+    """``query_object`` for *name* with the extra votable *field* on the CDS server, falling back to the
+    Harvard mirror. Raises if neither answers."""
     from astroquery.simbad import Simbad  # type: ignore[import]
 
-    for server in _SIMBAD_SERVERS:
-        try:
-            simbad = Simbad()
+    def query(server: str | None = None):
+        simbad = Simbad()
+        if server:
             simbad.server = server
-            simbad.TIMEOUT = 8
-            simbad.add_votable_fields(field)
-            return simbad.query_object(name, wildcard=wildcard)
-        except Exception:
-            if server == _SIMBAD_SERVERS[-1]:
-                raise
-            logger.info("Simbad server %s failed; trying the next", server, exc_info=True)
+        simbad.TIMEOUT = 8
+        simbad.add_votable_fields(field)
+        return simbad.query_object(name, wildcard=wildcard)
+
+    try:
+        return query()
+    except Exception:
+        logger.info("Simbad's CDS server failed; trying %s", _SIMBAD_MIRROR, exc_info=True)
+        return query("simbad.harvard.edu") if wildcard else _query_mirror_by_name(name)
 
 
 def _simbad_magnitude_sync(name: str) -> float:
@@ -346,7 +376,10 @@ def _search_simbad_sync(query: str) -> list[DeepSkyObject]:
     objects = []
     for row in table:
         try:
-            objects.append(_simbad_row_to_object(row))
+            obj = _simbad_row_to_object(row)
+            if "V" in row.colnames and math.isfinite(float(row["V"])):     # the mirror sends it at once
+                obj.magnitude = float(row["V"])
+            objects.append(obj)
         except Exception:
             logger.debug("Could not parse Simbad result row for %r", query, exc_info=True)
     # Enrich with magnitude only when there are few enough results that a
@@ -354,7 +387,7 @@ def _search_simbad_sync(query: str) -> list[DeepSkyObject]:
     # thousands of rows (e.g. "M31*"), which would otherwise turn one
     # search into thousands of extra network round trips.
     if 0 < len(objects) <= 10:
-        for obj in objects:
+        for obj in objects if "V" not in table.colnames else []:
             obj.magnitude = _simbad_magnitude_sync(obj.primary_name)
     return objects
 
@@ -754,6 +787,27 @@ class SkyAtlas:
             self._catalog.append(obj)
             out.append(obj)
         return out
+
+    def add_manual_object(
+        self, name: str, ra_deg: float, dec_deg: float, object_type: ObjectType = ObjectType.OTHER,
+        magnitude: float = 99.0, size_arcmin: float = 0.0,
+    ) -> DeepSkyObject:
+        """Add an object the user typed in (SKY-140) to the database and this atlas. Raises ``ValueError``
+        if there is no name or an object already has it. Unlike a search result, it is not merged with a
+        catalog object at the same position: the user may mean something new there (a supernova, a comet)."""
+        name = name.strip()
+        if not name:
+            raise ValueError("Enter a name.")
+        key = _norm(name)
+        if any(key == _norm(n) for o in self._catalog for n in (o.primary_name, *o.designations)):
+            raise ValueError(f"{name} is already in the database.")
+        obj = DeepSkyObject(
+            primary_name=name, designations=[name], ra_deg=ra_deg, dec_deg=dec_deg,
+            object_type=object_type, magnitude=magnitude, size_arcmin=size_arcmin, user_added=True,
+        )
+        _store_user_object(obj)
+        self._catalog.append(obj)
+        return obj
 
     def set_telescopius_api_key(self, api_key: str | None) -> None:
         """Configure (or clear, with ``None``) the user-supplied Telescopius API
