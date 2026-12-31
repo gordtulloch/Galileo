@@ -18,6 +18,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from galileo.imaging_settings import expose_transient
 from galileo.platesolve_solvers import (  # noqa: F401  (re-exported: these used to live in this module)
     PlateSolver,
     SolveResult,
@@ -403,8 +404,7 @@ class SolveWorkflow:
         if notify is not None:
             notify(duration_s, label)
         try:
-            await self.camera.start_exposure(duration=duration_s, frame_type=frame_type, **options)
-            return await self.camera.get_image_array()
+            return await expose_transient(self.camera, duration_s, frame_type=frame_type, **options)
         finally:
             if notify is not None:
                 notify(None, "")

@@ -16,6 +16,7 @@ from galileo.bus import FocusCompleteEvent, FocusExposureStartedEvent, FocusFram
 from galileo.core.compute import run_cpu
 from galileo.exceptions import FocuserHalted
 from galileo.focuser_motion import approach, travel_range
+from galileo.imaging_settings import expose_transient
 from galileo.star_measure import StarMeasurement, camera_measure_options, describe, measure_stars
 
 logger = logging.getLogger(__name__)
@@ -360,8 +361,7 @@ class AutofocusService:
         self._publish(FocusExposureStartedEvent(
             source="autofocus", duration_s=self.exposure_s, binning=self.binning, pier_key=self.pier_key,
         ))
-        await self._camera.start_exposure(duration=self.exposure_s, **self._exposure_options())
-        frame = await self._camera.get_image_array()
+        frame = await expose_transient(self._camera, self.exposure_s, **self._exposure_options())
         if frame is None:
             return None
         return frame, await self._measure_frame(frame)
@@ -497,8 +497,7 @@ class AutofocusService:
         self._publish(FocusExposureStartedEvent(
             source="autofocus", duration_s=self.exposure_s, binning=self.binning, pier_key=self.pier_key,
         ))
-        await self._camera.start_exposure(duration=self.exposure_s, **self._exposure_options())
-        frame = await self._camera.get_image_array()
+        frame = await expose_transient(self._camera, self.exposure_s, **self._exposure_options())
         if frame is None:
             self._last_star_count = 0
             return None

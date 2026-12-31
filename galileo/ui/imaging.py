@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 
+from galileo import capture_log
 from galileo.core.compute import run_cpu, run_cpu_sync
 from galileo.dark_master import dark_for_frame, flat_for_frame, subtract
 from galileo.current_object import safe_file_stem
@@ -409,8 +410,22 @@ class ImagingService:
     def request_stop(self) -> None:
         """Ask a running series to end after the frame in progress (the caller aborts that exposure)."""
         self.stop_requested = True
+        capture_log.note(self, "STOP requested")
 
     async def capture_series(
+        self,
+        count: int,
+        duration: float,
+        filter_name: str = "",
+        frame_type: str = "Light",
+        on_frame_start=None,
+        on_frame_done=None,
+    ) -> list:
+        """:meth:`_capture_series`, recorded in the capture log (LOG-080)."""
+        with capture_log.capture_run(self, "series", max(1, int(count)), duration, filter_name, frame_type):
+            return await self._capture_series(count, duration, filter_name, frame_type, on_frame_start, on_frame_done)
+
+    async def _capture_series(
         self,
         count: int,
         duration: float,
@@ -449,14 +464,17 @@ class ImagingService:
                 set_series_progress(index, count)
                 if on_frame_start is not None:
                     on_frame_start(index, count)
+                capture_log.frame(self, "exposing", index)
                 try:
                     await self.capture_and_preview(duration, filter_name, frame_type, gain=self.gain or None,
                                                    offset=self.offset or None, analyse=False)
-                except Exception:
+                except Exception as exc:
                     if self.stop_requested:
+                        capture_log.frame(self, f"ended by Stop ({exc})", index)
                         break
                     raise
                 self.series_done = index
+                capture_log.frame(self, "received", index)
                 self.last_sub_frame = self.current_frame
                 # The sub is what goes to the Library; the stack is kept separately and saved on request.
                 self._save_captured_frame(index)
@@ -577,6 +595,25 @@ class ImagingService:
         settle_s: float | None = None,
         solver=None,
     ) -> list:
+        """:meth:`_capture_mosaic`, recorded in the capture log (LOG-080)."""
+        panes = len(self.active_mosaic.panels) if self.active_mosaic is not None else 0
+        with capture_log.capture_run(self, "mosaic", panes * max(1, int(exposures_per_pane)), duration, filter_name,
+                                     frame_type):
+            return await self._capture_mosaic(exposures_per_pane, duration, filter_name, frame_type, on_slew_start,
+                                              on_frame_start, on_frame_done, settle_s, solver)
+
+    async def _capture_mosaic(
+        self,
+        exposures_per_pane: int,
+        duration: float,
+        filter_name: str = "",
+        frame_type: str = "Light",
+        on_slew_start=None,
+        on_frame_start=None,
+        on_frame_done=None,
+        settle_s: float | None = None,
+        solver=None,
+    ) -> list:
         """Capture ``active_mosaic`` (set by :meth:`run_mosaic_from_framing`): one exposure per
         pane per pass, in the pane-major order ``galileo.planning.framing.mosaic_capture_order``
         returns, re-slewing the mount to each pane's centre before its exposure — the re-slew
@@ -658,14 +695,17 @@ class ImagingService:
                 set_series_progress(index, count)
                 if on_frame_start is not None:
                     on_frame_start(index, count)
+                capture_log.frame(self, "exposing", index)
                 try:
                     await self.capture_and_preview(duration, filter_name, frame_type, gain=self.gain or None,
                                                    offset=self.offset or None, analyse=False)
-                except Exception:
+                except Exception as exc:
                     if self.stop_requested:
+                        capture_log.frame(self, f"ended by Stop ({exc})", index)
                         break
                     raise
                 self.series_done = index
+                capture_log.frame(self, "received", index)
                 # The sub is what goes to the Library; the mosaic composite is kept separately.
                 self._save_captured_frame(index)
                 if solving and step.pane_index not in solve_queued and self.current_frame is not None:

@@ -15,7 +15,7 @@ Rebuilds the sessions. You choose **All Sessions** (clear every session and recr
 
 ## Resources
 
-How much calibration data this session has available (bias, dark and flat). On an object's row it is a summary — for example 3/4 (75%) of its light sessions have calibration resources; hover for details.
+How much calibration data this session has available (dark, flat, and either flat-dark or bias). If you took flat-darks they take the place of the bias (**MasterFlatDark**, or **FlatDark: N** frames with no master yet); if not, the bias is listed (**MasterBias**, **Bias: N** or **Bias: None**). On an object's row it is a summary — for example 3/4 (75%) of its light sessions have calibration resources; hover for details.
 
 ## Copy Session ID
 

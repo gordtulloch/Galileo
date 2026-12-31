@@ -231,3 +231,62 @@ def test_tc_log_070_scrub_secrets():
     out = scrub_secrets('api_key=abc123 "token": "xyz789" Authorization: Bearer abcdefghijkl ftp://u:pw@h/')
     for leaked in ("abc123", "xyz789", "abcdefghijkl", ":pw@"):
         assert leaked not in out
+
+
+@pytest.mark.requirement("TC-LOG-080")
+@pytest.mark.priority("P2")
+async def test_tc_log_080_capture_log_records_runs_and_an_unfinished_one(tmp_path):
+    """LOG-080: start, frames, Stop and end go to capture.log, a restart keeps them, and a run started while
+    another is still going is flagged."""
+    import asyncio
+
+    import numpy as np
+
+    from galileo.diagnostics import DiagnosticsService
+    from galileo.ui.imaging import ImagingService
+
+    class Camera:
+        gate = asyncio.Event()
+
+        async def start_exposure(self, duration, frame_type="Light", **kwargs):
+            pass
+
+        async def get_image_array(self):
+            await self.gate.wait()
+            return np.zeros((8, 8), dtype=np.uint16)
+
+    DiagnosticsService(tmp_path)
+    service = ImagingService(camera=Camera())
+    service.auto_save_to_library, service.object_name = False, "M42"
+    first = asyncio.create_task(service.capture_series(1, 1.0))
+    await asyncio.sleep(0.05)
+    second = asyncio.create_task(service.capture_series(1, 1.0))
+    await asyncio.sleep(0.05)
+    service.request_stop()
+    Camera.gate.set()
+    await asyncio.gather(first, second)
+    DiagnosticsService(tmp_path)           # a restart appends
+    text = (tmp_path / "capture.log").read_text(encoding="utf-8")
+    for wanted in ("START series", "object='M42'", "STARTING WHILE STILL RUNNING on the same", "STOP requested",
+                   "frame 1/1 received", "END stopped", "stack=0"):
+        assert wanted in text, wanted
+
+
+@pytest.mark.requirement("TC-LOG-090")
+@pytest.mark.priority("P2")
+def test_tc_log_090_siril_messages_go_to_their_own_log(tmp_path):
+    """LOG-090: Siril's messages are written to siril.log and kept out of the run's log."""
+    import logging
+
+    from galileo.diagnostics import DiagnosticsService, get_recent_log_lines
+
+    DiagnosticsService(tmp_path)
+    for name in ("galileo.processing.siril_output", "galileo.processing.siril.process"):
+        logging.getLogger(name).warning("chatter from %s", name)
+    logging.getLogger("galileo.processing.service").warning("a job failed")
+    main = next(tmp_path.glob("galileo_*.log")).read_text(encoding="utf-8")
+    siril = (tmp_path / "siril.log").read_text(encoding="utf-8")
+    assert "chatter" not in main and "a job failed" in main
+    assert siril.count("chatter") == 2 and "a job failed" not in siril
+    assert not any("chatter" in line for line in get_recent_log_lines(20))
+

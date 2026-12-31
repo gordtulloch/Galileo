@@ -3,6 +3,8 @@
 
 """EQP — Equipment Control (TC-EQP-010 … TC-EQP-SAFE-010)."""
 
+import json
+import struct
 import time
 import pytest
 from tests.autosave_util import save_page
@@ -719,9 +721,84 @@ def _alpaca_camera(monkeypatch, replies):
     async def fake_put(attribute, **body):
         adapter.reads.append(attribute)
 
+    async def fake_get_image(timeout):
+        value = await fake_get("imagearray")
+        return None if value is None else adapter._read_image("application/json", json.dumps({"Value": value}).encode())
+
     monkeypatch.setattr(adapter, "_get", fake_get)
+    monkeypatch.setattr(adapter, "_get_image", fake_get_image)
     monkeypatch.setattr(adapter, "_put", fake_put)
     return adapter
+
+
+def _imagebytes(array, element, *, error=0, message=""):
+    """An Alpaca ImageBytes response for *array*, given in ASCOM (X first) order."""
+    header = struct.pack("<11i", 1, error, 1, 1, 44, 2, element, array.ndim, *array.shape, *[0] * (3 - array.ndim))
+    return header + (message.encode() if error else array.tobytes())
+
+
+@pytest.mark.requirement("TC-EQP-CAM-070")
+@pytest.mark.priority("P2")
+@pytest.mark.parametrize("binary", [True, False])
+@pytest.mark.parametrize("use_httpx", [True, False])
+async def test_tc_eqp_cam_070_alpaca_downloads_imagebytes_and_falls_back_to_json(monkeypatch, binary, use_httpx):
+    """EQP-CAM-070: ImageBytes is asked for and read in the type sent; a server without it is read as JSON."""
+    import sys
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    import numpy as np
+
+    from galileo.adapters.alpaca import AlpacaCameraAdapter
+    columns = np.array([[1, 2, 3], [4, 5, 65535]], dtype="<u2")     # 2 wide, 3 high
+    accepted = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            accepted.append(self.headers.get("Accept", ""))
+            body = _imagebytes(columns, 8) if binary else json.dumps({"Value": columns.tolist()}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/imagebytes" if binary else "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    if not use_httpx:
+        monkeypatch.setitem(sys.modules, "httpx", None)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        camera = AlpacaCameraAdapter(host="127.0.0.1", port=server.server_address[1])
+        image = await camera._get_image(timeout=10.0)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert "application/imagebytes" in accepted[0]
+    assert np.array_equal(image, columns.T) and image.flags.c_contiguous and image.flags.writeable
+    if binary:
+        assert image.dtype == np.uint16
+
+
+@pytest.mark.requirement("TC-EQP-CAM-070")
+@pytest.mark.priority("P2")
+def test_tc_eqp_cam_070_alpaca_imagebytes_colour_planes_and_errors():
+    """EQP-CAM-070: a colour frame keeps its planes last; a driver error or a cut-off response raises."""
+    import numpy as np
+
+    from galileo.adapters.alpaca import AlpacaCameraAdapter
+    from galileo.exceptions import DeviceError, DevicePropertyError
+    camera = AlpacaCameraAdapter(host="h", port=1)
+    colour = np.arange(2 * 3 * 3, dtype="<i4").reshape(2, 3, 3)
+    image = camera._read_image("application/imagebytes", _imagebytes(colour, 2))
+    assert np.array_equal(image, colour.swapaxes(0, 1))
+    with pytest.raises(DevicePropertyError, match="no image available"):
+        camera._read_image("application/imagebytes",
+                           _imagebytes(colour, 2, error=0x40B, message="no image available"))
+    with pytest.raises(DeviceError, match="truncated"):
+        camera._read_image("application/imagebytes", _imagebytes(colour, 2)[:-4])
 
 
 @pytest.mark.requirement("TC-EQP-CAM-010")

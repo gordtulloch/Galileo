@@ -6,14 +6,49 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import struct
+import urllib.parse
 
-from galileo.adapters.alpaca._base import AlpacaAdapter
+from galileo.adapters.alpaca._base import _TRANSPORT_ERRORS, AlpacaAdapter
 from galileo.core.capabilities import DeviceCapabilities
 from galileo.core.devices import DeviceCategory
 from galileo.exceptions import DeviceError
+from galileo.net import http_request, urlopen_http
 
 logger = logging.getLogger(__name__)
+
+# ImageBytes, Alpaca's binary image transfer: a header of 11 little-endian 32-bit integers
+# (MetadataVersion, ErrorNumber, ClientTransactionID, ServerTransactionID, DataStart,
+# ImageElementType, TransmissionElementType, Rank, Dimension1..3), then the pixels, last index fastest.
+_IMAGEBYTES = "application/imagebytes"
+_HEADER = struct.Struct("<11i")
+# TransmissionElementType -> numpy dtype
+_ELEMENT_DTYPES = {1: "<i2", 2: "<i4", 3: "<f8", 4: "<f4", 5: "<u8", 6: "u1", 7: "<i8", 8: "<u2", 9: "<u4"}
+
+
+def _decode_imagebytes(body: bytes):
+    """``(error, image)`` from an ImageBytes response: *error* is ``(number, message)`` or ``None``.
+    The image is in the type it was transmitted in (a 16-bit camera stays 16-bit), rows first."""
+    import numpy as np
+    if len(body) < _HEADER.size:
+        raise DeviceError(f"ImageBytes response is too short ({len(body)} bytes).")
+    version, error, _, _, start, _, element, rank, *dims = _HEADER.unpack_from(body)
+    if version != 1:
+        raise DeviceError(f"Unsupported ImageBytes metadata version {version}.")
+    if error:
+        return (error, body[start:].decode("utf-8", "replace")), None
+    dtype = _ELEMENT_DTYPES.get(element)
+    if dtype is None or rank not in (2, 3):
+        raise DeviceError(f"Unsupported ImageBytes image (element type {element}, rank {rank}).")
+    shape = tuple(dims[:rank])
+    count = int(np.prod(shape, dtype=np.int64))
+    if min(shape) <= 0 or start < _HEADER.size or len(body) - start < count * np.dtype(dtype).itemsize:
+        raise DeviceError(f"ImageBytes response is truncated or malformed (dimensions {shape}).")
+    pixels = np.frombuffer(body, dtype=dtype, count=count, offset=start).reshape(shape)
+    # ASCOM sends columns (X first). The copy is in row order, writable and in native byte order.
+    return None, np.array(pixels.swapaxes(0, 1), dtype=pixels.dtype.newbyteorder("="), order="C")
 
 
 class AlpacaCameraAdapter(AlpacaAdapter):
@@ -81,7 +116,6 @@ class AlpacaCameraAdapter(AlpacaAdapter):
         width, planes)`` for a colour camera. ``startexposure`` returns at once,
         so asking for ``imagearray`` straight away fails with "no image
         available" until the driver reports ``imageready``."""
-        import numpy as np
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._exposure_s + self._IMAGE_MARGIN_S
         while True:
@@ -97,11 +131,54 @@ class AlpacaCameraAdapter(AlpacaAdapter):
                     f"Alpaca Camera at {self.base_url} did not finish a {self._exposure_s:g} s exposure "
                     f"within {self._IMAGE_MARGIN_S:g} s of its end.")
             await asyncio.sleep(self._IMAGE_POLL_S)
-        value = await self._get("imagearray", timeout=self._exposure_s + self._IMAGE_MARGIN_S)
-        if value is None:
+        image = await self._get_image(timeout=self._exposure_s + self._IMAGE_MARGIN_S)
+        if image is None:
             raise DeviceError(f"Alpaca Camera at {self.base_url} returned no image data.")
-        # ASCOM sends the image as columns (X first); numpy/FITS want rows (Y first).
-        return np.asarray(value).swapaxes(0, 1)
+        return image
+
+    async def _get_image(self, timeout: float):  # noqa: ASYNC109 -- per-request HTTP timeout
+        """Download ``imagearray`` as ``(height, width[, planes])``, or ``None`` if there is none.
+
+        ImageBytes is asked for: it is many times smaller and faster to read than the JSON form,
+        which a server without it sends instead."""
+        await self._ensure_resolved()
+        self._transaction_id += 1
+        url = f"{self.base_url}/imagearray"
+        params = {"ClientID": self._client_id, "ClientTransactionID": self._transaction_id}
+        headers = {"Accept": f"{_IMAGEBYTES}, application/json"}
+        try:
+            try:
+                import httpx  # type: ignore[import]
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    resp = await client.get(url, params=params, headers=headers)
+                    resp.raise_for_status()
+                    content_type, body = resp.headers.get("content-type", ""), resp.content
+            except ImportError:
+                def _fetch():
+                    request = http_request(f"{url}?{urllib.parse.urlencode(params)}", headers=headers)
+                    with urlopen_http(request, timeout) as r:
+                        return r.headers.get("content-type", ""), r.read()
+                content_type, body = await asyncio.to_thread(_fetch)
+        except _TRANSPORT_ERRORS as exc:
+            raise self._unreachable_error(exc) from exc
+        # Unpacking a full frame takes long enough to stall the event loop.
+        return await asyncio.to_thread(self._read_image, content_type, body)
+
+    def _read_image(self, content_type: str, body: bytes):
+        """The image in an ``imagearray`` response of either form."""
+        import numpy as np
+        if _IMAGEBYTES in content_type.lower():
+            error, image = _decode_imagebytes(body)
+            data = {} if error is None else {"ErrorNumber": error[0], "ErrorMessage": error[1]}
+        else:
+            data, image = json.loads(body), None
+        if (data.get("ErrorNumber") or 0) == self._ASCOM_NOT_IMPLEMENTED:
+            return None
+        self._raise_on_alpaca_error(data, "imagearray")
+        if image is None and data.get("Value") is not None:
+            # ASCOM sends the image as columns (X first); numpy/FITS want rows (Y first).
+            image = np.ascontiguousarray(np.asarray(data["Value"]).swapaxes(0, 1))
+        return image
 
     async def set_temperature(self, temp_c: float) -> None:
         await self._put("setccdtemperature", SetCCDTemperature=temp_c)

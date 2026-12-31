@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 def _master_label(master_type: str) -> str:
     """Display name of a master of *master_type* ('bias' -> 'MasterBias')."""
     mt = str(master_type or '').strip().lower()
+    if mt == 'flatdark':
+        return "MasterFlatDark"
     if mt in ('bias', 'dark', 'flat'):
         return f"Master{mt.title()}"
     return f"Master{mt.title()}" if mt else 'Master'
@@ -133,9 +135,27 @@ def _precalibrated_status(session) -> dict | None:
     }
 
 
+def _flat_dark_master_for_light(session) -> bool:
+    """True if a flat-dark master exists for the flat of light session *session*."""
+    try:
+        from galileo.library.core.master_manager import get_master_manager
+        return bool(get_master_manager().flat_dark_master_for_light(session))
+    except Exception:
+        logger.warning("Failed FlatDark master lookup for a light session", exc_info=True)
+        return False
+
+
+def _flat_dark_session(session):
+    """The id of the flat-dark session linked to light session *session*'s flat, or ``None``."""
+    if not session.fitsFlatSession:
+        return None
+    flat = FitsSessionModel.get_or_none(FitsSessionModel.fitsSessionId == session.fitsFlatSession)
+    return flat.fitsDarkSession if flat is not None else None
+
+
 def _resource_part(kind: str, has_master: bool, has_session: bool, frame_count) -> tuple[str, str]:
     """(table text, tooltip line) for one calibration kind ('dark'/'flat'/'bias')."""
-    title = kind.title()
+    title = "FlatDark" if kind == "flatdark" else kind.title()
     if has_master:
         return _master_label(kind), f"✓ {title} master frame available"
     if has_session:
@@ -597,10 +617,19 @@ class SessionsTreeMixin(_MixinBase):
         has_flat_session = bool(session.fitsFlatSession)
 
         counts = self._session_usable_counts
+        # Either a flat-dark or a bias (LIB-180): the flat-dark when there is one, else the bias, as not every imager takes them.
+        flat_dark_session = _flat_dark_session(session)
+        has_flat_dark_master = _flat_dark_master_for_light(session)
+        if has_flat_dark_master or flat_dark_session:
+            pedestal = _resource_part("flatdark", has_flat_dark_master, bool(flat_dark_session),
+                                      counts.get(flat_dark_session))
+        else:
+            pedestal = _resource_part("bias", has_bias_master, has_bias_session, counts.get(session.fitsBiasSession))
+        has_pedestal = any([has_flat_dark_master, flat_dark_session, has_bias_master, has_bias_session])
         parts = [
             _resource_part("dark", has_dark_master, has_dark_session, counts.get(session.fitsDarkSession)),
             _resource_part("flat", has_flat_master, has_flat_session, counts.get(session.fitsFlatSession)),
-            _resource_part("bias", has_bias_master, has_bias_session, counts.get(session.fitsBiasSession)),
+            pedestal,
         ]
         status_parts = [text for text, _tip in parts]
         tooltip_parts = [tip for _text, tip in parts]
@@ -609,7 +638,7 @@ class SessionsTreeMixin(_MixinBase):
         available_count = sum([
             has_dark_master or has_dark_session,
             has_flat_master or has_flat_session,
-            has_bias_master or has_bias_session
+            has_pedestal
         ])
         readiness_percentage = (available_count / 3.0) * 100
 
@@ -620,10 +649,10 @@ class SessionsTreeMixin(_MixinBase):
             "text": ", ".join(status_parts),
             "tooltip": tooltip,
             "percentage": readiness_percentage,
-            "has_bias": has_bias_session or has_bias_master,
+            "has_bias": has_pedestal,
             "has_dark": has_dark_session or has_dark_master,
             "has_flat": has_flat_session or has_flat_master,
-            "has_masters": any([has_bias_master, has_dark_master, has_flat_master])
+            "has_masters": any([has_bias_master, has_dark_master, has_flat_master, has_flat_dark_master])
         }
 
     def _create_calibration_progress_widget(self, percentage, has_bias, has_dark, has_flat):

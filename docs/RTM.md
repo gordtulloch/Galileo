@@ -94,6 +94,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `EQP-CAM-040` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-040` |
 | `EQP-CAM-050` | P2 | SDD 4.2 `galileo.camera_cooling` | Test | `TC-EQP-CAM-050` |
 | `EQP-CAM-060` | P2 | SDD 4.2 `galileo.core.devices` | Test | `TC-EQP-CAM-060` |
+| `EQP-CAM-070` | P2 | SDD 4.3 `galileo.adapters.alpaca` | Test | `TC-EQP-CAM-070` |
 | `EQP-MNT-010` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-MNT-010` |
 | `EQP-MNT-020` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-MNT-020` |
 | `EQP-MNT-030` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-MNT-030` |
@@ -200,7 +201,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `IMG-220` | MVP | SDD 4.5a `galileo.annotate` / SDD 4.5 `galileo.ui.imaging` | Test | `TC-IMG-220` |
 | `IMG-230` | P2 | SDD 4.5 `galileo.ui.imaging` / `galileo.refocus` | Test | `TC-IMG-230` |
 | `IMG-240` | P2 | SDD 4.5 `galileo.ui.imaging` | Test | `TC-IMG-240` |
-| `IMG-250` | P2 | SDD 4.5 `galileo.ui.imaging` / `galileo.adapters.indi` / `galileo.imaging_settings` | Test | `TC-IMG-250` |
+| `IMG-250` | P2 | SDD 4.5 `galileo.ui.imaging` / `galileo.adapters.indi` / `galileo.imaging_settings` / `galileo.autofocus` / `galileo.platesolve` | Test | `TC-IMG-250` |
 | `IMG-260` | P2 | SDD 4.1 `galileo.bus`, imaging service | Test | `TC-IMG-260` |
 | `IMG-270` | P2 | SDD 4.5 `galileo.ui.imaging`, `galileo.annotate` | Test | `TC-IMG-270` |
 | `IMG-280` | P2 | SDD 4.5 `galileo.annotate`, Options > General | Test | `TC-IMG-280` |
@@ -700,6 +701,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LOG-050` | MVP | SDD 4.22 `galileo.diagnostics` | Test | `TC-LOG-050` |
 | `LOG-060` | — | Retired; superseded by `NOTE-010` | — | — |
 | `LOG-070` | MVP | SDD 4.22 `galileo.diagnostics` / `galileo.crashreport` | Test | `TC-LOG-070` |
+| `LOG-080` | P2 | SDD 4.22 `galileo.diagnostics` / `galileo.capture_log` | Test | `TC-LOG-080` |
+| `LOG-090` | P2 | SDD 4.22 `galileo.diagnostics` | Test | `TC-LOG-090` |
 
 ### `NOTE` — Event Notices
 

@@ -14,6 +14,7 @@ import traceback
 from enum import IntEnum
 from pathlib import Path
 
+from galileo.capture_log import LOGGER_NAME as CAPTURE_LOGGER
 from galileo.exceptions import DeviceError
 
 _APP_ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +36,30 @@ def default_log_dir() -> Path:
 _EXPECTED_CONNECTIVITY_ERRORS = (DeviceError, ConnectionError, TimeoutError, socket.gaierror)
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+# Siril prints a great deal; these loggers (and their children) go to siril.log and not to the run's log (LOG-090)
+_SIRIL_LOGGERS = ("galileo.processing.siril", "galileo.processing.siril_output")
+
+
+def _not_siril(record: logging.LogRecord) -> bool:
+    return not any(record.name == name or record.name.startswith(name + ".") for name in _SIRIL_LOGGERS)
+
+
+def _install_side_log(log_dir: Path, file_name: str, *logger_names: str) -> None:
+    """A log of its own for *logger_names*: appended to, unlike the run's log, so that restarting after a fault keeps
+    the record of it. Rolled over at 2 MB, three old files kept."""
+    from logging.handlers import RotatingFileHandler
+
+    handler = RotatingFileHandler(log_dir / file_name, maxBytes=2_000_000, backupCount=3, encoding="utf-8",
+                                  delay=True)
+    handler.setFormatter(_ConciseFormatter(_LOG_FORMAT))
+    for name in logger_names:
+        side = logging.getLogger(name)
+        for old in [h for h in side.handlers if isinstance(h, RotatingFileHandler)]:
+            side.removeHandler(old)
+            old.close()
+        side.addHandler(handler)
 
 
 class _ConciseFormatter(logging.Formatter):
@@ -91,6 +116,7 @@ def _ensure_tail_handler() -> None:
     # DEBUG-level records still reach the on-disk file via the root logger's
     # own DEBUG level and the separate FileHandler, just not this buffer.
     handler.setLevel(logging.INFO)
+    handler.addFilter(_not_siril)
     logging.getLogger().addHandler(handler)
     _tail_handler_installed = True
 
@@ -175,9 +201,12 @@ class DiagnosticsService:
             handler.close()
         file_handler = logging.FileHandler(log_file, mode="w", encoding="utf-8")
         file_handler.setFormatter(_ConciseFormatter(_LOG_FORMAT))
+        file_handler.addFilter(_not_siril)
         root_logger.addHandler(file_handler)
 
         _ensure_tail_handler()
+        _install_side_log(self._log_dir, "capture.log", CAPTURE_LOGGER)        # LOG-080
+        _install_side_log(self._log_dir, "siril.log", *_SIRIL_LOGGERS)          # LOG-090
 
     def log_info(self, message: str) -> None:
         self._record(Severity.INFO, message)
