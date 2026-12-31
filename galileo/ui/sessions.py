@@ -19,6 +19,7 @@ execution behavior this domain's own requirements (``SES-150``) actually specify
 
 from __future__ import annotations
 
+from galileo.ui.later import call_later
 from galileo.ui.qt_helpers import layout_widget, take_widget
 import hashlib
 import json
@@ -782,8 +783,7 @@ class BlockListWidget(QListWidget):
         # Called from the right button's release, and the dialog still opens on the next tick so its nested
         # exec() loop never runs inside a mouse handler (which on macOS left Qt routing later clicks to a
         # stale press target: buttons highlighted when pressed but never fired).
-        from PySide6.QtCore import QTimer
-        QTimer.singleShot(0, lambda: self._edit_block(block))
+        call_later(self, 0, lambda: self._edit_block(block))
 
     def _edit_block(self, block: SessionBlock) -> None:
         from galileo.ui.session_block_dialogs import open_block_parameter_dialog

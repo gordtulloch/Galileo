@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QLineEdit, QWidget,
 )
 
+from galileo.ui.later import call_later
+
 logger = logging.getLogger(__name__)
 
 _WIRED = "_galileo_autosave_wired"
@@ -138,5 +140,5 @@ class Debounce(QTimer):
 def install_autosave(page: QWidget, save: Callable[[], None]) -> Autosave:
     """Auto-save *page* by calling *save* whenever a field edit is finished."""
     autosave = Autosave(page, save)
-    QTimer.singleShot(0, autosave.rewire)  # once the page has finished building
+    call_later(autosave, 0, autosave.rewire)  # once the page has finished building
     return autosave

@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Closing or rebuilding a screen no longer leaves delayed actions behind.** Auto-save, camera cooling and a few other timed actions could run after their screen was gone, raising "already deleted" errors; this is the likely cause of the test run that crashed on Linux.
 - **A colour camera's flats are now found while imaging.** The Imaging screen looked for a flat with a blank filter, but the flats were filed as `OSC`, so it reported none and Live Stack did not apply them.
 - **A Library background query can no longer read a previous database.** A connection left open on a worker thread is now closed before the next query.
 - **Sky flats now use their dark flats instead of the bias** (`LIB-050`). A flat-dark had to match the exposure of the first flat in the session, but dark flats are taken at the exposure of the last one, so whenever the twilight sky changed the exposure the bias was subtracted. A flat-dark at any of the flats' exposures now counts, the latest first, both when building the master flat and when linking sessions. Masters already made this way need **Recreate** to pick it up.

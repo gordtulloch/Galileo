@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from galileo.ui.later import call_later
 from galileo.ui.processing_page import ProcessingSettingsPage
 from galileo.ui.qt_helpers import need
 import logging
@@ -554,8 +555,7 @@ class AppWindowCoreMixin:
         menus and the dock panes in line with what is loaded now, without a restart. Deferred to
         the event loop because the Options > Plugins page that triggered it is itself a page
         this may rebuild around."""
-        from PySide6.QtCore import QTimer
-        QTimer.singleShot(0, self._sync_plugin_ui)
+        call_later(self._window, 0, self._sync_plugin_ui)
 
     def _sync_plugin_ui(self: AppWindowState) -> None:
         pm = getattr(self, "_plugin_manager", None)

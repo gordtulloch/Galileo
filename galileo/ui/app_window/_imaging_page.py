@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from galileo.ui.later import call_later
 from galileo.ui.dark_label import show_calibration_availability
 from galileo.ui.qt_helpers import layout_widget
 from typing import TYPE_CHECKING, Any
@@ -1535,7 +1536,7 @@ class AppWindowImagingPageMixin:
                                 do_capture(loop=True)
                             if self._imaging_capture_threads.get(key) is None:
                                 _end_capture()      # stopped, or do_capture bailed out: release the buttons
-                        QTimer.singleShot(0, _restart)
+                        call_later(page, 0, _restart)
 
             def on_capture_failed(message: str) -> None:
                 looping.discard(key)
@@ -1643,10 +1644,15 @@ class AppWindowImagingPageMixin:
                     await action(camera)
                 return await camera.read_cooling()
             try:
-                cooling_bridge.state.emit(asyncio.run(run()))
-            except Exception as exc:
-                logger.debug("Camera cooling call failed", exc_info=True)
-                cooling_bridge.failed.emit(str(exc))
+                try:
+                    info = asyncio.run(run())
+                except Exception as exc:
+                    logger.debug("Camera cooling call failed", exc_info=True)
+                    cooling_bridge.failed.emit(str(exc))
+                else:
+                    cooling_bridge.state.emit(info)
+            except RuntimeError:
+                logger.debug("Imaging screen closed before the cooling reading arrived")
             finally:
                 cooling_busy.clear()
 
@@ -1721,7 +1727,7 @@ class AppWindowImagingPageMixin:
             _cooling_call()                       # a current reading at once, not at the next tick
 
         cooling_btn.clicked.connect(_show_cooling)
-        QTimer.singleShot(500, lambda: _cooling_call())
+        call_later(page, 500, _cooling_call)
 
         def _populate_more_menu() -> None:
             """Rebuild the More menu from the connected switch device: one row per channel ticked Show on

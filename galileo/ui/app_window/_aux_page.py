@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 
+from galileo.ui.later import call_later
 from galileo.ui.qt_helpers import take_widget
 from typing import TYPE_CHECKING, Any
 from collections.abc import Callable
@@ -521,7 +522,7 @@ class AppWindowAuxPageMixin:
                 self._window.statusBar().showMessage(outcome.message, 6000)
                 return
             # The server confirms a change a moment later; refreshing now would flip the control back.
-            QTimer.singleShot(400, _refresh_server_panel)
+            call_later(page, 400, _refresh_server_panel)
 
         def _fill_device_tab(device: str, groups: list) -> None:
             """(Re)build one device's category tabs, keeping the category the user had open."""

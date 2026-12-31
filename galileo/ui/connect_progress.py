@@ -10,11 +10,12 @@ import queue
 from collections.abc import Coroutine
 from typing import Any
 
-from PySide6.QtCore import QEventLoop, Qt, QThread, QTimer
+from PySide6.QtCore import QEventLoop, Qt, QThread
 from PySide6.QtWidgets import QApplication, QProgressDialog
 
 from galileo import connect_status
 from galileo.ui import startup_progress
+from galileo.ui.later import call_later
 
 
 def install(window) -> None:
@@ -67,4 +68,4 @@ def _run(window, coro: Coroutine) -> Any:
             dialog.close()
             dialog.deleteLater()
             # After the screen's own "Connected"/"Could not connect" line, so the outcome stays readable.
-            QTimer.singleShot(0, lambda text=last: window.statusBar().showMessage(text, 10000))
+            call_later(window, 0, lambda text=last: window.statusBar().showMessage(text, 10000))

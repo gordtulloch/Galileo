@@ -461,3 +461,22 @@ def test_tc_ext_070_shared_http_helper_refuses_non_http_urls():
     with patch("urllib.request.urlopen") as opened:
         net.urlopen_http("https://example.org/x", timeout=5)
     opened.assert_called_once()
+
+
+@pytest.mark.requirement("TC-EXT-010")
+@pytest.mark.priority("MVP")
+def test_tc_ext_010_delayed_calls_die_with_their_window():
+    """EXT-010: closing a window drops its pending delayed calls instead of running them on deleted widgets."""
+    import shiboken6
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from galileo.ui.later import call_later
+
+    app = QApplication.instance() or QApplication([])
+    ran = []
+    kept, deleted = QWidget(), QWidget()
+    call_later(kept, 0, lambda: ran.append("kept"))
+    call_later(deleted, 0, lambda: ran.append("deleted"))
+    shiboken6.delete(deleted)
+    app.processEvents()
+    assert ran == ["kept"]
