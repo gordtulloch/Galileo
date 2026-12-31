@@ -32,6 +32,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 
 **`CAL-100` added:** the Darks and Flats Assistants are modeless and hideable while running (Imaging button marks the run and reopens the dialog; a Pier change hides it) — tracing to SDD 4.5 `galileo.ui.imaging` (the shared behaviour lives in `galileo.ui.app_window._assistant_dialog`).
 
+**`CAL-140` added:** the Darks and Flats Assistants can create masters from the run's frames — `galileo.library.core.run_masters`, run on a worker thread by `galileo.ui.app_window._assistant_dialog.start_masters` — tracing to SDD 4.10 and 4.5.
+
 **`SEQ`/`SEQ-ADV` → `SES`:** this revision replaces the former `SEQ`/`SEQ-ADV` domains with the unified `SES` ("Sessions") domain end to end (SRS Sections 4.5/4.5a/4.6). Every row below uses `SES-*` IDs; there is no `SEQ`/`SEQ-ADV` row remaining in this matrix.
 
 ---
@@ -351,6 +353,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `CAL-100` | MVP | SDD 4.5 `galileo.ui.imaging` | Test | `TC-CAL-100` |
 | `CAL-130` | P2 | SDD 4.10 `galileo.calibration`; SDD 4.5 `galileo.ui.imaging` | Test | `TC-CAL-130` |
 | `CAL-120` | P2 | SDD 4.10 `galileo.calibration`; SDD 4.5 `galileo.ui.imaging` | Test | `TC-CAL-120` |
+| `CAL-140` | P2 | SDD 4.10 `galileo.calibration`; SDD 4.5 `galileo.ui.imaging` | Test | `TC-CAL-140` |
 
 ### `FOC` — Autofocus
 

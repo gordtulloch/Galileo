@@ -21,6 +21,10 @@ How many dark frames to capture at *each* exposure length in the list. With `10,
 
 Closes the cover of the connected flat panel, so no light reaches the sensor before you capture darks. Needs a flat panel connected on Equipment > Flat Panel.
 
+## Create masters after the run
+
+When ticked, Galileo stacks master calibration frames as soon as the run finishes, from the frames this run added to the Library: one master dark for each exposure length. Older frames are not included. The status line shows the progress, and the dialog cannot be closed (only hidden) until the masters are done. As with masters made in the Library, the frames that went into a master are moved to the Archive folder. A master needs at least 2 frames, and a stopped or failed run makes none.
+
 ## Start
 
 Starts capturing the darks. The dialog does not block the rest of Galileo, so you can keep working on other Piers. While a run is going its Close button becomes **Hide** (as do Esc and the window's X): the dialog goes away but the run carries on, and the Imaging screen's **Darks…** button shows "(running)" — press it to bring the dialog back with its live progress. Switching Pier also hides it. Once the run has ended, Close closes the dialog.

@@ -284,6 +284,7 @@ class _DarksThread(_QThreadBase):
         self._filter_name = filter_name
         self._count = max(1, int(count))
         self._wheel = wheel
+        self.library_ids: list = []     # every frame the run added to the Library, across exposures
 
     def _select_filter(self) -> None:
         """Put the chosen filter in the optical path before the first exposure (the frames are only
@@ -319,7 +320,32 @@ class _DarksThread(_QThreadBase):
                 if not self._service.stop_requested:
                     self.failed.emit(str(exc))
                     return
+            finally:
+                # capture_series starts a new list each call.
+                self.library_ids += getattr(self._service, "library_ids", [])
         self.finished_ok.emit()
+
+
+class _MastersThread(_QThreadBase):
+    """Stacks masters from the frames an assistant run added to the Library (CAL-140), off the UI thread."""
+
+    progress = Signal(str)
+    finished_ok = Signal(str)      # what was made, worded for the user
+    failed = Signal(str)
+
+    def __init__(self, file_ids: list, parent=None) -> None:
+        super().__init__(parent)
+        self._file_ids = list(file_ids)
+
+    def run(self) -> None:
+        try:
+            from galileo.library.core.run_masters import create_masters_for_frames
+            result = create_masters_for_frames(self._file_ids, self.progress.emit)
+        except Exception as exc:
+            logger.exception("Could not create masters after the assistant run")
+            self.failed.emit(str(exc))
+            return
+        self.finished_ok.emit(result.summary())
 
 
 class _FilterMoveThread(_QThreadBase):

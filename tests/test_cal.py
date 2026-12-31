@@ -633,3 +633,48 @@ async def test_tc_cal_090_panel_flats_on_a_light_only_panel(mock_indi_camera, mo
 
     mock_flat_panel.get_status = AsyncMock(return_value={"cover_state": "NotPresent"})       # Alpaca's way
     assert not await cal_mod.has_dust_cover(mock_flat_panel)
+
+
+# ---------------------------------------------------------------------------
+# TC-CAL-140
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-CAL-140")
+@pytest.mark.priority("P2")
+def test_tc_cal_140_masters_are_made_from_the_run_frames_only(tmp_path, monkeypatch):
+    """CAL-140: one master per calibration session from only the run's frames, correcting masters first; a
+    group of one frame is reported instead of stacked."""
+    import datetime
+    import uuid
+
+    from galileo.library.core import run_masters
+    from galileo.library.database import init_db
+    from galileo.library.models import fitsFile
+
+    init_db(tmp_path / "library.db")
+
+    def add(kind, exposure):
+        ident = str(uuid.uuid4())
+        fitsFile.create(fitsFileId=ident, fitsFileName=str(tmp_path / f"{ident}.fits"), fitsFileType=kind,
+                        fitsFileObject=kind, fitsFileDate=datetime.datetime(2026, 1, 1, 12), fitsFileExpTime=exposure,
+                        fitsFileTelescop="T", fitsFileInstrument="C", fitsFileXBinning="1", fitsFileYBinning="1")
+        return ident
+
+    add("Dark", "10")                                     # an earlier frame, not part of the run
+    flats = [add("Flat", "1"), add("Flat", "1")]
+    dark_flats = [add("Flat Dark", "1"), add("Flat Dark", "1")]
+    darks = [add("Dark", "10"), add("Dark", "10")]
+    lone = [add("Dark", "20")]
+
+    made = []
+
+    class Manager:
+        def create_master_from_session(self, session_id, cal_type, min_files, progress, frame_ids=None):
+            made.append((cal_type, sorted(frame_ids)))
+            return object()
+
+    monkeypatch.setattr(run_masters, "get_master_manager", lambda: Manager())
+    result = run_masters.create_masters_for_frames(flats + dark_flats + darks + lone)
+
+    assert made == [("dark", sorted(darks)), ("flatdark", sorted(dark_flats)), ("flat", sorted(flats))]
+    assert result.created == 3 and len(result.problems) == 1 and "at least 2" in result.problems[0]

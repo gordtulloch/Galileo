@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any
 import logging
 
 from ._assistant_dialog import (
-    _AssistantDialog, refresh_assistant_buttons, register_assistant, reopen_assistant,
+    _AssistantDialog, new_masters_check, refresh_assistant_buttons, register_assistant, reopen_assistant,
+    start_masters,
 )
 from ._common import _camera_backend_key_for_slot, _new_form_layout
 from ._threads import _FlatsThread
@@ -158,12 +159,16 @@ class AppWindowFlatsMixin:
         )
         form.addRow("", dark_flats_check)
 
+        masters_check = new_masters_check()
+        form.addRow("", masters_check)
+
         status_label = QLabel("")
         status_label.setObjectName("StatusHint")
         status_label.setWordWrap(True)
         outer.addWidget(status_label)
 
-        fields = (method_combo, exposure_spin, count_spin, filter_combo, adu_method_combo, led_spin, cover_spin, dark_flats_check)
+        fields = (method_combo, exposure_spin, count_spin, filter_combo, adu_method_combo, led_spin, cover_spin, dark_flats_check,
+                  masters_check)
 
         button_row = QHBoxLayout()
         start_btn = QPushButton("Start")
@@ -229,8 +234,6 @@ class AppWindowFlatsMixin:
                 )
 
         def finished(results) -> None:
-            self._flats_threads.pop(key, None)
-            set_running(False)
             total_frames = sum(r.frames_captured for r in results)
             summary = f"{run_state['method']} done — {total_frames} frame(s) captured."
             svc = run_state["service"]
@@ -248,6 +251,19 @@ class AppWindowFlatsMixin:
                         load_start_values()
                 except Exception:
                     logger.exception("Could not save the flats start values")
+            ids = list(run_state["frames"].library_ids)
+            if masters_check.isChecked() and ids and not svc.stop_requested:
+                stop_btn.setEnabled(False)          # the capture is over; the dialog still only hides
+                status_label.setText(f"{summary} Creating masters…")
+                self._flats_threads[key] = start_masters(
+                    self, ids, lambda text: status_label.setText(f"{summary} {text}…"),
+                    lambda message: end_run(f"{summary} {message}"))
+                return
+            end_run(summary)
+
+        def end_run(summary: str) -> None:
+            self._flats_threads.pop(key, None)
+            set_running(False)
             status_label.setText(summary)
             self._window.statusBar().showMessage(f"{summary} ({pier_name})", 6000)
             images = getattr(getattr(self, "_library_screens", None), "images", None)
@@ -332,6 +348,7 @@ class AppWindowFlatsMixin:
                 frames=frames, pier_name=getattr(self._current_pier, "name", "") or "",
             )
             run_state["service"] = svc
+            run_state["frames"] = frames
             from galileo.ui.safety_host import register_stopper
             register_stopper(self, f"flats assistant {key}", svc.request_stop)
 

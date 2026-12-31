@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING
 import logging
 
 from ._assistant_dialog import (
-    _AssistantDialog, refresh_assistant_buttons, register_assistant, reopen_assistant,
+    _AssistantDialog, new_masters_check, refresh_assistant_buttons, register_assistant, reopen_assistant,
+    start_masters,
 )
 from ._common import _camera_backend_key_for_slot, _new_form_layout
 from ._threads import _DarksThread
@@ -86,13 +87,16 @@ class AppWindowDarksMixin:
         count_spin.setToolTip("Number of dark frames to capture at each exposure length in the list.")
         form.addRow("Darks per exposure", count_spin)
 
+        masters_check = new_masters_check()
+        form.addRow("", masters_check)
+
         status_label = QLabel("")
         status_label.setObjectName("StatusHint")
         status_label.setWordWrap(True)
         outer.addWidget(status_label)
 
         pier_name = getattr(self._current_pier, "name", "") or "this Pier"
-        fields = (filter_combo, exposures_edit, count_spin)
+        fields = (filter_combo, exposures_edit, count_spin, masters_check)
         run_state: dict = {"service": None, "frames_captured": 0}
 
         def set_running(running: bool) -> None:
@@ -127,10 +131,21 @@ class AppWindowDarksMixin:
                 )
 
         def finished() -> None:
-            self._darks_threads.pop(key, None)
-            set_running(False)
             count = run_state["frames_captured"]
             summary = f"Darks done — {count} frame(s) captured."
+            ids = run_state["thread"].library_ids
+            if masters_check.isChecked() and ids and not run_state["service"].stop_requested:
+                stop_btn.setEnabled(False)          # the capture is over; the dialog still only hides
+                status_label.setText(f"{summary} Creating masters…")
+                self._darks_threads[key] = start_masters(
+                    self, ids, lambda text: status_label.setText(f"{summary} {text}…"),
+                    lambda message: complete(f"{summary} {message}"))
+                return
+            complete(summary)
+
+        def complete(summary: str) -> None:
+            self._darks_threads.pop(key, None)
+            set_running(False)
             status_label.setText(summary)
             self._window.statusBar().showMessage(f"{summary} ({pier_name})", 6000)
             _refresh_library()
@@ -197,6 +212,7 @@ class AppWindowDarksMixin:
             thread.finished_ok.connect(finished, Qt.ConnectionType.QueuedConnection)
             thread.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
             self._darks_threads[key] = thread
+            run_state["thread"] = thread
             set_running(True)
             status_label.setText(f"Moving the filter wheel to {filter_name}…" if filter_name and wheel is not None else "Starting…")
             thread.start()

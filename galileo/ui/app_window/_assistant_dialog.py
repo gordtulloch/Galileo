@@ -12,9 +12,12 @@ stay usable while an assistant is open.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from ._common import _QDialogBase
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ._state import AppWindowState
@@ -78,6 +81,43 @@ def refresh_assistant_buttons(app: AppWindowState) -> None:
         base = button.text().removesuffix(" (running)")
         running = dialog is not None and dialog.running
         button.setText(f"{base} (running)" if running else base)
+
+
+def new_masters_check():
+    """The assistants' "Create masters after the run" option (CAL-140)."""
+    from PySide6.QtWidgets import QCheckBox
+    check = QCheckBox("Create masters after the run")
+    check.setToolTip(
+        "When the run finishes, stack master calibration frames from the frames it added to the Library. "
+        "Those frames are then moved to the Library's Archive folder. A stopped or failed run makes none."
+    )
+    return check
+
+
+def start_masters(app: AppWindowState, file_ids: list, on_progress, on_done):
+    """Create the masters for *file_ids* on a worker thread and return it. *on_progress* gets status
+    text; *on_done* is called once with the outcome, whether or not it worked."""
+    from PySide6.QtCore import Qt
+
+    from ._threads import _MastersThread
+    thread = _MastersThread(file_ids, app._window)
+    thread.finished.connect(thread.deleteLater)
+
+    def done(message: str) -> None:
+        masters = getattr(getattr(app, "_library_screens", None), "masters", None)
+        if masters is not None:
+            try:
+                masters.refresh()
+            except Exception:
+                logger.exception("Could not refresh Library > Masters")
+        on_done(message)
+
+    queued = Qt.ConnectionType.QueuedConnection
+    thread.progress.connect(on_progress, queued)
+    thread.finished_ok.connect(done, queued)
+    thread.failed.connect(lambda message: done(f"Masters were not created: {message}"), queued)
+    thread.start()
+    return thread
 
 
 def hide_assistants_on_pier_change(app: AppWindowState) -> None:
