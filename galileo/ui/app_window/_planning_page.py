@@ -224,6 +224,14 @@ class AppWindowPlanningPageMixin:
         name_edit.setPlaceholderText("e.g. M31")
         form.addRow("Object name", name_edit)
 
+        from galileo.settings_store import get_setting, set_setting
+        simbad_check = QCheckBox("Search SIMBAD")
+        simbad_check.setChecked(bool(get_setting("planning", "search_simbad", True)))
+        simbad_check.setToolTip(
+            "If the name is not in the local database, look it up in SIMBAD (needs internet).")
+        simbad_check.toggled.connect(lambda on: set_setting("planning", "search_simbad", on))
+        form.addRow(simbad_check)
+
         type_combo = QComboBox()
         type_combo.addItem("Any")
         try:
@@ -458,15 +466,16 @@ class AppWindowPlanningPageMixin:
             finally:
                 progress_dlg.close()
 
-        def _render_results(asyncio, atlas, matches, location, progress) -> None:
+        def _render_results(asyncio, atlas, matches, location, progress,
+                            empty_text: str = "No matching objects.") -> None:
             """Fill the list with a tile per object in *matches* (search hits or saved targets)."""
             if not matches:
                 if saved_mode:
                     results.addItem("No saved targets yet — right-click a tile in Search or What's Up "
                                     "Tonight and choose Save.")
                 else:
-                    results.addItem("No matching objects.")
-                    self._window.statusBar().showMessage("No matching objects.", 4000)
+                    results.addItem(empty_text)
+                    self._window.statusBar().showMessage(empty_text, 4000)
                 return
 
             shown = matches[:200]
@@ -545,9 +554,15 @@ class AppWindowPlanningPageMixin:
                 from galileo.planning.sky_atlas import SkyAtlas, ObjectType
                 atlas = SkyAtlas()
                 name = name_edit.text().strip()
+                empty_text = "No matching objects."
                 if name:
                     before = len(atlas._catalog)
-                    matches = asyncio.run(atlas.search_online(name))
+                    use_simbad = simbad_check.isChecked()
+                    matches = asyncio.run(atlas.search_online(name, use_simbad=use_simbad))
+                    if not use_simbad:
+                        empty_text = "Not in the local database. Tick Search SIMBAD to look it up online."
+                    elif atlas.simbad_unreachable:
+                        empty_text = "Not in the local database, and SIMBAD could not be reached."
                     if len(atlas._catalog) > before:      # a new object was stored: show it in the Star Atlas too
                         reload_atlas = getattr(self, "_star_atlas_reload_catalogs", None)
                         if callable(reload_atlas):
@@ -584,7 +599,7 @@ class AppWindowPlanningPageMixin:
                 return
             finally:
                 QApplication.restoreOverrideCursor()
-            _render_results(asyncio, atlas, matches, location, progress)
+            _render_results(asyncio, atlas, matches, location, progress, empty_text)
 
         def load_saved() -> None:
             """Targets screen: redraw the list from the saved targets."""

@@ -266,7 +266,7 @@ def _simbad_row_to_object(row) -> DeepSkyObject:
     as decimal degrees, so no coordinate parsing is needed). Magnitude is
     *not* read here — see :func:`_search_simbad_sync` for why it's a
     separate, best-effort lookup rather than part of this primary query."""
-    main_id = str(row["main_id"]).strip()
+    main_id = str(row["main_id"]).strip().removeprefix("NAME ")     # Simbad's marker for a common name
     name = main_id.replace(" ", "")
     otype = str(row["otype"]) if "otype" in row.colnames else ""
     return DeepSkyObject(
@@ -277,6 +277,28 @@ def _simbad_row_to_object(row) -> DeepSkyObject:
         object_type=_object_type_from_simbad_otype(otype),
         magnitude=99.0,
     )
+
+
+# The primary CDS server first, then its Harvard mirror, for when CDS is down.
+_SIMBAD_SERVERS = ("simbad.cds.unistra.fr", "simbad.harvard.edu")
+
+
+def _query_simbad(name: str, field: str, wildcard: bool):
+    """``query_object`` for *name* with the extra votable *field*, trying each of
+    :data:`_SIMBAD_SERVERS` in turn and raising the last error if none answers."""
+    from astroquery.simbad import Simbad  # type: ignore[import]
+
+    for server in _SIMBAD_SERVERS:
+        try:
+            simbad = Simbad()
+            simbad.server = server
+            simbad.TIMEOUT = 8
+            simbad.add_votable_fields(field)
+            return simbad.query_object(name, wildcard=wildcard)
+        except Exception:
+            if server == _SIMBAD_SERVERS[-1]:
+                raise
+            logger.info("Simbad server %s failed; trying the next", server, exc_info=True)
 
 
 def _simbad_magnitude_sync(name: str) -> float:
@@ -290,12 +312,7 @@ def _simbad_magnitude_sync(name: str) -> float:
     failed/empty lookup here just leaves the object's magnitude unknown
     (``99.0``) rather than losing the match entirely."""
     try:
-        from astroquery.simbad import Simbad  # type: ignore[import]
-
-        simbad = Simbad()
-        simbad.TIMEOUT = 8
-        simbad.add_votable_fields("V")
-        table = simbad.query_object(name, wildcard=False)
+        table = _query_simbad(name, "V", wildcard=False)
         if table is None or len(table) == 0:
             return 99.0
         value = float(table[0]["V"])
@@ -322,13 +339,8 @@ def _search_simbad_sync(query: str) -> list[DeepSkyObject]:
     instead, which correctly resolves ``"M31"``, and wildcard search is still
     available whenever a caller actually wants a pattern match.
     """
-    from astroquery.simbad import Simbad  # type: ignore[import]
-
-    simbad = Simbad()
-    simbad.TIMEOUT = 8
-    simbad.add_votable_fields("otype")
     use_wildcard = any(ch in query for ch in "*?")
-    table = simbad.query_object(query, wildcard=use_wildcard)
+    table = _query_simbad(query, "otype", wildcard=use_wildcard)
     if table is None:
         return []
     objects = []
@@ -655,6 +667,8 @@ class SkyAtlas:
         self._cache_dir: Path | None = None
         self._target_list: list[DeepSkyObject] = []
         self._telescopius_api_key: str | None = None
+        #: True when the last :meth:`search_online` asked Simbad and could not reach it.
+        self.simbad_unreachable = False
 
     # --- Catalog access ---------------------------------------------------
 
@@ -669,7 +683,7 @@ class SkyAtlas:
             or any(q in d.lower() for d in o.designations)
         ]
 
-    async def search_online(self, query: str) -> list[DeepSkyObject]:
+    async def search_online(self, query: str, use_simbad: bool = True) -> list[DeepSkyObject]:
         """Search for *query* primarily via the offline catalog (:meth:`search`,
         SKY-010), falling back to a live Simbad lookup (ported from Obsy's
         ``target_query``, ADR-005) only when the catalog has no match — SKY-100:
@@ -684,12 +698,16 @@ class SkyAtlas:
         SKY-110), Telescopius's own target-search/suggestion data is layered on
         top of whatever the offline-first/Simbad-fallback path above already
         found — additive, never a substitute for it, and unavailable/failed
-        Telescopius augmentation never affects that path's own result."""
+        Telescopius augmentation never affects that path's own result.
+
+        *use_simbad* ``False`` (the Search screen's **Search SIMBAD** box unticked)
+        keeps the lookup to the offline catalog."""
+        self.simbad_unreachable = False
         q = query.strip()
         if not q:
             return list(self._catalog)
         offline_results = self.search(q)
-        if offline_results:
+        if offline_results or not use_simbad:
             results = list(offline_results)
         else:
             logger.info("No offline catalog match for %r; falling back to Simbad", q)
@@ -697,6 +715,7 @@ class SkyAtlas:
                 results = await asyncio.to_thread(_search_simbad_sync, q)
             except Exception:
                 logger.info("Simbad search for %r failed; no results", q, exc_info=True)
+                self.simbad_unreachable = True
                 results = []
             if results:
                 logger.info("Simbad search for %r found %d object(s)", q, len(results))

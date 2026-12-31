@@ -814,6 +814,13 @@ async def test_tc_sky_100_catalog_first_search_with_simbad_fallback(sky_atlas):
     with patch.object(sky_mod, "_search_simbad_sync", side_effect=OSError("no network")):
         results = await sky_atlas.search_online("Nowhere Object")
         assert results == []
+        assert sky_atlas.simbad_unreachable
+
+    # Search SIMBAD unticked -> the lookup stays in the offline catalog.
+    with patch.object(sky_mod, "_search_simbad_sync") as mock_search:
+        assert await sky_atlas.search_online("Nowhere Object", use_simbad=False) == []
+        assert not sky_atlas.simbad_unreachable
+        mock_search.assert_not_called()
 
     # Offline catalog has no match, Simbad reachable but also finds nothing -> no results.
     with patch.object(sky_mod, "_search_simbad_sync", return_value=[]):
@@ -870,6 +877,31 @@ def test_tc_sky_100_simbad_magnitude_lookup_returns_unknown_for_anything_unusabl
     monkeypatch.setattr(simbad_mod, "Simbad", FakeSimbad)
 
     assert sky_mod._simbad_magnitude_sync("M42") == pytest.approx(expected)
+
+
+@pytest.mark.requirement("TC-SKY-100")
+@pytest.mark.priority("MVP")
+def test_tc_sky_100_simbad_mirror_is_tried_when_the_primary_server_fails(monkeypatch):
+    """SKY-100: A failing primary Simbad server falls through to the mirror; all failing raises."""
+    sky_mod = pytest.importorskip("galileo.planning.sky_atlas")
+    simbad_mod = pytest.importorskip("astroquery.simbad")
+    down = {sky_mod._SIMBAD_SERVERS[0]}
+
+    class FakeSimbad:
+        def add_votable_fields(self, *fields):
+            pass
+
+        def query_object(self, name, wildcard=False):
+            if self.server in down:
+                raise OSError("404")
+            return self.server
+
+    monkeypatch.setattr(simbad_mod, "Simbad", FakeSimbad)
+
+    assert sky_mod._query_simbad("M42", "otype", wildcard=False) == sky_mod._SIMBAD_SERVERS[1]
+    down.update(sky_mod._SIMBAD_SERVERS)
+    with pytest.raises(OSError):
+        sky_mod._query_simbad("M42", "otype", wildcard=False)
 
 
 # ---------------------------------------------------------------------------
