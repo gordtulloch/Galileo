@@ -253,7 +253,7 @@ class AppWindowImagingSupportMixin:
         INDI) — a Pier with nine devices on one such host froze the window for over a minute. During a switch the
         answer is remembered per server so only the first device pays; outside one every connect is probed afresh.
         A localhost/empty server is not probed (the adapters report their own errors there)."""
-        import socket
+        from galileo.net import tcp_reachable
         if not server or not port:
             return True
         cache = self.__dict__.setdefault("_probe_cache", {})
@@ -262,11 +262,8 @@ class AppWindowImagingSupportMixin:
         key = (server, int(port))
         if key in cache:
             return cache[key]
-        try:
-            with socket.create_connection(key, timeout=2.0):
-                ok = True
-        except OSError:
-            ok = False
+        ok = tcp_reachable(*key)
+        if not ok:
             logger.warning("%s:%s is not reachable; skipping its devices for now", server, port)
         if getattr(self, "_pier_switching", False):
             cache[key] = ok

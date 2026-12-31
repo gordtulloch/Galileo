@@ -47,14 +47,14 @@ def _already_connected(window: Any, category: str, slot: str) -> bool:
     return held is not None
 
 
-def _wanted(window: Any, level: int) -> list[tuple[tuple, Any]]:
-    """``(key, adapter)``, built but not connected, for each device of *level* that its screen is about to connect."""
+def _wanted(window: Any, level: int) -> list[tuple[tuple, str, Any]]:
+    """``(key, slot, configure)`` for each device of *level* that its screen is about to connect."""
     from galileo.mount_ops import apply_site
     from galileo.observatory import list_device_configs, startup_order_of
 
     configs = list_device_configs(window._current_pier)
     primary = {c.category: c for c in configs if c.slot == "primary"}
-    wanted: list[tuple[tuple, Any]] = []
+    wanted: list[tuple[tuple, str, Any]] = []
     reachable: dict[tuple[str, int], bool] = {}
     for cfg in configs:
         category = _CATEGORIES.get(cfg.category)
@@ -64,36 +64,51 @@ def _wanted(window: Any, level: int) -> list[tuple[tuple, Any]]:
             continue
         shared = primary.get(cfg.category, cfg)     # a screen's extra slots use the primary's connection fields
         key = _key(category, shared.driver, shared.server, shared.port, cfg.device_name)
-        _, driver, server, port, name = key
+        _, _, server, port, _ = key
         if (server, port) not in reachable:
             reachable[server, port] = window._server_reachable(server, port)
         if not reachable[server, port]:
             continue
-        adapter = window._make_adapter(category, driver, server, port, name)
+        configure = None
         if cfg.category == "mount":
-            apply_site(adapter, window._current_observatory)
-        wanted.append((key, adapter))
+            def configure(adapter: Any, observatory: Any = window._current_observatory) -> None:
+                apply_site(adapter, observatory)
+        wanted.append((key, cfg.slot, configure))
     return wanted
 
 
-async def _connect_together(wanted: list[tuple[tuple, Any]]) -> dict[tuple, Any]:
-    """Connect them at once; one physical INDI device serving two categories takes them in turn. A failure is
-    logged and stored as ``None``."""
-    groups: dict[tuple, list[tuple[tuple, Any]]] = {}
-    for key, adapter in wanted:
-        category, driver, server, port, name = key
-        groups.setdefault((server, port, name, None if driver == "INDI" else category), []).append((key, adapter))
+async def _connect_one(window: Any, key: tuple, slot: str, configure: Any) -> Any:
+    """Connect one device the way its screen would (through the device service when that is on); ``None`` after
+    logging why not."""
+    from galileo import desktop_devices
+
+    category, driver, server, port, name = key
+    try:
+        if desktop_devices.enabled():
+            return await desktop_devices.service().connect_device(
+                desktop_devices.pier_id(window._current_pier), category.value, slot, driver, server, port, name,
+                configure)
+        adapter = window._make_adapter(category, driver, server, port, name)
+        if configure is not None:
+            configure(adapter)
+        await adapter.connect()
+    except Exception:
+        logger.exception("Could not connect %s %r at %s:%s", category.value, name, server, port)
+        return None
+    return adapter
+
+
+async def _connect_together(window: Any, wanted: list[tuple[tuple, str, Any]]) -> dict[tuple, Any]:
+    """Connect them at once; one physical INDI device serving two categories takes them in turn."""
+    groups: dict[tuple, list[tuple[tuple, str, Any]]] = {}
+    for item in wanted:
+        category, driver, server, port, name = item[0]
+        groups.setdefault((server, port, name, None if driver == "INDI" else category), []).append(item)
     done: dict[tuple, Any] = {}
 
-    async def connect(group: list[tuple[tuple, Any]]) -> None:
-        for key, adapter in group:
-            try:
-                await adapter.connect()
-            except Exception:
-                logger.exception("Could not connect %s %r at %s:%s", key[0].value, key[4], key[2], key[3])
-                done[key] = None
-            else:
-                done[key] = adapter
+    async def connect(group: list[tuple[tuple, str, Any]]) -> None:
+        for key, slot, configure in group:
+            done[key] = await _connect_one(window, key, slot, configure)
 
     await asyncio.gather(*(connect(g) for g in groups.values()))
     return done
@@ -101,16 +116,16 @@ async def _connect_together(wanted: list[tuple[tuple, Any]]) -> dict[tuple, Any]
 
 def preconnect(window: Any, level: int) -> None:
     """Connect *level*'s devices together, ready for the screens. Never raises."""
-    from galileo import connect_status, desktop_devices
+    from galileo import connect_status
 
-    if window._current_pier is None or desktop_devices.enabled():
+    if window._current_pier is None:
         return
     try:
         wanted = _wanted(window, level)
         if len(wanted) < 2:                 # nothing to gain: leave it to the screen
             return
         started = time.perf_counter()
-        window._prepared = connect_status.run(_connect_together(wanted))
+        window._prepared = connect_status.run(_connect_together(window, wanted))
         logger.info("Connected %d device(s) of Startup Sequence %d together in %.1fs",
                     sum(a is not None for a in window._prepared.values()), level, time.perf_counter() - started)
     except Exception:
@@ -135,6 +150,8 @@ def release_unused(window: Any) -> None:
             continue
         logger.warning("No screen took the connection to %r; disconnecting it", key[4])
         try:
+            from galileo import desktop_devices
+            desktop_devices.forget(adapter)
             asyncio.run(adapter.disconnect())
         except Exception:
             logger.exception("Could not disconnect %r", key[4])

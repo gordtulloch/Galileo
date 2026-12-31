@@ -2352,7 +2352,8 @@ def test_tc_eqp_100_desktop_pauses_only_after_a_new_connection(monkeypatch):
 
 @pytest.mark.requirement("TC-EQP-100")
 @pytest.mark.priority("P2")
-def test_tc_eqp_100_desktop_connects_one_number_together(settings_db, monkeypatch):
+@pytest.mark.parametrize("in_service", [False, True])
+def test_tc_eqp_100_desktop_connects_one_number_together(settings_db, monkeypatch, in_service):
     """EQP-100: the screens' devices of one number connect at once, each screen takes its own connection, a device
     already held is left alone, and a connection nobody takes is closed."""
     import asyncio
@@ -2392,6 +2393,11 @@ def test_tc_eqp_100_desktop_connects_one_number_together(settings_db, monkeypatc
         return adapter
 
     held = object()
+    from galileo import desktop_devices
+    desktop_devices.reset()
+    monkeypatch.setattr(desktop_devices, "enabled", lambda: in_service)
+    if in_service:
+        desktop_devices.service(factory=make_adapter)
     window = SimpleNamespace(
         _current_pier=pier, _current_observatory=site, _camera_backends={},
         _server_reachable=lambda server, port: True, _make_adapter=make_adapter,
@@ -2411,6 +2417,47 @@ def test_tc_eqp_100_desktop_connects_one_number_together(settings_db, monkeypatc
     assert take_prepared(window, DeviceCategory.SWITCH, "INDI", "h", 7624, "Later") == (False, None)
     release_unused(window)
     assert sorted(closed) == ["Cam", "Roof"]
+    if in_service:      # the service holds what a screen took, not what was thrown away
+        pid = desktop_devices.pier_id(pier)
+        assert desktop_devices.service().controllers(pid, "camera")
+        assert not desktop_devices.service().controllers(pid, "dome")
+    desktop_devices.reset()
+
+
+@pytest.mark.requirement("TC-EQP-100")
+@pytest.mark.priority("P2")
+def test_tc_eqp_100_reachability_check_tries_ipv4_first(monkeypatch):
+    """EQP-100: an unanswering IPv6 address listed first does not delay the check that a server is there."""
+    import socket
+
+    from galileo import net
+
+    tried: list[int] = []
+
+    class Sock:
+        def __init__(self, family, *_args):
+            self.family = family
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def settimeout(self, _seconds):
+            pass
+
+        def connect(self, _address):
+            tried.append(self.family)
+            if self.family != socket.AF_INET:
+                raise TimeoutError
+
+    found = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fe80::1", 7624, 0, 0)),
+             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 7624))]
+    monkeypatch.setattr(net.socket, "getaddrinfo", lambda *a, **k: found)
+    monkeypatch.setattr(net.socket, "socket", Sock)
+    assert net.tcp_reachable("name.local", 7624)
+    assert tried == [socket.AF_INET]
 
 
 @pytest.mark.requirement("TC-EQP-CAM-060")

@@ -681,7 +681,7 @@ Significant events are announced as brief floating panels instead of being read 
 | NOTE-060 | Notices shall not be announced while the application is starting up: from launch until the start-up splash and its status display have finished, notices are dropped, not queued, so initial equipment connections are not replayed once the window is up. | MVP |
 | NOTE-070 | Every error a running session records, and every session that cannot start, shall raise an error notice (`NOTE-010`). | MVP |
 | NOTE-080 | The desktop shall show only the notices of the Pier selected in the top bar, plus those that belong to no Pier (application-wide messages), so that Piers working at the same time cannot be mistaken for one another. The event feed to remote clients (`NOTE-040`) still carries every notice, with its Pier. | MVP |
-| NOTE-090 | When the desktop connects several devices at once (start-up, selecting a Pier, the top bar's Connect), it shall announce them with one "Connecting devices… complete." notice naming any that did not connect, rather than a notice or progress line per device. The start-up splash shall likewise show one "Building screens…" line rather than one per screen. | P2 |
+| NOTE-090 | When the desktop connects several devices at once (start-up, selecting a Pier, the top bar's Connect), it shall not post a notice or add a progress line for each device; it shall post one notice naming any that did not connect, and none when all did. The start-up splash and the Pier-switch progress panel shall list only the major operations (such as "Building user interface" and "Loading Pier …"), not each screen or step. | P2 |
 
 ### 4.22 `LIB` — Image Library & Repository Management (merged from AstroFiler)
 

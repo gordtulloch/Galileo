@@ -79,16 +79,15 @@ def main() -> None:
     splash_started_at = time.monotonic()
     splash = _show_splash(app)
 
-    # Operations still to come once the main window module is imported are added then (add_steps);
-    # the fixed ones here are: diagnostics, crash handlers, database, window code, window chrome,
-    # plugins, top bar, theme, watchdog.
+    # The bar's total is fixed from the start, so that it never goes backwards: diagnostics, database, plugins,
+    # one step per screen (10), Options and the safety watch.
     from galileo.ui import startup_progress
     progress = None
     if splash is not None:
-        progress = startup_progress.StartupProgress(splash, app, total=9)
+        progress = startup_progress.StartupProgress(splash, app, total=15)
         startup_progress.set_reporter(progress)
 
-    startup_progress.report("Starting diagnostics")
+    startup_progress.report("Starting Galileo")
     from galileo.diagnostics import DiagnosticsService
     DiagnosticsService()
     logger.info("Galileo %s starting", _version())
@@ -97,20 +96,17 @@ def main() -> None:
     install_bridge()          # NOTE-030: device, solve, focus, safety and session events become on-screen notices
 
     # Last-chance crash reporting (LOG-070): excepthooks, faulthandler, fatal-error dialog.
-    startup_progress.report("Installing crash reporting")
     from galileo.crashreport import install_crash_handlers, show_fatal_dialog
     install_crash_handlers(dialog=show_fatal_dialog)
 
-    startup_progress.report("Opening database and applying migrations")
+    startup_progress.report("Opening database")
     from galileo.library.database import init_db
     init_db()
 
-    startup_progress.report("Loading user interface code")
-    from galileo.ui.app_window import AppWindow, PRIMARY_SECTIONS
-    startup_progress.add_steps(len(PRIMARY_SECTIONS) + 2)   # one per screen, plus Options
+    from galileo.ui.app_window import AppWindow
     window = AppWindow()
 
-    startup_progress.report("Starting watchdog")
+    startup_progress.report("Starting safety watch")
     # Crash/hang watchdog (SAFE-060): beaten from the event loop, stopped on aboutToQuit.
     try:
         from galileo.ui.app_window._watchdog import start_watchdog
@@ -118,7 +114,6 @@ def main() -> None:
     except Exception:
         logger.exception("Could not start the watchdog")
 
-    startup_progress.report("Starting the safety watch")
     # The protective stop (SAFE-130 … SAFE-180). The watchdog above covers a hang; this covers the weather.
     try:
         from galileo.ui.safety_host import start_safety

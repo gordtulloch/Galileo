@@ -92,13 +92,17 @@ class AppWindowCoreMixin:
         self._active_camera_slot: str = "primary"
         self._active_optics_position: int = 0
 
-        from galileo.ui.startup_progress import report as _progress
+        from galileo.ui.startup_progress import report as _progress, single_line
         _progress("Discovering plugins")
         from galileo.plugins import PluginManager
         self._plugin_manager = PluginManager()
         self._plugin_manager.initialize_from_disk()
 
-        _progress("Creating main window")
+        with single_line("Building user interface"):       # one splash line for all of it (NOTE-090)
+            self._build_window()
+
+    def _build_window(self) -> None:
+        """The main window, its top bar, screens and theme."""
         from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QStatusBar
         from galileo import __version__
         self._window = QMainWindow()
@@ -131,7 +135,6 @@ class AppWindowCoreMixin:
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        _progress("Building top bar and equipment selectors")
         outer.addWidget(cast("AppWindowState", self)._build_top_bar())
 
         body = QWidget()
@@ -155,7 +158,6 @@ class AppWindowCoreMixin:
         cast("AppWindowState", self)._build_plugin_docks()
         self._plugin_manager.add_change_listener(cast("AppWindowState", self)._on_plugins_changed)
 
-        _progress("Applying theme")
         self._theme.set_theme(self._theme.current_theme)  # applies the stylesheet
 
     @property

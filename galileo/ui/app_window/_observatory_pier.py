@@ -531,13 +531,8 @@ class AppWindowObservatoryPierMixin:
             levels[page_id] = ({n for (category, _slot), n in orders.items() if category in categories}
                                or {DEFAULT_STARTUP_ORDER})
         self._connect_orders = orders
-        with connecting_devices() as batch, startup_progress.single_line("Connecting devices…"):
-            before = self._devices_connected
+        with connecting_devices(), startup_progress.single_line(None):     # no per-device lines (NOTE-090)
             self._connect_levels(connectors, levels, run)
-            # The screens' own connects post no event, so the batch is told by the count.
-            batch["connected"] = batch["connected"] or self._devices_connected > before
-        if batch["connected"] and hasattr(self, "_window"):
-            self._window.statusBar().showMessage("Connecting devices… complete.", 4000)
 
     def _connect_levels(self: AppWindowState, connectors: list, levels: dict, run) -> None:
         """The connects of :meth:`_autoconnect_in_order`, one Startup Sequence number after another."""
@@ -747,8 +742,10 @@ class AppWindowObservatoryPierMixin:
             # A switch blocks the UI until the last device has connected, so show the same progress splash as
             # start-up (a no-op when start-up's own is already up, or before the window is shown).
             progress = startup_progress.transient_progress(total) if window_shown else nullcontext(False)
-            with progress:
-                startup_progress.report(f"Switching to Pier {pier_name}" if pier_name else "Switching Pier")
+            # One line for the whole of it (NOTE-090): the steps only move the bar; connecting has its own line.
+            # At start-up there is no panel of its own, and these steps are not in start-up's total.
+            line = f"Loading Pier {pier_name}" if pier_name else "Loading Pier"
+            with progress as own_bar, startup_progress.single_line(line, count=own_bar):
                 for page_id, state in self._device_pages.items():
                     timed(f"{page_id} reload", state["reload"], f"Loading {page_id} settings")
                 self._autoconnect_in_order(lambda page_id, autoconnect: timed(
