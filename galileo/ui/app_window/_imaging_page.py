@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from galileo.ui.later import call_later
+from galileo import capture_log
 from galileo.ui.dark_label import show_calibration_availability
 from galileo.ui.qt_helpers import layout_widget
 from typing import TYPE_CHECKING, Any
@@ -1427,6 +1428,7 @@ class AppWindowImagingPageMixin:
                 self._window.statusBar().showMessage("Wait for the filter wheel and focuser to finish moving.", 4000)
                 return
             if self._imaging_capture_threads.get(key) is not None:
+                capture_log.note(service, "CAPTURE refused, the previous capture has not finished")
                 self._window.statusBar().showMessage("A capture is already running on this Pier.", 4000)
                 return
 
@@ -1500,6 +1502,7 @@ class AppWindowImagingPageMixin:
                 photometry_btn.setEnabled(service.current_frame is not None)
 
             def _end_capture(restarting: bool = False) -> None:
+                capture_log.note(service, "screen told the capture has ended (loop restarting: %s)", restarting)
                 self._imaging_capture_threads.pop(key, None)
                 # Always stop this capture's countdown timer, displayed or not: left running it keeps
                 # painting the finished capture's last "Frame N of N" over the next capture's status.
@@ -1591,6 +1594,8 @@ class AppWindowImagingPageMixin:
             thread.failed.connect(on_capture_failed, queued)
             self._imaging_capture_threads[key] = thread
             countdown["thread"] = thread
+            capture_log.note(service, "%s pressed: quantity=%d object=%r", "LOOP" if loop else "CAPTURE", quantity,
+                             service.object_name)
             thread.start()
             _tick_countdown()
 
@@ -1603,6 +1608,8 @@ class AppWindowImagingPageMixin:
             from galileo.current_object import pier_key
             looping.discard(pier_key(self._current_pier))
             service = _current_service()
+            capture_log.note(service, "STOP pressed: capture thread alive: %s",
+                             self._imaging_capture_threads.get(pier_key(self._current_pier)) is not None)
             service.request_stop()
             status_label.setText("Stopping…")
             camera = service._camera
@@ -1610,8 +1617,11 @@ class AppWindowImagingPageMixin:
                 import asyncio
                 try:
                     asyncio.run(camera.abort_exposure())
-                except Exception:
+                except Exception as exc:
                     logger.exception("Could not abort the exposure")
+                    capture_log.note(service, "camera ABORT FAILED: %s: %s", type(exc).__name__, exc)
+                else:
+                    capture_log.note(service, "camera abort sent")
 
         stop_capture_btn.clicked.connect(stop_capture)
 

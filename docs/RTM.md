@@ -701,6 +701,8 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LOG-050` | MVP | SDD 4.22 `galileo.diagnostics` | Test | `TC-LOG-050` |
 | `LOG-060` | — | Retired; superseded by `NOTE-010` | — | — |
 | `LOG-070` | MVP | SDD 4.22 `galileo.diagnostics` / `galileo.crashreport` | Test | `TC-LOG-070` |
+| `LOG-080` | P2 | SDD 4.22 `galileo.diagnostics` / `galileo.capture_log` | Test | `TC-LOG-080` |
+| `LOG-090` | P2 | SDD 4.22 `galileo.diagnostics` | Test | `TC-LOG-090` |
 
 ### `NOTE` — Event Notices
 

@@ -663,6 +663,8 @@ Plugins are divided into two tiers: **first-party** (authored by the Galileo pro
 | LOG-050 | The logging service shall reset (start a new, truncated) datestamped log file at the beginning of every application run, rather than appending to a prior run's log. | MVP |
 | LOG-060 | *Retired.* The per-screen log pane is superseded by event notices (`NOTE-010`); the full log stays available through the log viewer (`LOG-020`). | — |
 | LOG-070 | The system shall install last-chance crash handlers at start-up (`sys.excepthook`, `threading.excepthook`, the asyncio loop exception handler and `faulthandler`) that write a crash report (traceback, version, platform, recent log tail, with credentials scrubbed) to a crash-reports directory under the platform data directory and, where the Qt application is running, show a fatal-error dialog. | MVP |
+| LOG-080 | The system shall record each capture's start, stop requests, frames and actual end, with the object, frame number, live stack size and any earlier run still in progress, in a `capture.log` that is kept across application runs. | P2 |
+| LOG-090 | The system shall write the Siril integration's log messages, including Siril's own output, to a `siril.log` of their own and not to the run's log. | P2 |
 
 ### 4.21a `NOTE` — Event Notices
 
