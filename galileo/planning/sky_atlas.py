@@ -16,6 +16,7 @@ import json
 import logging
 import math
 import re
+import threading
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -633,6 +634,11 @@ def _norm(name: str) -> str:
     return re.sub(r"[\s_]+", "", name).upper()
 
 
+def _search_key(name: str) -> str:
+    """*name* for matching: no case, spaces or leading zeros, so NGC869, ngc 869 and NGC 0869 are alike."""
+    return re.sub(r"(?<!\d)0+(?=\d)", "", _norm(name))
+
+
 def _match_existing(catalog: list[DeepSkyObject], obj: DeepSkyObject) -> DeepSkyObject | None:
     """The catalog entry that is the same object as *obj* — by designation, or within 1 arcmin."""
     keys = {_norm(n) for n in (obj.primary_name, *obj.designations)}
@@ -706,17 +712,23 @@ class SkyAtlas:
     # --- Catalog access ---------------------------------------------------
 
     def search(self, query: str) -> list[DeepSkyObject]:
-        """Return objects whose name or designations match *query* (case-insensitive)."""
-        q = query.strip().lower()
+        """Return objects whose name or designations contain *query*, ignoring case, spaces and leading
+        zeros; exact matches come first."""
+        q = _search_key(query)
         if not q:
             return list(self._catalog)
-        return [
-            o for o in self._catalog
-            if q in o.primary_name.lower()
-            or any(q in d.lower() for d in o.designations)
-        ]
+        exact, partial = [], []
+        for o in self._catalog:
+            keys = [_search_key(n) for n in (o.primary_name, *o.designations)]
+            if q in keys:
+                exact.append(o)
+            elif any(q in k for k in keys):
+                partial.append(o)
+        return exact + partial
 
-    async def search_online(self, query: str, use_simbad: bool = True) -> list[DeepSkyObject]:
+    async def search_online(
+        self, query: str, use_simbad: bool = True, cancelled: threading.Event | None = None,
+    ) -> list[DeepSkyObject]:
         """Search for *query* primarily via the offline catalog (:meth:`search`,
         SKY-010), falling back to a live Simbad lookup (ported from Obsy's
         ``target_query``, ADR-005) only when the catalog has no match — SKY-100:
@@ -734,7 +746,8 @@ class SkyAtlas:
         Telescopius augmentation never affects that path's own result.
 
         *use_simbad* ``False`` (the Search screen's **Search SIMBAD** box unticked)
-        keeps the lookup to the offline catalog."""
+        keeps the lookup to the offline catalog. A lookup whose *cancelled* event is set by the time
+        Simbad answers stores nothing."""
         self.simbad_unreachable = False
         q = query.strip()
         if not q:
@@ -750,6 +763,8 @@ class SkyAtlas:
                 logger.info("Simbad search for %r failed; no results", q, exc_info=True)
                 self.simbad_unreachable = True
                 results = []
+            if cancelled is not None and cancelled.is_set():
+                return []
             if results:
                 logger.info("Simbad search for %r found %d object(s)", q, len(results))
                 results = self._remember(results)

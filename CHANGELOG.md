@@ -28,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - **Sky flats now use their dark flats instead of the bias** (`LIB-050`). A flat-dark had to match the exposure of the first flat in the session, but dark flats are taken at the exposure of the last one, so whenever the twilight sky changed the exposure the bias was subtracted. A flat-dark at any of the flats' exposures now counts, the latest first, both when building the master flat and when linking sessions. Masters already made this way need **Recreate** to pick it up.
+- **The Planning > Search progress window has a Cancel button**, so a slow SIMBAD lookup or thumbnail download no longer has to be waited out. The window stays responsive while these run.
+- **A name finds its object however it is spaced** (`SKY-010`). Searching "NGC869" now finds NGC 869 at once, as do "M 31" for M31 and "NGC 0869". Before, they missed the local database and went to SIMBAD.
 - **SIMBAD lookups work when the main SIMBAD server is down.** Galileo now falls back to SIMBAD's Harvard mirror (through its per-object page, as the mirror's query service is usually too busy), for Search, the Imaging target name and the session target lookup. A common name no longer shows with a leading "NAME" (for example "NAMEHorseheadNebula").
 - **The VSTarget plugin's SIMBAD lookup uses the mirror too** (needs the plugin reinstalled from its zip). The plugin's design document says so.
 

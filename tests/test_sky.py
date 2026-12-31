@@ -3,6 +3,7 @@
 
 """SKY — Sky Atlas / Targets (TC-SKY-010 … TC-SKY-120)."""
 
+import threading
 import pytest
 from unittest.mock import AsyncMock, patch
 
@@ -941,6 +942,48 @@ def test_tc_sky_140_typed_position_is_hours_and_degrees():
     for ra, dec in (("", "0"), ("24", "0"), ("-1", "0"), ("5", "91"), ("5 70", "0"), ("abc", "0"), ("5", "")):
         with pytest.raises(ValueError):
             dialog.parse_position(ra, dec)
+
+
+@pytest.mark.requirement("TC-SKY-010")
+@pytest.mark.priority("MVP")
+def test_tc_sky_010_search_ignores_spaces_and_leading_zeros():
+    """SKY-010: A designation is found however it is spaced or zero-padded."""
+    sky_mod = pytest.importorskip("galileo.planning.sky_atlas")
+    cluster = sky_mod.DeepSkyObject(
+        primary_name="NGC 869", designations=["NGC 869", "h Persei Cluster"], ra_deg=34.7, dec_deg=57.1,
+        object_type=sky_mod.ObjectType.OPEN_CLUSTER, magnitude=5.3,
+    )
+    atlas = sky_mod.SkyAtlas(catalog=[cluster])
+    for query in ("NGC 869", "NGC869", "ngc  869", "NGC0869", "NGC 0869", "hpersei"):
+        assert atlas.search(query) == [cluster], query
+    assert atlas.search("NGC 8690") == []
+    longer = sky_mod.DeepSkyObject(
+        primary_name="NGC 8691", designations=["NGC 8691"], ra_deg=1.0, dec_deg=1.0,
+        object_type=sky_mod.ObjectType.GALAXY, magnitude=14.0,
+    )
+    exact = sky_mod.DeepSkyObject(
+        primary_name="NGC 869", designations=["NGC 869"], ra_deg=34.7, dec_deg=57.1,
+        object_type=sky_mod.ObjectType.OPEN_CLUSTER, magnitude=5.3,
+    )
+    assert sky_mod.SkyAtlas(catalog=[longer, exact]).search("NGC869") == [exact, longer]
+
+
+@pytest.mark.requirement("TC-SKY-100")
+@pytest.mark.priority("MVP")
+async def test_tc_sky_100_cancelled_simbad_lookup_stores_nothing(sky_atlas):
+    """SKY-100: A lookup cancelled while Simbad is working returns nothing and remembers nothing."""
+    sky_mod = pytest.importorskip("galileo.planning.sky_atlas")
+    cancelled = threading.Event()
+
+    def answer(query):
+        cancelled.set()
+        return [sky_mod.DeepSkyObject(
+            primary_name="Late Answer", designations=["Late Answer"], ra_deg=1.0, dec_deg=2.0,
+            object_type=sky_mod.ObjectType.OTHER, magnitude=99.0)]
+
+    with patch.object(sky_mod, "_search_simbad_sync", side_effect=answer):
+        assert await sky_atlas.search_online("Late Answer", cancelled=cancelled) == []
+    assert sky_atlas.search("Late Answer") == []
 
 
 # ---------------------------------------------------------------------------

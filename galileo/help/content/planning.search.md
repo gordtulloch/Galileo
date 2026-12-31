@@ -11,7 +11,7 @@ The filters used by **Search**.
 
 ## Object name
 
-Search by name, such as M31 or NGC 7000. When a name is entered the search ignores the other criteria and looks the name up (also in SIMBAD, if it is not in the local database and **Search SIMBAD** is ticked). An object found online is added to the database, so it is kept and always shown here, in What's Up Tonight and in the Star Atlas, whatever the catalog and magnitude settings.
+Search by name, such as M31 or NGC 7000; spaces, capitals and leading zeros do not matter. When a name is entered the search ignores the other criteria and looks the name up (also in SIMBAD, if it is not in the local database and **Search SIMBAD** is ticked). An object found online is added to the database, so it is kept and always shown here, in What's Up Tonight and in the Star Atlas, whatever the catalog and magnitude settings.
 
 ## Search SIMBAD
 
@@ -60,6 +60,10 @@ Excludes objects closer to the Moon than this many degrees at local midnight ton
 ## Search
 
 Runs the search and fills the list. A message shows how many objects were found.
+
+## Cancel
+
+On the progress window shown while a search runs. It stops the search at once; Esc does the same. Results already listed stay. A SIMBAD lookup that is cancelled adds nothing to the database.
 
 ## Add Object Manually
 

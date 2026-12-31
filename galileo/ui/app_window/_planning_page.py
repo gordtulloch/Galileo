@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import logging
+import threading
 
 from ._common import _new_form_layout, QLabel, QWidget
 from ._widgets import _AltitudeChart, _ClickableThumbnail
@@ -435,10 +436,37 @@ class AppWindowPlanningPageMixin:
             so the two never drift apart."""
             self._add_to_session(obj.primary_name, obj.ra_deg, obj.dec_deg)
 
-        def _show_progress_dialog():
-            """Small notice with a progress bar for a search (its work runs on the UI thread, so the
-            caller updates it between steps). Returns ``(dialog, update)``; ``update(text, value, maximum)``
-            with ``maximum == 0`` shows a busy bar."""
+        def _wait(make_coroutine, cancel):
+            """Run *make_coroutine()* and return its result. With a *cancel* event it runs on a worker thread
+            while the window stays responsive, and ``None`` comes back as soon as the event is set (the
+            thread is left to finish on its own; a network request cannot be interrupted)."""
+            import asyncio
+            if cancel is None:
+                return asyncio.run(make_coroutine())
+            done: list = []
+            failed: list = []
+
+            def work() -> None:
+                try:
+                    done.append(asyncio.run(make_coroutine()))
+                except Exception as exc:
+                    failed.append(exc)
+
+            worker = threading.Thread(target=work, daemon=True)
+            worker.start()
+            while worker.is_alive() and not cancel.is_set():
+                QApplication.processEvents()
+                worker.join(0.02)
+            if cancel.is_set():
+                return None
+            if failed:
+                raise failed[0]
+            return done[0]
+
+        def _show_progress_dialog(cancel):
+            """Small notice with a progress bar and a Cancel button (which sets *cancel*) for a search.
+            Returns ``(dialog, update)``; ``update(text, value, maximum)`` with ``maximum == 0`` shows a
+            busy bar."""
             dlg = QDialog(self._window)
             dlg.setWindowTitle("Targets")
             dlg.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
@@ -450,6 +478,10 @@ class AppWindowPlanningPageMixin:
             bar.setMinimumWidth(320)
             box.addWidget(label)
             box.addWidget(bar)
+            cancel_btn = QPushButton("Cancel")
+            cancel_btn.clicked.connect(dlg.reject)
+            dlg.rejected.connect(cancel.set)       # Cancel or Esc
+            box.addWidget(cancel_btn, 0, Qt.AlignmentFlag.AlignRight)
 
             def update(text: str, value: int = 0, maximum: int = 0) -> None:
                 label.setText(text)
@@ -462,8 +494,6 @@ class AppWindowPlanningPageMixin:
             return dlg, update
 
         def add_object() -> None:
-            import asyncio
-
             from galileo.planning.sky_atlas import SkyAtlas
             from galileo.ui.add_object_dialog import open_add_object_dialog
 
@@ -476,23 +506,23 @@ class AppWindowPlanningPageMixin:
             if callable(reload_atlas):
                 reload_atlas()
             results.clear()
-            _render_results(asyncio, atlas, [obj], _current_location(), lambda *a, **k: None)
+            _render_results(atlas, [obj], _current_location(), lambda *a, **k: None)
             self._window.statusBar().showMessage(f"Added {obj.primary_name}.", 4000)
 
         def run_search() -> None:
-            import asyncio
             results.clear()
             add_btn.setVisible(False)
             self._window.statusBar().showMessage("Searching…")
-            progress_dlg, progress = _show_progress_dialog()
-            progress("Searching the catalog…")
+            cancel = threading.Event()
+            progress_dlg, progress = _show_progress_dialog(cancel)
+            progress("Searching…")
             try:
-                _run_search(asyncio, progress)
+                _run_search(progress, cancel)
             finally:
                 progress_dlg.close()
 
-        def _render_results(asyncio, atlas, matches, location, progress,
-                            empty_text: str = "No matching objects.") -> None:
+        def _render_results(atlas, matches, location, progress,
+                            empty_text: str = "No matching objects.", cancel=None) -> None:
             """Fill the list with a tile per object in *matches* (search hits or saved targets)."""
             if not matches:
                 if saved_mode:
@@ -540,6 +570,9 @@ class AppWindowPlanningPageMixin:
             thumb_labels = []
             for n, (obj, rise_set_text, chart) in enumerate(zip(shown, rise_set_texts, charts, strict=True)):
                 progress(f"Building result {n + 1} of {len(shown)}…", n, len(shown))
+                if cancel is not None and cancel.is_set():
+                    self._window.statusBar().showMessage(f"Cancelled — showing {n} of {len(shown)} object(s).", 4000)
+                    return
                 item = QListWidgetItem()
                 item.setData(Qt.ItemDataRole.UserRole, obj)
                 card, thumb_label = _build_result_card(obj, rise_set_text, chart)
@@ -559,8 +592,10 @@ class AppWindowPlanningPageMixin:
                     thumb_jobs = list(zip(shown[:_MAX_AUTO_THUMBNAILS], thumb_labels, strict=False))
                     for n, (obj, thumb_label) in enumerate(thumb_jobs):
                         progress(f"Fetching thumbnail {n + 1} of {len(thumb_jobs)}…", n, len(thumb_jobs))
+                        if cancel is not None and cancel.is_set():
+                            break
                         try:
-                            data = asyncio.run(atlas._fetch_thumbnail(obj))
+                            data = _wait(lambda o=obj: atlas._fetch_thumbnail(o), cancel)
                         except Exception:
                             logger.debug("Could not fetch card thumbnail for %s", obj.primary_name, exc_info=True)
                             continue
@@ -572,8 +607,7 @@ class AppWindowPlanningPageMixin:
                 finally:
                     QApplication.restoreOverrideCursor()
 
-        def _run_search(asyncio, progress) -> None:
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        def _run_search(progress, cancel) -> None:
             location = _current_location()
             try:
                 from galileo.planning.sky_atlas import SkyAtlas, ObjectType
@@ -583,7 +617,11 @@ class AppWindowPlanningPageMixin:
                 if name:
                     before = len(atlas._catalog)
                     use_simbad = simbad_check.isChecked()
-                    matches = asyncio.run(atlas.search_online(name, use_simbad=use_simbad))
+                    matches = _wait(
+                        lambda: atlas.search_online(name, use_simbad=use_simbad, cancelled=cancel), cancel)
+                    if matches is None:
+                        self._window.statusBar().showMessage("Search cancelled.", 4000)
+                        return
                     if not use_simbad:
                         empty_text = "Not in the local database. Tick Search SIMBAD to look it up online."
                     elif atlas.simbad_unreachable:
@@ -622,16 +660,13 @@ class AppWindowPlanningPageMixin:
                 results.addItem("Search failed — see log for details.")
                 self._window.statusBar().showMessage("Planning search failed — see log.", 6000)
                 return
-            finally:
-                QApplication.restoreOverrideCursor()
             if name and not matches:
                 not_found.append(name)
                 add_btn.setVisible(True)
-            _render_results(asyncio, atlas, matches, location, progress, empty_text)
+            _render_results(atlas, matches, location, progress, empty_text, cancel)
 
         def load_saved() -> None:
             """Targets screen: redraw the list from the saved targets."""
-            import asyncio
             from galileo.planning.saved_targets import list_targets
             from galileo.planning.sky_atlas import SkyAtlas
             results.clear()
@@ -641,7 +676,7 @@ class AppWindowPlanningPageMixin:
                 logger.exception("Could not load saved targets")
                 results.addItem("Could not load saved targets — see log for details.")
                 return
-            _render_results(asyncio, SkyAtlas(), matches, _current_location(), lambda *a, **k: None)
+            _render_results(SkyAtlas(), matches, _current_location(), lambda *a, **k: None)
 
         if saved_mode:
             from PySide6.QtCore import QEvent, QObject
