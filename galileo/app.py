@@ -174,7 +174,12 @@ def main() -> None:
     except Exception:
         logger.exception("Could not give the hosted engine the desktop's safety stops")
 
+    from galileo.ui.stall_monitor import StallMonitor
+    stalls = StallMonitor()
+    stalls.start(app)                               # LOG-100
+
     exit_code = app.exec()
+    stalls.stop()
     from galileo.ui.shutdown import shut_down
     shut_down(window, engine_attachment)          # UI-050: says what is being stopped
     sys.exit(exit_code)

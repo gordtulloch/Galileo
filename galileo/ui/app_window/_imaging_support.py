@@ -8,6 +8,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import logging
+import threading
+
+from ._parallel_connect import take_prepared
+from ._threads import run_off_ui
 
 from galileo.exceptions import MountLimitError, MountParkedError, SlewObstructedError
 from galileo.notices import WARNING, post_notice
@@ -15,6 +19,8 @@ from galileo.notices import WARNING, post_notice
 from ._common import _camera_slot_label, _camera_backend_key_for_slot, _parse_alpaca_device_number, _PARKED_MESSAGE, _OBSTRUCTED_MESSAGE
 
 logger = logging.getLogger(__name__)
+
+_push_lock = threading.Lock()      # serialises _push_context_to_devices
 
 if TYPE_CHECKING:
     # See _state.py: every method below takes an explicit `self:
@@ -208,13 +214,20 @@ class AppWindowImagingSupportMixin:
         (the Focuser's second panel is ``focuser_2``); it matters only when devices are
         held in the device service (see ``galileo.desktop_devices``)."""
         from galileo import connect_status, desktop_devices
+        from galileo.notices import note_connect_failure
         from galileo.ui import startup_progress
         target = f"{device_name or category} at {server}:{port}"
         startup_progress.begin_detail(f"Connecting to {target}")
         try:
-            if not self._server_reachable(server, port):
+            found, adapter = take_prepared(self, category, driver, server, port, device_name)
+            if found:                            # connected with the others of its Startup Sequence number
+                if adapter is None:
+                    raise RuntimeError("it did not connect (see above)")
+                if configure is not None:
+                    configure(adapter)
+            elif not self._server_reachable(server, port):
                 raise RuntimeError(f"{server}:{port} did not answer")
-            if desktop_devices.enabled() and self._current_pier is not None:
+            elif desktop_devices.enabled() and self._current_pier is not None:
                 adapter = desktop_devices.connect(self._current_pier, category, slot, driver, server, port,
                                                   device_name, configure)
                 if adapter is None:
@@ -227,6 +240,7 @@ class AppWindowImagingSupportMixin:
         except Exception:
             logger.exception("Could not connect %s %r at %s:%s", category, device_name, server, port)
             startup_progress.end_detail(f"Failed to connect to {target}", False)
+            note_connect_failure(device_name or str(category))
             return None
         startup_progress.end_detail(f"Connected to {target}", True)
         self._devices_connected += 1
@@ -360,22 +374,30 @@ class AppWindowImagingSupportMixin:
             adapters = list(self._camera_backends.values())
             adapters += [page.get("adapter") for page in self._device_pages.values()
                          if isinstance(page, dict)]
-        for adapter in adapters:
-            if adapter is None or not hasattr(adapter, "push_context"):
-                continue
-            try:
-                asyncio.run(adapter.push_context(
-                    **site, **owned.get(getattr(adapter, "device_name", None), optics)))
-            except Exception:
-                logger.exception("Could not push context to %r", getattr(adapter, "device_name", adapter))
+        sends = [(adapter, {**site, **owned.get(getattr(adapter, "device_name", None), optics)})
+                 for adapter in adapters if adapter is not None and hasattr(adapter, "push_context")]
         # Devices on the same INDI servers that Galileo doesn't drive (a PHD2-owned guide camera).
         servers = {(a.host, a.port) for a in adapters if getattr(a, "backend", "") == "indi"}
-        if servers:
-            from galileo.adapters.indi._base import push_optics_to_server
-            per_device = {name: (o["focal_length_mm"], o["aperture_mm"]) for name, o in owned.items()}
-            for host, port in servers:
-                asyncio.run(push_optics_to_server(host, port, optics["focal_length_mm"],
-                                                  optics["aperture_mm"], per_device))
+        per_device = {name: (o["focal_length_mm"], o["aperture_mm"]) for name, o in owned.items()}
+
+        def send() -> None:
+            with _push_lock:             # one push at a time: a slow mount driver refuses overlapping commands
+                for adapter, context in sends:
+                    try:
+                        asyncio.run(adapter.push_context(**context))
+                    except Exception:
+                        logger.exception("Could not push context to %r", getattr(adapter, "device_name", adapter))
+                if servers:
+                    from galileo.adapters.indi._base import push_optics_to_server
+                    for host, port in servers:
+                        try:
+                            asyncio.run(push_optics_to_server(host, port, optics["focal_length_mm"],
+                                                              optics["aperture_mm"], per_device))
+                        except Exception:
+                            logger.exception("Could not push optics to the INDI server at %s:%s", host, port)
+
+        if sends or servers:             # a slow mount driver takes up to 15 s a step: never on the UI thread
+            run_off_ui(self._window, object(), send)
 
     def _connect_camera_device(self: AppWindowState, slot_label: str, driver: str, server: str, port: int, device_name: str) -> None:
         """Connect one camera device — shared by the Camera page's Primary

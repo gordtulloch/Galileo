@@ -131,7 +131,7 @@ See scope document Section 11 (A1–A3, C1–C2).
 | EQP-070 | For every supported device category, the system shall display the selected device's driver name/information and driver version in its equipment panel. Where the backend allows it (INDI `DRIVER_INFO`, ASCOM `DriverInfo`/`DriverVersion`), this shall be available as soon as the device is selected, before it is connected. | MVP |
 | EQP-080 | The top bar shall offer an AutoConfigure action for the selected Pier. The user chooses INDI or Alpaca, a server and which kinds of equipment (camera, mount, filter wheel, focuser, rotator, dome, flat panel, switch) are on it; on Detect the system shall look on the server for each chosen kind, take the device where there is exactly one, ask the user to give each device a role of Primary, Secondary (camera and focuser only) or Ignore where there are several, then save every device found as the Pier's configuration and connect it, then read each connected camera's pixel size, sensor dimensions and sensor name from the device and save them. Cancelling at any point shall save and connect nothing (traces to `EQP-040`). | P2 |
 | EQP-090 | When an INDI device with a serial connection fails to connect, the system shall enable the driver's Auto Search, request a serial port scan and connect again, showing what it is doing and the outcome in the status bar and a progress dialog. | P2 |
-| EQP-100 | Every equipment record shall have a Startup Sequence number from 1 to 10 (default 5), saved with the device. Whenever the system connects several devices at once (at start-up, on selecting a Pier, from the top bar's Connect button, and in the headless engine) it shall connect them in ascending order of that number, so that a device others are attached to, such as a power box or USB hub, can be connected before them. A device that fails to connect shall not stop those after it. After the devices of a number have connected, the system shall wait a settle delay (app-wide, 0 to 60 seconds, default 5) before connecting the next number; it need not wait when none were newly connected. | P2 |
+| EQP-100 | Every equipment record shall have a Startup Sequence number from 1 to 10 (default 5), saved with the device. Whenever the system connects several devices at once (at start-up, on selecting a Pier, from the top bar's Connect button, and in the headless engine) it shall connect them in ascending order of that number, those sharing a number at the same time, so that a device others are attached to, such as a power box or USB hub, can be connected before them. A device that fails to connect shall not stop those after it. After the devices of a number have connected, the system shall wait a settle delay (app-wide, 0 to 60 seconds, default 5) before connecting the next number; it need not wait when none were newly connected. | P2 |
 
 #### 4.2.2 Device-Specific Requirements
 
@@ -665,6 +665,7 @@ Plugins are divided into two tiers: **first-party** (authored by the Galileo pro
 | LOG-070 | The system shall install last-chance crash handlers at start-up (`sys.excepthook`, `threading.excepthook`, the asyncio loop exception handler and `faulthandler`) that write a crash report (traceback, version, platform, recent log tail, with credentials scrubbed) to a crash-reports directory under the platform data directory and, where the Qt application is running, show a fatal-error dialog. | MVP |
 | LOG-080 | The system shall record each capture's start, stop requests, frames and actual end, with the object, frame number, live stack size and any earlier run still in progress, in a `capture.log` that is kept across application runs. | P2 |
 | LOG-090 | The system shall write the Siril integration's log messages, including Siril's own output, to a `siril.log` of their own and not to the run's log. | P2 |
+| LOG-100 | The system shall record each stall of the user interface longer than 200 ms, with how long it lasted, the screen last switched to and where the interface thread was, in the run's log and in a `stalls.log` that is kept across application runs. | P2 |
 
 ### 4.21a `NOTE` — Event Notices
 
@@ -680,6 +681,7 @@ Significant events are announced as brief floating panels instead of being read 
 | NOTE-060 | Notices shall not be announced while the application is starting up: from launch until the start-up splash and its status display have finished, notices are dropped, not queued, so initial equipment connections are not replayed once the window is up. | MVP |
 | NOTE-070 | Every error a running session records, and every session that cannot start, shall raise an error notice (`NOTE-010`). | MVP |
 | NOTE-080 | The desktop shall show only the notices of the Pier selected in the top bar, plus those that belong to no Pier (application-wide messages), so that Piers working at the same time cannot be mistaken for one another. The event feed to remote clients (`NOTE-040`) still carries every notice, with its Pier. | MVP |
+| NOTE-090 | When the desktop connects several devices at once (start-up, selecting a Pier, the top bar's Connect), it shall announce them with one "Connecting devices… complete." notice naming any that did not connect, rather than a notice or progress line per device. The start-up splash shall likewise show one "Building screens…" line rather than one per screen. | P2 |
 
 ### 4.22 `LIB` — Image Library & Repository Management (merged from AstroFiler)
 
@@ -931,6 +933,7 @@ A Galileo computer with no screen (an observatory controller, or an Astroberry O
 | NFR-PERF-020 | The system shall maintain UI responsiveness (input latency under 200 ms) during active image download, plate solving, or autofocus execution, by performing these operations off the UI thread. | MVP |
 | NFR-PERF-030 | The system's memory footprint shall remain stable (no unbounded growth) over a continuous 8-hour imaging session. | MVP |
 | NFR-PERF-040 | The system shall not delay the next exposure to prepare a captured frame's preview, statistics or histogram: they are prepared in the background, and when frames arrive faster than that, only the newest is prepared. | MVP |
+| NFR-PERF-050 | The device pages shall read device status, and send the commands that wait for a device, off the UI thread; a command still running shall not be started a second time, and a reply from a device no longer selected shall be discarded. Stop and abort commands are sent at once. | MVP |
 
 ### 5.2 `NFR-REL` — Reliability
 

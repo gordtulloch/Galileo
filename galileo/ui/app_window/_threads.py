@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import threading
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject as _QObject, Qt
+from shiboken6 import isValid
 
 from ._common import Signal, _QThreadBase
 
@@ -413,6 +415,69 @@ def wait_for_calls(pump: Callable[[], object] | None = None) -> None:
         while not thread.wait(50):
             if pump:
                 pump()
+
+
+#: Keys of the :func:`run_off_ui` calls under way, and the one repeat each may have waiting behind it.
+_busy: set = set()
+_again: dict = {}
+
+
+def run_off_ui(owner, key, call, done=None, *, again: bool = False) -> bool:
+    """Run *call*, which talks to a device, on a worker thread (NFR-PERF-050).
+
+    *done* gets what it returned, on the UI thread, unless *owner* (the page) has been deleted by then. Only one
+    call per *key* runs at a time: a second is refused (``False``), or with *again* is run once the first has
+    returned. *call* must not touch widgets and must handle its own exceptions.
+
+    ``GALILEO_INLINE_DEVICE_CALLS=1`` (the test suite) runs *call* and *done* at once on the calling thread.
+    """
+    if os.environ.get("GALILEO_INLINE_DEVICE_CALLS") == "1":
+        result = call()
+        if done is not None:
+            done(result)
+        return True
+    if key in _busy:
+        if again:
+            _again[key] = (owner, call, done)
+        return False
+
+    def finished(result) -> None:
+        _busy.discard(key)
+        waiting = _again.pop(key, None)
+        if not isValid(owner):
+            return
+        if done is not None:
+            done(result)
+        if waiting is not None:
+            run_off_ui(waiting[0], key, waiting[1], waiting[2])
+
+    _busy.add(key)
+    start_call(call, finished)
+    return True
+
+
+def poll_status(owner, state: dict, read, apply, *, again: bool = False, key: str = "adapter") -> None:
+    """Read the status of the device in ``state[key]`` off the UI thread and show it with *apply*.
+
+    *read* gets the adapter and returns its status, or ``None``. A reply from a device that is no longer the one
+    in *state* (the Pier was switched, or it was disconnected) is dropped."""
+    adapter = state.get(key)
+    if adapter is None:
+        return
+
+    def show(status) -> None:
+        if status is not None and state.get(key) is adapter:
+            apply(status)
+
+    run_off_ui(owner, ("status", id(owner), id(state), id(adapter)), lambda: read(adapter), show, again=again)
+
+
+def send_command(window, owner, key, call, done) -> bool:
+    """:func:`run_off_ui` for something the person asked for: says so when the previous one is still running."""
+    if run_off_ui(owner, key, call, done):
+        return True
+    window.statusBar().showMessage("Still waiting for the device to finish the last command.", 4000)
+    return False
 
 
 #: Adapters with an unpark under way (by ``id``), so that no page starts a second one.

@@ -2920,14 +2920,15 @@ def test_tc_img_130_mount_control_dialog_buttons_run_the_mount_commands(window, 
     from galileo.device_ops import OK
     from PySide6.QtWidgets import QMessageBox
     ui = window._imaging_ui
+    from galileo.mount_ops import MountOps
     ops, buttons = ui["mount_ops"], ui["mount_actions"]
     assert set(buttons) == {"park", "home", "track_on", "track_off", "flip"}
     assert buttons["flip"].text() == "Do Meridian Flip"
     seen = []
     for name, call in (("park", "park"), ("unpark", "unpark"), ("home", "find_home")):
-        monkeypatch.setattr(ops, call, lambda n=name: seen.append(n) or OK)
-    monkeypatch.setattr(ops, "set_tracking", lambda on: seen.append("track_on" if on else "track_off") or OK)
-    monkeypatch.setattr(ops, "meridian_flip", lambda: seen.append("flip") or OK)
+        monkeypatch.setattr(MountOps, call, lambda self, n=name: seen.append(n) or OK)
+    monkeypatch.setattr(MountOps, "set_tracking", lambda self, on: seen.append("track_on" if on else "track_off") or OK)
+    monkeypatch.setattr(MountOps, "meridian_flip", lambda self: seen.append("flip") or OK)
     monkeypatch.setattr(window, "_track_when_slew_finishes", lambda *a, **k: seen.append("resume"))
     window._device_pages["mount"]["adapter"] = object()
     monkeypatch.setattr(window, "_poll_pier_pointing", lambda on_done=None: on_done and on_done())
@@ -2942,7 +2943,6 @@ def test_tc_img_130_mount_control_dialog_buttons_run_the_mount_commands(window, 
     ui["mount_control_btn"].click()
     assert buttons["park"].text() == "Unpark"
     # Unpark waits for the mount, so it runs on a worker thread with its own MountOps.
-    from galileo.mount_ops import MountOps
     from galileo.ui.app_window._threads import is_unparking
     monkeypatch.setattr(MountOps, "unpark", lambda self: seen.append("unpark") or OK)
     buttons["park"].click()

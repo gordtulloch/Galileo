@@ -12,7 +12,7 @@ import logging
 from ._autosave import install_autosave
 from ._common import add_startup_order
 from galileo.observatory import startup_order_of
-from ._threads import _run_mount_coro, start_call
+from ._threads import _run_mount_coro, poll_status, run_off_ui, send_command, start_call
 from ._common import _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
 from galileo.device_ops import NOT_CONNECTED, disconnect_all, scan_devices
@@ -367,11 +367,13 @@ class AppWindowDomePageMixin:
             if _mount_adapter() is None:
                 QMessageBox.information(self._window, "No mount", "Connect the mount first.")
                 return
-            outcome = sync_to_mount(service)
-            if not outcome.ok:
-                self._window.statusBar().showMessage(outcome.message, 6000)
-                return
-            _refresh_status()
+            def synced(outcome) -> None:
+                if not outcome.ok:
+                    self._window.statusBar().showMessage(outcome.message, 6000)
+                    return
+                _refresh_status(again=True)
+
+            send_command(self._window, page, ("sync", id(service)), lambda: sync_to_mount(service), synced)
 
         slave_check.toggled.connect(_slave_toggled)
         session_sync_check.toggled.connect(_session_sync_toggled)
@@ -384,8 +386,7 @@ class AppWindowDomePageMixin:
             from galileo.ui.safety_host import safety_holding
             if safety_holding(self):          # the dome does not move while a stop is in force
                 return
-            slave_step(service)
-            _update_slave_status()
+            run_off_ui(page, ("slave", id(service)), lambda: slave_step(service), lambda _ok: _update_slave_status())
 
         # --- device status / actions --------------------------------------
         ops = DomeOps(lambda: state.get("adapter"))
@@ -424,15 +425,11 @@ class AppWindowDomePageMixin:
             _sync_checks()
             _update_slave_status()
 
-        def _refresh_status() -> dict | None:
+        def _refresh_status(again: bool = False) -> None:
             if state.get("adapter") is None:
                 _refresh_observatory_status()
-                return None
-            status = ops.status("the dome")
-            if status is None:
-                return None
-            _apply_status(status)
-            return status
+                return
+            poll_status(page, state, lambda a: DomeOps(lambda: a).status("the dome"), _apply_status, again=again)
 
         moving: set[int] = set()         # adapters (by id) with a command still running
 

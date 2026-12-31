@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 
 from galileo.ui.later import call_later
+from ._threads import poll_status, send_command
 from galileo.ui.qt_helpers import take_widget
 from typing import TYPE_CHECKING, Any
 from collections.abc import Callable
@@ -460,27 +461,40 @@ class AppWindowAuxPageMixin:
             tabs.setMinimumSize(0, 0)
             return tabs
 
-        def _make_tabs(groups: list, write: Callable) -> tuple[Any, list]:
-            """One tab per property group, each with a row per property; returns the tab widget and
-            its ``(property name, refresh)`` pairs. *write* sends a ``(property name, values)`` edit."""
+        def _make_tabs(groups: list, write: Callable, latest: dict) -> tuple[Any, list, Callable[[], None]]:
+            """One tab per property group. A tab's rows are built when it is first shown: a server with a dozen
+            devices has thousands of controls, which took seconds to build at once. Returns the tab widget, the
+            ``(property name, refresh)`` pairs of the rows built so far (the list grows) and a function building the
+            current tab's. *write* sends a ``(property name, values)`` edit; *latest* holds the newest properties
+            by name, for a tab built after the values have moved on."""
             tabs = _new_tab_widget()
             rows: list = []
+            unbuilt: dict[int, tuple[Any, Any]] = {}
             for group in groups:
                 tab = QWidget()
                 tab_layout = QVBoxLayout(tab)
                 tab_layout.setSpacing(8)
-                for prop in group.properties:
-                    widget, refresh = _row_builders.get(prop.kind, _build_light_row)(prop, write)
-                    tab_layout.addWidget(widget)
-                    rows.append((prop.name, refresh))
-                tab_layout.addStretch(1)
                 # Scrolled, so a wide or long property list never sets the window's minimum size.
                 scroller = QScrollArea()
                 scroller.setWidgetResizable(True)
                 scroller.setFrameShape(QFrame.Shape.NoFrame)
                 scroller.setWidget(tab)
+                unbuilt[tabs.count()] = (group, tab_layout)
                 tabs.addTab(scroller, group.name)
-            return tabs, rows
+
+            def build_current() -> None:
+                pending = unbuilt.pop(tabs.currentIndex(), None)
+                if pending is None:
+                    return
+                group, tab_layout = pending
+                for prop in group.properties:
+                    prop = latest.get(prop.name, prop)
+                    widget, refresh = _row_builders.get(prop.kind, _build_light_row)(prop, write)
+                    tab_layout.addWidget(widget)
+                    rows.append((prop.name, refresh))
+                tab_layout.addStretch(1)
+
+            return tabs, rows, build_current
 
         def _selected_tab_text(tabs) -> str | None:
             return tabs.tabText(tabs.currentIndex()) if tabs is not None and tabs.count() else None
@@ -512,17 +526,22 @@ class AppWindowAuxPageMixin:
             placeholder.setObjectName("CriteriaHeading")
             panel_container.addWidget(placeholder)
 
-        server_ops = AuxServerOps(lambda: state.get("server"))
-
         def _write_indi(device: str, prop_name: str, values: dict) -> None:
-            outcome = server_ops.write_property(device, prop_name, values)
-            if outcome.kind == NOT_CONNECTED:
+            server = state.get("server")
+            if server is None:
                 return
-            if not outcome.ok:
-                self._window.statusBar().showMessage(outcome.message, 6000)
-                return
-            # The server confirms a change a moment later; refreshing now would flip the control back.
-            call_later(page, 400, _refresh_server_panel)
+
+            def done(outcome) -> None:
+                if outcome.kind == NOT_CONNECTED:
+                    return
+                if not outcome.ok:
+                    self._window.statusBar().showMessage(outcome.message, 6000)
+                    return
+                # The server confirms a change a moment later; refreshing now would flip the control back.
+                call_later(page, 400, _refresh_server_panel)
+
+            send_command(self._window, page, ("write", id(server), device, prop_name),
+                         lambda: AuxServerOps(lambda: server).write_property(device, prop_name, values), done)
 
         def _fill_device_tab(device: str, groups: list) -> None:
             """(Re)build one device's category tabs, keeping the category the user had open."""
@@ -532,7 +551,8 @@ class AppWindowAuxPageMixin:
                 widget = take_widget(dev["layout"])
                 if widget is not None:
                     widget.setParent(None)
-            dev["tabs"], dev["rows"] = None, []
+            dev["tabs"], dev["rows"], dev["build"] = None, [], None
+            dev["latest"] = {p.name: p for g in groups for p in g.properties}
             dev["names"] = {p.name for g in groups for p in g.properties}
             if not groups:
                 note = QLabel("This device has not reported any properties yet.")
@@ -540,10 +560,20 @@ class AppWindowAuxPageMixin:
                 note.setObjectName("CriteriaHeading")
                 dev["layout"].addWidget(note)
                 return
-            tabs, rows = _make_tabs(groups, lambda name, values, device=device: _write_indi(device, name, values))
+            tabs, rows, build = _make_tabs(
+                groups, lambda name, values, device=device: _write_indi(device, name, values), dev["latest"])
             _select_tab_text(tabs, previous)
+            tabs.currentChanged.connect(lambda _i: build())
             dev["layout"].addWidget(tabs)
-            dev["tabs"], dev["rows"] = tabs, rows
+            dev["tabs"], dev["rows"], dev["build"] = tabs, rows, build
+
+        def _build_shown_tab() -> None:
+            """Build the rows of the selected device's selected tab, if they are not built yet."""
+            outer, devices = state["indi"]["outer"], list(state["indi"]["devices"].values())
+            if outer is not None and 0 <= outer.currentIndex() < len(devices):
+                build = devices[outer.currentIndex()]["build"]
+                if build is not None:
+                    build()
 
         def _build_device_tabs(snapshot: dict) -> None:
             """INDI server view: one tab per device the server reports."""
@@ -559,18 +589,29 @@ class AppWindowAuxPageMixin:
                 holder_layout = QVBoxLayout(holder)
                 holder_layout.setContentsMargins(0, 6, 0, 0)
                 state["indi"]["devices"][device] = {
-                    "layout": holder_layout, "tabs": None, "rows": [], "names": set(),
+                    "layout": holder_layout, "tabs": None, "rows": [], "names": set(), "build": None, "latest": {},
                 }
                 _fill_device_tab(device, groups)
                 outer.addTab(holder, device)
             _select_tab_text(outer, previous)
+            outer.currentChanged.connect(lambda _i: _build_shown_tab())
             panel_container.addWidget(outer)
+            _build_shown_tab()
 
         def _refresh_server_panel() -> None:
             if state.get("server") is None or editing:
                 return
-            snapshot = server_ops.read_devices()
-            if snapshot is None:
+            # "lost" stands for an unreadable server: poll_status drops a None.
+            def read(server):
+                snapshot = AuxServerOps(lambda: server).read_devices()
+                return "lost" if snapshot is None else snapshot
+
+            poll_status(page, state, read, _show_snapshot, key="server")
+
+        def _show_snapshot(snapshot) -> None:
+            if editing:             # typing started while the read was under way
+                return
+            if snapshot == "lost":
                 _server_lost()
                 return
             indi = state["indi"]
@@ -583,8 +624,10 @@ class AppWindowAuxPageMixin:
                     continue
                 if aux_needs_rebuild(dev["names"], groups, dev["tabs"] is not None):
                     _fill_device_tab(device, groups)
+                    _build_shown_tab()
                     continue
                 by_name = {p.name: p for g in groups for p in g.properties}
+                dev["latest"].update(by_name)
                 for name, refresh in dev["rows"]:
                     prop = by_name.get(name)
                     if prop is not None:

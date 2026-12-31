@@ -678,3 +678,51 @@ def test_tc_nfr_install_030_requirements_txt_mirrors_pyproject():
     declared = names(tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"])
     installed = names((root / "requirements.txt").read_text(encoding="utf-8").splitlines())
     assert declared <= installed, f"missing from requirements.txt: {sorted(declared - installed)}"
+
+
+@pytest.mark.requirement("TC-NFR-PERF-050")
+@pytest.mark.priority("MVP")
+def test_tc_nfr_perf_050_device_calls_run_off_the_ui_thread(monkeypatch):
+    """NFR-PERF-050: a device call returns control at once, is not repeated while running, is followed by one
+    queued re-read, and a reply from a device that is no longer selected is dropped."""
+    import threading
+    import time
+
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from galileo.ui.app_window._threads import calls_running, poll_status, run_off_ui, wait_for_calls
+
+    monkeypatch.delenv("GALILEO_INLINE_DEVICE_CALLS", raising=False)
+    app = QApplication.instance() or QApplication([])
+    page, release, gui = QWidget(), threading.Event(), threading.get_ident()
+    called_on, results = [], []
+
+    def slow():
+        called_on.append(threading.get_ident())
+        release.wait(5.0)
+        return len(called_on)
+
+    def settle(until=lambda: True):
+        deadline = time.monotonic() + 5.0
+        while (calls_running() or not until()) and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        app.processEvents()
+
+    started = time.monotonic()
+    assert run_off_ui(page, "key", slow, results.append)
+    assert not run_off_ui(page, "key", slow, results.append)                  # one at a time
+    assert not run_off_ui(page, "key", slow, results.append, again=True)      # queued behind it
+    assert time.monotonic() - started < 1.0
+    release.set()
+    wait_for_calls(app.processEvents)
+    settle(until=lambda: len(results) == 2)
+    assert results == [1, 2] and gui not in called_on
+
+    state, shown = {"adapter": object()}, []
+    release.clear()
+    poll_status(page, state, lambda _adapter: slow(), shown.append)
+    state["adapter"] = object()                                              # the Pier was switched
+    release.set()
+    settle()
+    assert shown == []

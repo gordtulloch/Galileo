@@ -2350,6 +2350,69 @@ def test_tc_eqp_100_desktop_pauses_only_after_a_new_connection(monkeypatch):
     assert events == ["switch", "mount"]
 
 
+@pytest.mark.requirement("TC-EQP-100")
+@pytest.mark.priority("P2")
+def test_tc_eqp_100_desktop_connects_one_number_together(settings_db, monkeypatch):
+    """EQP-100: the screens' devices of one number connect at once, each screen takes its own connection, a device
+    already held is left alone, and a connection nobody takes is closed."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from galileo import observatory as obs
+    from galileo.core.devices import DeviceCategory
+    from galileo.ui.app_window._parallel_connect import preconnect, release_unused, take_prepared
+
+    site = obs.create_observatory("Obs")
+    pier = obs.create_pier(site, "Pier")
+    for category, name in (("camera", "Cam"), ("filter_wheel", "Cam"), ("dome", "Roof"), ("rotator", "Turn"),
+                           ("flat_panel", "Held")):
+        obs.save_device_config(pier, category, "INDI", "h", 7624, device_name=name)
+    obs.save_device_config(pier, "switch", "INDI", "h", 7624, device_name="Later", startup_order=8)
+
+    running: set[str] = set()
+    peak: list[set[str]] = []
+    closed: list[str] = []
+
+    def make_adapter(category, driver, server, port, name):
+        adapter = MagicMock()
+
+        async def connect():
+            label = f"{category.name.lower()}:{name}"
+            running.add(label)
+            peak.append(set(running))
+            await asyncio.sleep(0.05)
+            running.discard(label)
+            if name == "Turn":
+                raise RuntimeError("no")
+
+        async def disconnect():
+            closed.append(name)
+
+        adapter.connect, adapter.disconnect = connect, disconnect
+        return adapter
+
+    held = object()
+    window = SimpleNamespace(
+        _current_pier=pier, _current_observatory=site, _camera_backends={},
+        _server_reachable=lambda server, port: True, _make_adapter=make_adapter,
+        _device_pages={"camera": {}, "switch": {}, **{
+            page: {"adapter_for": lambda key, page=page: held if page == "flat_panel" else None}
+            for page in ("filter_wheel", "dome", "rotator", "flat_panel")}},
+    )
+    preconnect(window, 5)
+    together = max(peak, key=len)
+    assert len(together) == 3 and any(label.startswith("dome") for label in together)
+    assert not any({"camera:Cam", "filter_wheel:Cam"} <= seen for seen in peak)     # one physical device: in turn
+    assert not any("Held" in label or "Later" in label for seen in peak for label in seen)
+
+    found, adapter = take_prepared(window, DeviceCategory.CAMERA, "INDI", "h", 7624, "Cam")
+    assert found and adapter is not None
+    assert take_prepared(window, DeviceCategory.ROTATOR, "INDI", "h", 7624, "Turn") == (True, None)
+    assert take_prepared(window, DeviceCategory.SWITCH, "INDI", "h", 7624, "Later") == (False, None)
+    release_unused(window)
+    assert sorted(closed) == ["Cam", "Roof"]
+
+
 @pytest.mark.requirement("TC-EQP-CAM-060")
 @pytest.mark.priority("P2")
 def test_tc_eqp_cam_060_osc_camera_fixes_the_filter_and_finds_its_flats(window, tmp_path, monkeypatch):

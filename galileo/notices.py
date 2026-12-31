@@ -76,6 +76,40 @@ def notices_enabled() -> bool:
     return _enabled
 
 
+#: While devices are being connected together (:func:`connecting_devices`): what happened so far.
+_batch: dict[str, Any] | None = None
+_PER_DEVICE_CONNECT = ("device.connected", "device.connecting")
+
+
+@contextlib.contextmanager
+def connecting_devices() -> Iterator[dict[str, Any]]:
+    """Announce the connections made inside the block as one notice rather than one per device (NOTE-090).
+
+    Yields ``{"connected": bool, "failed": [names]}``; nothing is posted when neither happened. A block inside
+    another joins it."""
+    global _batch
+    if _batch is not None:
+        yield _batch
+        return
+    batch: dict[str, Any] = {"connected": False, "failed": []}
+    _batch = batch
+    try:
+        yield batch
+    finally:
+        _batch = None
+        if batch["connected"] or batch["failed"]:
+            failed = ", ".join(batch["failed"])
+            post_notice("devices.connected", "Connecting devices…",
+                        f"complete. Not connected: {failed}" if failed else "complete.",
+                        WARNING if failed else SUCCESS)
+
+
+def note_connect_failure(name: str) -> None:
+    """Name *name* in the current batch's closing notice; does nothing outside one."""
+    if _batch is not None:
+        _batch["failed"].append(name)
+
+
 # Which Pier a notice belongs to (NOTE-080), as the text of its ``pier_key`` or its name. ``""`` means none:
 # the notice is about the application as a whole and is shown whichever Pier is selected.
 _scope_pier: ContextVar[str] = ContextVar("notice_pier", default="")
@@ -111,6 +145,9 @@ def post_notice(kind: str, title: str, message: str = "", severity: str = INFO, 
                 pier: str = "", bus: EventBus | None = None) -> None:
     """Publish one notice. Identical notices within a moment are dropped (a command echoed by two layers)."""
     if not _enabled:
+        return
+    if _batch is not None and kind in _PER_DEVICE_CONNECT:
+        _batch["connected"] = True      # said once, for all of them, when the batch ends (NOTE-090)
         return
     try:
         now = time.monotonic()

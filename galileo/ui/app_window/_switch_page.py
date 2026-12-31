@@ -25,6 +25,7 @@ from ._common import add_startup_order
 from galileo.observatory import startup_order_of
 from ._common import _DEFAULT_PORTS, QWidget, _when_visible, ServerEdit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
+from ._threads import poll_status, send_command
 from galileo.device_ops import NOT_CONNECTED, UNSUPPORTED, disconnect_all, scan_devices
 from galileo.imaging_switches import can_show, set_shown, shown_ids
 from galileo.switch_ops import SwitchOps, format_reading, panel_signature
@@ -151,24 +152,26 @@ class AppWindowSwitchPageMixin:
             )
             return answer == QMessageBox.StandardButton.Yes
 
-        ops = SwitchOps(lambda: state.get("adapter"))
+        def _write(what: str, run) -> None:
+            """Run one :class:`SwitchOps` write off the UI thread, then re-read so the controls show the result."""
+            adapter = state.get("adapter")
+            if adapter is None:
+                return
 
-        def write_channel(channel, **kwargs) -> bool:
-            outcome = ops.set_channel(channel, **kwargs)
-            if outcome.kind == NOT_CONNECTED:
-                return False
-            if not outcome.ok:
-                self._window.statusBar().showMessage(outcome.message, 8000)
-            refresh_panel()
-            return outcome.ok
+            def done(outcome) -> None:
+                if outcome.kind in (NOT_CONNECTED, UNSUPPORTED):
+                    return
+                if not outcome.ok:
+                    self._window.statusBar().showMessage(outcome.message, 8000)
+                refresh_panel(again=True)
+
+            send_command(self._window, page, ("write", id(adapter), what), lambda: run(SwitchOps(lambda: adapter)), done)
+
+        def write_channel(channel, **kwargs) -> None:
+            _write(f"channel {channel.id}", lambda ops: ops.set_channel(channel, **kwargs))
 
         def write_property(prop_name: str, values: dict) -> None:
-            outcome = ops.write_property(prop_name, values)
-            if outcome.kind in (NOT_CONNECTED, UNSUPPORTED):
-                return
-            if not outcome.ok:
-                self._window.statusBar().showMessage(outcome.message, 8000)
-            refresh_panel()
+            _write(f"property {prop_name}", lambda ops: ops.write_property(prop_name, values))
 
         # -- rows ----------------------------------------------------------
         def row_shell(channel) -> tuple[QWidget, QHBoxLayout, QLabel]:
@@ -465,10 +468,10 @@ class AppWindowSwitchPageMixin:
             state["signature"] = panel_signature(panel)
             state["refreshers"] = refreshers
 
-        def refresh_panel() -> None:
-            result = ops.read_panel()
-            if result is None:
-                return
+        def refresh_panel(again: bool = False) -> None:
+            poll_status(page, state, lambda a: SwitchOps(lambda: a).read_panel(), _show_panel, again=again)
+
+        def _show_panel(result) -> None:
             if result.error:
                 # EQP-SW-120: a lost server or a device that stopped answering degrades the panel, nothing more.
                 state["signature"] = None

@@ -14,7 +14,8 @@ from ._common import add_startup_order
 from galileo.observatory import startup_order_of
 from ._common import _when_visible, _DEFAULT_PORTS, QLabel, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
-from galileo.device_ops import NOT_CONNECTED, UNSUPPORTED, disconnect_all, scan_devices
+from ._threads import poll_status, send_command
+from galileo.device_ops import UNSUPPORTED, disconnect_all, scan_devices
 from galileo.rotator_ops import RotatorOps, describe_status
 
 logger = logging.getLogger(__name__)
@@ -197,18 +198,28 @@ class AppWindowRotatorPageMixin:
         device_controls = (backlash_slider, backlash_ok, goto_spin, goto_btn, reverse_check, zero_btn)
 
         # --- device actions ---------------------------------------------
-        ops = RotatorOps(lambda: state.get("adapter"))
-
-        def _call(method: str, *args, action: str) -> bool:
-            """Run one adapter command; report failure in the status bar/log."""
-            outcome = ops.run(method, *args, action=action)
-            if outcome.ok:
-                return True
-            if outcome.kind == NOT_CONNECTED:
+        def _call(method: str, *args, action: str, then, failed=None) -> None:
+            """Run one adapter command off the UI thread; *then* on success, else report it (and call *failed*)."""
+            adapter = state.get("adapter")
+            if adapter is None:
                 QMessageBox.information(self._window, "Not connected", "Connect the rotator first.")
-            else:
+                if failed is not None:
+                    failed()
+                return
+
+            def done(outcome) -> None:
+                if outcome.ok:
+                    then()
+                    return
                 self._window.statusBar().showMessage(outcome.message, 8000 if outcome.kind == UNSUPPORTED else 6000)
-            return False
+                if failed is not None:
+                    failed()
+
+            key = (method if method == "abort_slew" else "command", id(adapter))
+            sent = send_command(self._window, page, key,
+                                lambda: RotatorOps(lambda: adapter).run(method, *args, action=action), done)
+            if not sent and failed is not None:
+                failed()
 
         def _apply_status(status: dict) -> None:
             view = describe_status(status)
@@ -238,35 +249,38 @@ class AppWindowRotatorPageMixin:
             if view.goto_hint:
                 goto_hint.setText(view.goto_hint)
 
-        def _refresh_status() -> dict | None:
-            status = ops.status("the rotator")
-            if status is None:
-                return None
-            _apply_status(status)
-            return status
+        def _refresh_status(again: bool = False, then=None) -> None:
+            def show(status: dict) -> None:
+                _apply_status(status)
+                if then is not None:
+                    then(status)
+
+            poll_status(page, state, lambda a: RotatorOps(lambda: a).status("the rotator"), show, again=again)
 
         def _goto_clicked() -> None:
             angle = goto_spin.value()
-            if _call("move_to_angle", angle, action="move"):
-                logger.info("Rotator: moving to %.2f°", angle)
+            _call("move_to_angle", angle, action="move", then=lambda: logger.info("Rotator: moving to %.2f°", angle))
 
         def _reverse_toggled(checked: bool) -> None:
-            if _call("set_reverse", checked, action="reverse"):
-                logger.info("Rotator: reverse %s", "on" if checked else "off")
-            else:
+            def revert() -> None:
                 reverse_check.blockSignals(True)
                 reverse_check.setChecked(not checked)
                 reverse_check.blockSignals(False)
 
+            _call("set_reverse", checked, action="reverse", failed=revert,
+                  then=lambda: logger.info("Rotator: reverse %s", "on" if checked else "off"))
+
         def _zero_clicked() -> None:
-            if _call("sync_position", 0.0, action="sync"):
+            def zeroed() -> None:
                 logger.info("Rotator: current position set as zero")
-                _refresh_status()
+                _refresh_status(again=True)
+
+            _call("sync_position", 0.0, action="sync", then=zeroed)
 
         def _backlash_ok() -> None:
             value = backlash_slider.value() / 10.0
-            if _call("set_backlash", value, action="backlash"):
-                logger.info("Rotator: backlash set to %.1f", value)
+            _call("set_backlash", value, action="backlash",
+                  then=lambda: logger.info("Rotator: backlash set to %.1f", value))
 
         goto_btn.clicked.connect(_goto_clicked)
         reverse_check.toggled.connect(_reverse_toggled)
@@ -287,9 +301,11 @@ class AppWindowRotatorPageMixin:
             state["adapter"] = adapter
             adapters_by_pier[pier_key(self._current_pier)] = adapter
             self._window.statusBar().showMessage(f"Connected to Rotator {device_name!r}.", 4000)
-            status = _refresh_status()
-            if status and status.get("position") is not None:
-                goto_spin.setValue(min(status["position"], 359.99))
+            def start_goto_here(status: dict) -> None:
+                if status.get("position") is not None:
+                    goto_spin.setValue(min(status["position"], 359.99))
+
+            _refresh_status(then=start_goto_here)
 
         def _connect_clicked() -> None:
             device_name = device_combo.currentText().strip()

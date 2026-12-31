@@ -514,8 +514,9 @@ class AppWindowObservatoryPierMixin:
     def _autoconnect_in_order(self: AppWindowState, run=None, skip: tuple[str, ...] = ()) -> None:
         """Run the Equipment pages' auto-connects for the current Pier by Startup Sequence, 1 first (EQP-100).
         *run* is called as ``run(page_id, autoconnect)`` in place of calling ``autoconnect()``."""
-        from galileo import connect_status
-        from galileo.observatory import DEFAULT_STARTUP_ORDER, startup_orders, startup_settle_s
+        from galileo.observatory import DEFAULT_STARTUP_ORDER, startup_orders
+        from galileo.notices import connecting_devices
+        from galileo.ui import startup_progress
 
         connectors = [(page_id, state["autoconnect"]) for page_id, state in self._device_pages.items()
                       if state.get("autoconnect") is not None and page_id not in skip]
@@ -530,6 +531,20 @@ class AppWindowObservatoryPierMixin:
             levels[page_id] = ({n for (category, _slot), n in orders.items() if category in categories}
                                or {DEFAULT_STARTUP_ORDER})
         self._connect_orders = orders
+        with connecting_devices() as batch, startup_progress.single_line("Connecting devices…"):
+            before = self._devices_connected
+            self._connect_levels(connectors, levels, run)
+            # The screens' own connects post no event, so the batch is told by the count.
+            batch["connected"] = batch["connected"] or self._devices_connected > before
+        if batch["connected"] and hasattr(self, "_window"):
+            self._window.statusBar().showMessage("Connecting devices… complete.", 4000)
+
+    def _connect_levels(self: AppWindowState, connectors: list, levels: dict, run) -> None:
+        """The connects of :meth:`_autoconnect_in_order`, one Startup Sequence number after another."""
+        from galileo import connect_status
+        from galileo.observatory import startup_settle_s
+        from ._parallel_connect import preconnect, release_unused
+
         settle = False
         try:
             for level in sorted(set().union(*levels.values())):
@@ -537,13 +552,17 @@ class AppWindowObservatoryPierMixin:
                     connect_status.run(connect_status.settle(startup_settle_s()))
                 before = self._devices_connected
                 self._connect_level = level
-                for page_id, connect in connectors:
-                    if level not in levels[page_id]:
-                        continue
-                    if run is None:
-                        connect()
-                    else:
-                        run(page_id, connect)
+                preconnect(self, level)
+                try:
+                    for page_id, connect in connectors:
+                        if level not in levels[page_id]:
+                            continue
+                        if run is None:
+                            connect()
+                        else:
+                            run(page_id, connect)
+                finally:
+                    release_unused(self)
                 settle = self._devices_connected > before
         finally:
             self._connect_level = None

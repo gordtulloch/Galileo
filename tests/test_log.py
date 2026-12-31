@@ -290,3 +290,38 @@ def test_tc_log_090_siril_messages_go_to_their_own_log(tmp_path):
     assert siril.count("chatter") == 2 and "a job failed" not in siril
     assert not any("chatter" in line for line in get_recent_log_lines(20))
 
+
+@pytest.mark.requirement("TC-LOG-100")
+@pytest.mark.priority("P2")
+def test_tc_log_100_interface_stalls_are_logged(tmp_path):
+    """LOG-100: a stall of the GUI thread is logged, with where it was, to the run's log and stalls.log."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from galileo.diagnostics import DiagnosticsService
+    from galileo.ui import stall_monitor
+
+    app = QApplication.instance() or QApplication([])
+    DiagnosticsService(tmp_path)
+    monitor = stall_monitor.StallMonitor(threshold_s=0.2)
+    monitor.start(app)
+
+    def pump(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.01)
+
+    def the_slow_thing():
+        time.sleep(0.6)
+
+    try:
+        pump(0.3)
+        stall_monitor.note("switched to imaging")
+        the_slow_thing()
+        pump(0.4)
+    finally:
+        monitor.stop()
+    text = (tmp_path / "stalls.log").read_text(encoding="utf-8")
+    assert "Interface stalled for" in text and "switched to imaging" in text and "the_slow_thing" in text

@@ -703,6 +703,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LOG-070` | MVP | SDD 4.22 `galileo.diagnostics` / `galileo.crashreport` | Test | `TC-LOG-070` |
 | `LOG-080` | P2 | SDD 4.22 `galileo.diagnostics` / `galileo.capture_log` | Test | `TC-LOG-080` |
 | `LOG-090` | P2 | SDD 4.22 `galileo.diagnostics` | Test | `TC-LOG-090` |
+| `LOG-100` | P2 | SDD 4.22 `galileo.diagnostics` (`galileo.ui.stall_monitor`) | Test | `TC-LOG-100` |
 
 ### `NOTE` — Event Notices
 
@@ -716,6 +717,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `NOTE-060` | MVP | SDD 4.22a `galileo.notices` / `galileo.app` | Test | `TC-NOTE-060` |
 | `NOTE-070` | MVP | SDD 4.22a `galileo.notices` / `galileo.session_exec` | Test | `TC-SES-380` |
 | `NOTE-080` | MVP | SDD 4.22a `galileo.notices` / `galileo.ui.notice_toast` | Test | `TC-NOTE-080` |
+| `NOTE-090` | P2 | SDD 4.4a `galileo.observatory` (`galileo.notices.connecting_devices`) | Test | `TC-NOTE-090` |
 
 ### `LIB` — Image Library & Repository Management (merged from AstroFiler)
 
@@ -799,6 +801,7 @@ Kasa smart-plug/power-strip control and generic HTTP relay-board control are, li
 | `NFR-PERF-020` | MVP | SDD Sec 2.3 `Concurrency Model` | Test | `TC-NFR-PERF-020` |
 | `NFR-PERF-030` | MVP | SDD Sec 7: Cross-cutting outcome of the `ProcessPoolExecutor` CPU-work isolation (Section 2.3) and per-session progress persistence (`galileo.session_exec`, Section 4.6) not leaking state across long runs; verified by soak test | Test | `TC-NFR-PERF-030` |
 | `NFR-PERF-040` | MVP | SDD 4.5 `galileo.ui.imaging` (`galileo.frame_display`) | Test | `TC-NFR-PERF-040` |
+| `NFR-PERF-050` | MVP | SDD 2.3 concurrency model (`galileo.ui.app_window._threads`) | Test | `TC-NFR-PERF-050` |
 
 ### `NFR-REL` — Reliability
 
