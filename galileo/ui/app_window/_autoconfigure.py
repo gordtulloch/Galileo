@@ -194,7 +194,8 @@ class AppWindowAutoConfigureMixin:
 
     def _autoconfigure_connect(self: AppWindowState, keys: list[str]) -> None:
         """Make the Equipment pages show and connect what AutoConfigure saved: drop a page's old connection,
-        reload it from the saved configuration, then connect the Pier's devices."""
+        reload it from the saved configuration, connect the Pier's devices, then run Download Info on the
+        cameras so their pixel size and sensor dimensions are filled in."""
         for key in keys:
             state = self._device_pages.get(key) or {}
             disconnect, reload = state.get("disconnect"), state.get("reload")
@@ -206,3 +207,9 @@ class AppWindowAutoConfigureMixin:
             except Exception:
                 logger.exception("AutoConfigure could not refresh the %s page", key)
         self._connect_all_pier_devices()
+        download_info = (self._device_pages.get("camera") or {}).get("download_info")
+        if "camera" in keys and download_info is not None:
+            try:
+                download_info()
+            except Exception:
+                logger.exception("AutoConfigure could not download the camera information")

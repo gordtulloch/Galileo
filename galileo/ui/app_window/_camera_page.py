@@ -405,6 +405,14 @@ class AppWindowCameraPageMixin:
                 _connect_clicked(panel)
             _sync_panel_button(panel)
 
+        def _is_same_camera(live, driver: str, server: str, port: int, device_name: str) -> bool:
+            """Whether the connected backend *live* is the camera the panel now names."""
+            if (getattr(live, "host", None), getattr(live, "port", None)) != (server, port):
+                return False
+            if driver == "INDI":
+                return getattr(live, "device_name", None) == device_name
+            return getattr(live, "device_number", None) == (_parse_alpaca_device_number(device_name) or 0)
+
         def _download_info(panel: dict) -> None:
             device_name = panel["device"].currentText().strip()
             if not device_name:
@@ -416,8 +424,13 @@ class AppWindowCameraPageMixin:
 
             import asyncio
             from galileo.core.devices import DeviceCategory
+            live = self._camera_backends.get(_slot_label_for(panel))
             try:
-                if driver == "INDI":
+                if live is not None and _is_same_camera(live, driver, server, port, device_name):
+                    # Ask over the live connection: opening a second one and closing it again would
+                    # disconnect the camera itself (Alpaca's Connected is per device, not per client).
+                    adapter = None
+                elif driver == "INDI":
                     from galileo.adapters.indi import get_adapter_class
                     adapter = get_adapter_class(DeviceCategory.CAMERA)(
                         host=server, port=port, device_name=device_name,
@@ -431,6 +444,8 @@ class AppWindowCameraPageMixin:
                     adapter = get_adapter_class(DeviceCategory.CAMERA)(host=server, port=port, **kwargs)
 
                 async def _fetch():
+                    if adapter is None:
+                        return await live.get_sensor_info()
                     await adapter.connect()
                     try:
                         return await adapter.get_sensor_info()
@@ -455,6 +470,16 @@ class AppWindowCameraPageMixin:
                 panel["sensor_h"].setValue(int(info["sensor_height_px"]))
             panel["sensor_name"].setText(str(info.get("sensor_name") or ""))
             self._window.statusBar().showMessage(f"Downloaded sensor info for {device_name!r}.", 4000)
+
+        def download_all_info() -> None:
+            """AutoConfigure (EQP-080): Download Info for every connected camera panel, then save."""
+            downloaded = False
+            for panel in panels:
+                if panel["device"].currentText().strip() and _slot_label_for(panel) in self._camera_backends:
+                    _download_info(panel)
+                    downloaded = True
+            if downloaded:
+                save_camera_config()
 
         footer_row = QHBoxLayout()
         footer_row.addStretch(1)
@@ -639,6 +664,7 @@ class AppWindowCameraPageMixin:
             "connected": lambda: bool(self._camera_backends), "sync_connect": _sync_connect_buttons,
         }
         state["show_cool_target"] = show_cool_target
+        state["download_info"] = download_all_info
         self._device_pages["camera"] = state
         reload_page()
 

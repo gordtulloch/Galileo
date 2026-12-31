@@ -2142,6 +2142,30 @@ def test_tc_eqp_080_autoconfigure_detects_asks_and_saves(settings_db, monkeypatc
         autoconfigure.detect(["mount"], "INDI", "pi.local", 7624, choose, should_cancel=lambda: True)
 
 
+@pytest.mark.requirement("TC-EQP-080")
+@pytest.mark.priority("P2")
+def test_tc_eqp_080_autoconfigure_downloads_camera_info(window, monkeypatch):
+    """EQP-080: after connecting, AutoConfigure reads each camera's sensor details over the live connection
+    and saves them."""
+    from galileo.observatory import get_device_config, set_device_connection
+
+    class Camera:
+        host, port, device_name = "pi.local", 7624, "CCD Simulator"
+
+        async def get_sensor_info(self):
+            return {"pixel_size_um": 3.76, "sensor_width_px": 6248, "sensor_height_px": 4176,
+                    "sensor_name": "IMX571"}
+
+    set_device_connection(window._current_pier, "camera", "INDI", "pi.local", 7624, "CCD Simulator")
+    monkeypatch.setattr(window, "_connect_all_pier_devices",
+                        lambda: window._camera_backends.__setitem__("primary camera", Camera()))
+    window._autoconfigure_connect(["camera"])
+
+    cfg = get_device_config(window._current_pier, "camera")
+    assert (cfg.pixel_size_um, cfg.sensor_width_px, cfg.sensor_height_px, cfg.sensor_name) == (
+        3.76, 6248, 4176, "IMX571")
+
+
 @pytest.mark.requirement("TC-EQP-090")
 @pytest.mark.priority("P2")
 def test_tc_eqp_090_progress_reaches_the_status_bar_and_a_dialog(window, monkeypatch):

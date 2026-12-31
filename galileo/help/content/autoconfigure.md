@@ -49,7 +49,7 @@ Tick if the server has a power box or switch device.
 
 ## Detect
 
-Looks on the server for each ticked kind of equipment. A kind with one device is taken at once; a kind with several opens a list of its devices where you give each one a role (Primary, Secondary or Ignore). When every kind has been looked at, the devices found are saved to the Pier and connected, and a summary lists what was found and what was not. A device already saved for the Pier is replaced by the one found.
+Looks on the server for each ticked kind of equipment. A kind with one device is taken at once; a kind with several opens a list of its devices where you give each one a role (Primary, Secondary or Ignore). When every kind has been looked at, the devices found are saved to the Pier and connected, each connected camera's pixel size, sensor size and sensor name are read from it and saved (as **Download Info** on **Equipment > Camera** does), and a summary lists what was found and what was not. A device already saved for the Pier is replaced by the one found.
 
 ## Primary
 
