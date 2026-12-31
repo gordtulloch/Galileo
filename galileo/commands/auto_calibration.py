@@ -207,12 +207,13 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
         logger.info("Scanning for calibration sessions...")
 
         # Query calibration sessions
-        calibration_types = ['bias', 'Bias', 'BIAS', 'dark', 'Dark', 'DARK', 'flat', 'Flat', 'FLAT']
+        calibration_types = ['bias', 'Bias', 'BIAS', 'dark', 'Dark', 'DARK', 'flat', 'Flat', 'FLAT',
+                             'FlatDark', 'FLATDARK', 'DarkFlat', 'DARKFLAT']
         all_cal_sessions = FitsSessionModel.select().where(
             FitsSessionModel.fitsSessionObjectName.in_(calibration_types)
         )
 
-        sessions_by_type = {'bias': [], 'dark': [], 'flat': []}
+        sessions_by_type = {'bias': [], 'dark': [], 'flat': [], 'flatdark': []}
         total_sessions = 0
 
         for session in all_cal_sessions:
@@ -222,6 +223,8 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
 
             if 'bias' in obj_name:
                 cal_type = 'bias'
+            elif 'flatdark' in obj_name or 'darkflat' in obj_name:
+                cal_type = 'flatdark'
             elif 'dark' in obj_name:
                 cal_type = 'dark'
             elif 'flat' in obj_name:
@@ -251,7 +254,7 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
         logger.info("\n=== MASTER CREATION OPPORTUNITIES ===")
 
         total_opportunities = 0
-        for cal_type in ['bias', 'dark', 'flat']:
+        for cal_type in ['bias', 'dark', 'flat', 'flatdark']:
             viable_sessions = sessions_by_type[cal_type]
             total_opportunities += len(viable_sessions)
 
@@ -345,6 +348,7 @@ def analyze_calibration_opportunities(config, session_id=None, min_files=None):
             'bias_sessions': sessions_by_type['bias'],
             'dark_sessions': sessions_by_type['dark'],
             'flat_sessions': sessions_by_type['flat'],
+            'flatdark_sessions': sessions_by_type['flatdark'],
             'light_frame_stats': {
                 'total': total_light_frames,
                 'calibrated': calibrated_light_frames,

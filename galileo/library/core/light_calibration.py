@@ -39,7 +39,6 @@ from .utils import (
     fits_image_data as _fits_image_data,
     is_calibrated,
     normalize_file_path,
-    session_to_calibration_criteria,
 )
 
 logger = logging.getLogger(__name__)
@@ -603,29 +602,9 @@ def get_session_master_frames(session_id: str) -> dict[str, str | None]:
                 if master.master_path and os.path.exists(master.master_path):
                     masters[master_type] = master.master_path
 
-        # The flat-dark belongs to the session's flat: flat session -> its linked flat-dark session
-        if session.fitsFlatSession:
-            try:
-                flat_session = FitsSessionModel.get(FitsSessionModel.fitsSessionId == session.fitsFlatSession)
-                flat_dark_session_id = getattr(flat_session, 'fitsDarkSession', None)
-                if flat_dark_session_id:
-                    flat_dark_session = FitsSessionModel.get(FitsSessionModel.fitsSessionId == flat_dark_session_id)
-                    fd = session_to_calibration_criteria(flat_dark_session)
-                    flat_dark_master = Masters.find_matching_master(
-                        telescope=fd.get('telescope'),
-                        instrument=fd.get('instrument'),
-                        master_type='flatdark',
-                        exposure_time=fd.get('exposure_time'),
-                        binning_x=fd.get('binning_x'),
-                        binning_y=fd.get('binning_y'),
-                        ccd_temp=fd.get('ccd_temp'),
-                        gain=fd.get('gain'),
-                        offset=fd.get('offset'),
-                    )
-                    if flat_dark_master and flat_dark_master.master_path and os.path.exists(flat_dark_master.master_path):
-                        masters['flat_dark'] = flat_dark_master.master_path
-            except FitsSessionModel.DoesNotExist:
-                pass
+        # The flat-dark belonging to the session's flat
+        from .master_manager import get_master_manager
+        masters['flat_dark'] = get_master_manager().flat_dark_master_for_light(session)
 
     except Exception:
         logger.exception("Error getting session master frames")

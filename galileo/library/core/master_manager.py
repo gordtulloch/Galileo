@@ -33,6 +33,7 @@ from galileo.library.core.master_stacking import (
     MasterStackingMixin,
 )
 from galileo.library.core.session_processing import flat_exposures
+from galileo.library.core.utils import session_to_calibration_criteria
 from galileo.library.core.master_maintenance import (
     MasterMaintenanceMixin,
 )
@@ -175,6 +176,45 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
     # Exposure difference (seconds) within which a flat-dark master is taken to match a flat session.
     _FLAT_DARK_EXPOSURE_TOLERANCE_S = 0.001
 
+    def find_flat_dark_master(self, flat_session) -> str | None:
+        """The path of the flat-dark master for *flat_session*, or ``None``.
+
+        The master of the flat-dark session linked to it, else any flat-dark master of the same telescope,
+        camera and binning at the exposure of one of its flats (the latest first, :func:`flat_exposures`):
+        imported masters have no session, and dark flats taken after midnight are not linked."""
+        def usable(master) -> bool:
+            return bool(master and master.master_path and os.path.exists(master.master_path))
+
+        if flat_session.fitsDarkSession:
+            linked = fitsSession.get_or_none(fitsSession.fitsSessionId == flat_session.fitsDarkSession)
+            if linked is not None:
+                master = self.find_matching_master(session_to_calibration_criteria(linked), 'flatdark')
+                if usable(master):
+                    return master.master_path
+
+        flat_darks = list(Masters.select().where(
+            (Masters.master_type == 'flatdark') & (Masters.hidden == False)
+            & (Masters.telescope == flat_session.fitsSessionTelescope)
+            & (Masters.instrument == flat_session.fitsSessionImager)
+            & (Masters.binning_x == flat_session.fitsSessionBinningX)
+            & (Masters.binning_y == flat_session.fitsSessionBinningY)).order_by(Masters.creation_date.desc()))
+        for exposure in flat_exposures(flat_session):
+            for master in flat_darks:
+                try:
+                    close = abs(float(master.exposure_time) - float(exposure)) <= self._FLAT_DARK_EXPOSURE_TOLERANCE_S
+                except (TypeError, ValueError):
+                    continue
+                if close and usable(master):
+                    return master.master_path
+        return None
+
+    def flat_dark_master_for_light(self, light_session) -> str | None:
+        """The flat-dark master belonging to a light session's flat (LIB-180), or ``None``."""
+        if not light_session.fitsFlatSession:
+            return None
+        flat_session = fitsSession.get_or_none(fitsSession.fitsSessionId == light_session.fitsFlatSession)
+        return self.find_flat_dark_master(flat_session) if flat_session is not None else None
+
     def _find_flat_correction(self, session) -> tuple[str, str] | None:
         """The master to subtract from each frame of a flat session before stacking: ``(path, kind)``.
 
@@ -188,16 +228,9 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
         base = (Masters.telescope == session.fitsSessionTelescope) & (Masters.instrument == session.fitsSessionImager) \
             & (Masters.binning_x == session.fitsSessionBinningX) & (Masters.binning_y == session.fitsSessionBinningY) \
             & (Masters.hidden == False)
-        flat_darks = list(Masters.select().where(base & (Masters.master_type == 'flatdark'))
-                          .order_by(Masters.creation_date.desc()))
-        for exposure in flat_exposures(session):
-            for master in flat_darks:
-                try:
-                    close = abs(float(master.exposure_time) - float(exposure)) <= self._FLAT_DARK_EXPOSURE_TOLERANCE_S
-                except (TypeError, ValueError):
-                    continue
-                if close and usable(master):
-                    return master.master_path, 'flatdark'
+        flat_dark = self.find_flat_dark_master(session)
+        if flat_dark:
+            return flat_dark, 'flatdark'
         bias = Masters.select().where(base & (Masters.master_type == 'bias')).order_by(Masters.creation_date.desc()).first()
         if usable(bias):
             return bias.master_path, 'bias'

@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Alpaca camera images download in binary** (`EQP-CAM-070`). Galileo now asks for Alpaca's ImageBytes format instead of JSON text, which makes large frames much smaller on the network and far quicker to read on every screen. Servers without ImageBytes still work as before. 16-bit frames now also arrive as 16-bit instead of being widened to 64-bit in memory.
 - **Focus and Solve exposures now arrive the same way Imaging captures do** (`IMG-250`). Unless **Save Mode** is Download, an INDI camera whose server runs on this computer (Linux or macOS) writes each autofocus, manual-focus and plate-solve frame to disk instead of sending it over the connection; the file is removed once read. Nothing changes on Windows, with a server on another computer, or with an Alpaca camera, where Imaging downloads too.
+- **Light sessions in the Library show their flat-dark instead of the bias** (`LIB-180`): **MasterFlatDark**, or **FlatDark: N** while there is no master yet. Without flat-darks the bias is listed as before, including **Bias: None**. A flat-dark master is now found even when its session is not linked to the flats (an imported master, or dark flats taken after midnight), and Auto-Calibration's Analyze step counts flat-dark sessions.
 - **The version is now 0.9.15alpha**, the next release, which has not been cut yet. The published pre-release is still 0.9.14alpha.
 
 ### Added

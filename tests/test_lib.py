@@ -2156,6 +2156,70 @@ def test_tc_lib_180_flat_dark_is_filed_under_its_own_calibrate_folder(library):
     assert not (library.repo / "Calibrate" / "DARK").exists()
 
 
+@pytest.mark.requirement("TC-LIB-180")
+@pytest.mark.priority("MVP")
+def test_tc_lib_180_light_sessions_show_the_flat_dark_in_place_of_the_bias(library):
+    """LIB-180: a light session reports its flat-dark in place of the bias, else the bias; matched even unlinked."""
+    from galileo.library.core.auto_calibration import create_master_frames, load_config
+    from galileo.library.core.master_manager import get_master_manager
+    from galileo.library.models import fitsSession
+    from galileo.ui.library.sessions_tree import SessionsTreeMixin
+
+    write_light_frames(library.incoming)
+    write_calibration_frames(library.incoming)
+    processor, _ = ingest(library)
+    processor.createLightSessions()
+    processor.createCalibrationSessions()
+    processor.linkSessions()
+
+    tree = SessionsTreeMixin()
+    tree._master_types_by_source_session_id, tree._session_usable_counts = {}, {}
+
+    def resources():
+        tree._matched_master_types_by_session_id = {}
+        light = fitsSession.get(fitsSession.fitsSessionObjectName == "M42")
+        return light, tree._build_resources_status(light)["text"]
+
+    assert "Bias" in resources()[1] and "FlatDark" not in resources()[1], "no flat-darks: the bias stays"
+    fitsSession.update(fitsBiasSession=None).where(fitsSession.fitsSessionObjectName == "M42").execute()
+    assert resources()[1].endswith("Bias: None"), "neither: reported as a missing bias"
+
+    write_flat_dark_frames(library.incoming)
+    processor, _ = ingest(library)
+    processor.createCalibrationSessions()
+    processor.linkSessions()
+    assert "FlatDark:" in resources()[1] and "Bias" not in resources()[1]
+    assert create_master_frames(load_config()) is True
+    light, text = resources()
+    assert text.endswith("MasterFlatDark"), text
+    fitsSession.update(fitsDarkSession=None).where(fitsSession.fitsSessionId == light.fitsFlatSession).execute()
+    assert get_master_manager().flat_dark_master_for_light(light), "matched by the flats' exposure without a link"
+
+
+@pytest.mark.requirement("TC-LIB-180")
+@pytest.mark.priority("MVP")
+async def test_tc_lib_180_dark_flats_from_the_flats_assistant_get_a_flat_dark_session(library):
+    """LIB-180: frames handed over as the Flats Assistant does become a FlatDark session."""
+    np = pytest.importorskip("numpy")
+    from datetime import UTC, datetime
+
+    from unittest.mock import MagicMock
+
+    from galileo.library.core import fitsProcessing
+    from galileo.library.models import fitsFile, fitsSession
+    from galileo.ui.imaging import ImagingService
+
+    service = ImagingService(camera=MagicMock(spec=[]))
+    service.scratch_dir = library.incoming
+    for i in range(3):
+        await service.present_frame(np.full((16, 16), 100 + i, np.uint16), 0.015, "OSC", "Flat Dark",
+                                    datetime(2026, 9, 16, 21, 40, i, tzinfo=UTC))
+    fitsProcessing().createCalibrationSessions()
+
+    assert {f.fitsFileObject for f in fitsFile.select()} == {"FlatDark"}
+    assert [s.fitsSessionObjectName for s in fitsSession.select()] == ["FlatDark"]
+
+
 def _write_image(path, data, **cards):
     fits = pytest.importorskip("astropy.io.fits")
     hdr = fits.Header()
