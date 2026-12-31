@@ -28,6 +28,20 @@ def _same_or_unrecorded(field, value):
     return (field == value) | field.is_null()
 
 
+def flat_exposures(flat_session) -> list:
+    """The exposures a flat-dark may have been taken at for *flat_session*: those of its frames, the latest first.
+
+    Sky flats change exposure as the sky does, and their dark flats are taken at the last one, so the session's
+    own exposure (its first frame's) is not enough. The session's is returned when it has no frames."""
+    exposures: list = []
+    for frame in (FitsFileModel.select()
+                  .where((FitsFileModel.fitsFileSession == flat_session.fitsSessionId) & FitsFileModel.not_user_hidden())
+                  .order_by(FitsFileModel.fitsFileDate.desc())):
+        if frame.fitsFileExpTime is not None and frame.fitsFileExpTime not in exposures:
+            exposures.append(frame.fitsFileExpTime)
+    return exposures or [flat_session.fitsSessionExposure]
+
+
 #: The end of a session run and a queued stack both make sessions for the frames that have none (LIB-160).
 _session_lock = TurnLock()
 
@@ -870,6 +884,7 @@ class SessionProcessor:
 
         Matches telescope, imager, binning, gain and offset in the database, then exposure
         (numerically, with a small tolerance) and CCD temperature (within 5 degrees) here.
+        A flat-dark may match any exposure among a flat session's frames (:func:`flat_exposures`).
         """
         candidates = (
             fitsSessionModel
@@ -887,12 +902,13 @@ class SessionProcessor:
             .order_by(fitsSessionModel.fitsSessionDate.desc())
         )
 
-        for candidate in candidates:
-            if not exposures_match(candidate.fitsSessionExposure, target_session.fitsSessionExposure):
-                continue
-            if not self._temperatures_within_tolerance(candidate, target_session):
-                continue
-            return candidate
+        exposures = (flat_exposures(target_session) if dark_object_name == 'FlatDark'
+                     else [target_session.fitsSessionExposure])
+        candidates = [c for c in candidates if self._temperatures_within_tolerance(c, target_session)]
+        for exposure in exposures:
+            for candidate in candidates:
+                if exposures_match(candidate.fitsSessionExposure, exposure):
+                    return candidate
 
         return None
 

@@ -357,6 +357,12 @@ class AppWindowPlanningPageMixin:
         heading.setObjectName("PageTitle")
         content_layout.addWidget(heading)
 
+        add_btn = QPushButton("Add Object Manually")     # shown when a name search finds nothing (SKY-140)
+        add_btn.setVisible(False)
+        if not saved_mode:
+            content_layout.addWidget(add_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        not_found: list[str] = []      # the name the last search did not find
+
         results = QListWidget()
         results.setObjectName("TransparentList")   # shows the content-area background picture (theme.py)
         results.setProperty("helpKey", "results")
@@ -455,9 +461,28 @@ class AppWindowPlanningPageMixin:
             dlg.show()
             return dlg, update
 
+        def add_object() -> None:
+            import asyncio
+
+            from galileo.planning.sky_atlas import SkyAtlas
+            from galileo.ui.add_object_dialog import open_add_object_dialog
+
+            atlas = SkyAtlas()
+            obj = open_add_object_dialog(self._window, atlas, not_found[-1] if not_found else "")
+            if obj is None:
+                return
+            add_btn.setVisible(False)
+            reload_atlas = getattr(self, "_star_atlas_reload_catalogs", None)
+            if callable(reload_atlas):
+                reload_atlas()
+            results.clear()
+            _render_results(asyncio, atlas, [obj], _current_location(), lambda *a, **k: None)
+            self._window.statusBar().showMessage(f"Added {obj.primary_name}.", 4000)
+
         def run_search() -> None:
             import asyncio
             results.clear()
+            add_btn.setVisible(False)
             self._window.statusBar().showMessage("Searching…")
             progress_dlg, progress = _show_progress_dialog()
             progress("Searching the catalog…")
@@ -599,6 +624,9 @@ class AppWindowPlanningPageMixin:
                 return
             finally:
                 QApplication.restoreOverrideCursor()
+            if name and not matches:
+                not_found.append(name)
+                add_btn.setVisible(True)
             _render_results(asyncio, atlas, matches, location, progress, empty_text)
 
         def load_saved() -> None:
@@ -630,6 +658,7 @@ class AppWindowPlanningPageMixin:
             layout.addWidget(content, 1)
             return page
 
+        add_btn.clicked.connect(add_object)
         search_btn.clicked.connect(run_search)
         name_edit.returnPressed.connect(run_search)
 

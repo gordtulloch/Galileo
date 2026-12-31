@@ -260,6 +260,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `SKY-110` | P2 | SDD 4.8 `galileo.planning.sky_atlas` | Test | `TC-SKY-110` |
 | `SKY-120` | P2 | SDD 4.8 `galileo.planning.sky_atlas` | Test | `TC-SKY-120` |
 | `SKY-130` | P2 | SDD 4.8 `galileo.planning.saved_targets` | Test | `TC-SKY-130` |
+| `SKY-140` | P2 | SDD 4.8 `galileo.planning.sky_atlas`, `galileo.ui.add_object_dialog` | Test | `TC-SKY-140` |
 
 ### `WUT` — What's Up Tonight
 

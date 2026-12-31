@@ -32,6 +32,7 @@ from ..models.fits_file import HIDDEN_STACKED
 from galileo.library.core.master_stacking import (
     MasterStackingMixin,
 )
+from galileo.library.core.session_processing import flat_exposures
 from galileo.library.core.master_maintenance import (
     MasterMaintenanceMixin,
 )
@@ -179,22 +180,20 @@ class MasterFrameManager(MasterMaintenanceMixin, MasterStackingMixin):
 
         A flat-dark master (a dark at the flats' exposure, so it holds their bias *and* thermal
         signal) is preferred; failing that the bias master. Both must come from the same telescope,
-        camera and binning, and a flat-dark's exposure must match the flats'. ``None`` if neither exists."""
+        camera and binning, and a flat-dark's exposure must match that of one of the session's flats,
+        the latest first (:func:`flat_exposures`). ``None`` if neither exists."""
         def usable(master) -> bool:
             return bool(master and master.master_path and os.path.exists(master.master_path))
 
         base = (Masters.telescope == session.fitsSessionTelescope) & (Masters.instrument == session.fitsSessionImager) \
             & (Masters.binning_x == session.fitsSessionBinningX) & (Masters.binning_y == session.fitsSessionBinningY) \
             & (Masters.hidden == False)
-        try:
-            wanted = float(session.fitsSessionExposure)
-        except (TypeError, ValueError):
-            wanted = None
-        if wanted is not None:
-            for master in Masters.select().where(base & (Masters.master_type == 'flatdark')) \
-                    .order_by(Masters.creation_date.desc()):
+        flat_darks = list(Masters.select().where(base & (Masters.master_type == 'flatdark'))
+                          .order_by(Masters.creation_date.desc()))
+        for exposure in flat_exposures(session):
+            for master in flat_darks:
                 try:
-                    close = abs(float(master.exposure_time) - wanted) <= self._FLAT_DARK_EXPOSURE_TOLERANCE_S
+                    close = abs(float(master.exposure_time) - float(exposure)) <= self._FLAT_DARK_EXPOSURE_TOLERANCE_S
                 except (TypeError, ValueError):
                     continue
                 if close and usable(master):

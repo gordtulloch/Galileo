@@ -61,6 +61,30 @@ Excludes objects closer to the Moon than this many degrees at local midnight ton
 
 Runs the search and fills the list. A message shows how many objects were found.
 
+## Add Object Manually
+
+Appears when a search by name finds nothing. It opens a form to type in the object yourself. The object is saved in the database, so later searches find it, and it also shows in What's Up Tonight and the Star Atlas. A saved object cannot yet be edited or removed, so check the coordinates before pressing **OK**.
+
+## Name
+
+(Add Object Manually) The name to save the object under, filled in with what you searched for. It must not already be in the database.
+
+## RA (J2000)
+
+(Add Object Manually) Right ascension in **hours**, as hours, minutes and seconds (05 34 31.9 or 05:34:31.9) or a decimal number of hours.
+
+## Dec (J2000)
+
+(Add Object Manually) Declination in degrees, as degrees, minutes and seconds (+22 00 52) or a decimal number of degrees. Start with - for south.
+
+## Magnitude
+
+(Add Object Manually) Brightness. Leave at 99 if unknown.
+
+## Size
+
+(Add Object Manually) Size on the sky in arcminutes. Leave at 0 if unknown.
+
 ## Results
 
 One tile per object found. Use the buttons on the right of a tile: **Select**, **Slew To**, **Goto and Centre** or **Add to Session**.

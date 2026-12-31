@@ -11,6 +11,17 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-30 — Masters from one run's frames — Status: Pending
+
+- `library/core/run_masters.py` (new): calibration sessions, then one master per session from only the given frames.
+  Used by Galileo's Flats/Darks Assistants; only the core function applies to AstroFiler.
+
+## 2026-12-30 — Flat-darks match any exposure of a flat session — Status: Pending
+
+- `library/core/session_processing.py`: new `flat_exposures()`; `_find_matching_dark_session` uses it for `FlatDark`.
+- `library/core/master_manager.py` `_find_flat_correction` uses it too, so sky flats (changing exposure) are calibrated
+  with their flat-dark rather than the bias. Nothing Galileo-specific to translate.
+
 ## 2026-12-28 — Review follow-ups: waiting on locks, numbered masters, recovery — Status: Pending
 
 - `library/core/turn_lock.py` (new): a reentrant first-come lock that calls back while waiting. It replaces the two

@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Add an object by hand on Planning > Search** (`SKY-140`). When a name search finds nothing, **Add Object Manually** asks for the name, RA, Dec, type, magnitude and size, and saves the object so that Search, What's Up Tonight and the Star Atlas all have it. A saved object cannot yet be edited or removed.
 - **A Search SIMBAD tick box on Planning > Search** (`SKY-100`). It is on by default, as Search already looked in SIMBAD for names missing from the local database; untick it to search only the local database. The choice is remembered. The screen now says when SIMBAD could not be reached instead of only "No matching objects".
 - **The Flats and Darks Assistants can create masters when a run finishes** (`CAL-140`). Tick **Create masters after the run** and Galileo stacks a master from each group of frames that run added to the Library (dark flats included), then moves those frames to the Archive folder. Older frames are left out, and a stopped or failed run makes none.
 - **`scripts/Build.PHD2.sh` builds PHD2 from source** on macOS, Linux (Debian, Ubuntu) and Raspberry Pi OS, for those who want a newer PHD2 than their system offers. It installs or builds what PHD2 needs, keeps everything under `~/galileo-phd2-build`, and installs only when given `--install`. A change to developer and user tooling only: Galileo itself is unchanged.
@@ -26,7 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **SIMBAD lookups work when the main SIMBAD server is down.** Galileo now falls back to SIMBAD's Harvard mirror, for Search, the Imaging target name and the session target lookup. A common name no longer shows with a leading "NAME" (for example "NAMEHorseheadNebula").
+- **Sky flats now use their dark flats instead of the bias** (`LIB-050`). A flat-dark had to match the exposure of the first flat in the session, but dark flats are taken at the exposure of the last one, so whenever the twilight sky changed the exposure the bias was subtracted. A flat-dark at any of the flats' exposures now counts, the latest first, both when building the master flat and when linking sessions. Masters already made this way need **Recreate** to pick it up.
+- **SIMBAD lookups work when the main SIMBAD server is down.** Galileo now falls back to SIMBAD's Harvard mirror (through its per-object page, as the mirror's query service is usually too busy), for Search, the Imaging target name and the session target lookup. A common name no longer shows with a leading "NAME" (for example "NAMEHorseheadNebula").
 - **The VSTarget plugin's SIMBAD lookup uses the mirror too** (needs the plugin reinstalled from its zip). The plugin's design document says so.
 
 ## Releases

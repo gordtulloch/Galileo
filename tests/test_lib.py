@@ -3619,3 +3619,40 @@ def test_tc_lib_360_recover_catalog_keeps_an_archived_raw_whose_id_a_processed_c
     found = {Path(r.fitsFileName).name: bool(r.fitsFileHidden) for r in fitsFile.select()}
     assert found == {"processed.fits": False, path.name: True}
     assert fitsFile.select().count() == 2
+
+
+@pytest.mark.requirement("TC-LIB-180")
+@pytest.mark.priority("MVP")
+def test_tc_lib_180_flat_dark_matches_any_exposure_of_a_sky_flat_session(tmp_path):
+    """LIB-180: flats whose exposure changed (sky flats) use the flat-dark taken at their last exposure, not the bias."""
+    import datetime
+
+    from galileo.library.core.master_manager import MasterFrameManager
+    from galileo.library.core.session_processing import SessionProcessor
+    from galileo.library.database import init_db
+    from galileo.library.models import Masters, fitsFile, fitsSession
+
+    init_db(tmp_path / "library.db")
+    day = datetime.datetime(2026, 1, 1)
+    common = {"fitsSessionTelescope": "T", "fitsSessionImager": "C", "fitsSessionBinningX": "1",
+              "fitsSessionBinningY": "1", "fitsSessionDate": day.date()}
+    flat = fitsSession.create(fitsSessionId="flat", fitsSessionObjectName="Flat", fitsSessionExposure="1.0", **common)
+    fitsSession.create(fitsSessionId="fd", fitsSessionObjectName="FlatDark", fitsSessionExposure="3.0", **common)
+    for number, exposure in enumerate(("1.0", "2.0", "3.0")):
+        fitsFile.create(fitsFileId=f"f{number}", fitsFileName=f"f{number}.fits", fitsFileType="Flat",
+                        fitsFileDate=day + datetime.timedelta(seconds=number), fitsFileExpTime=exposure,
+                        fitsFileSession="flat")
+
+    def master(kind, exposure):
+        path = tmp_path / f"{kind}.fits"
+        path.write_bytes(b"x")
+        Masters.create(master_id=kind, master_type=kind, telescope="T", instrument="C", binning_x="1", binning_y="1",
+                       exposure_time=exposure, master_path=str(path), creation_date=day)
+        return str(path)
+
+    bias = master("bias", "0")
+    manager = MasterFrameManager()
+    assert manager._find_flat_correction(flat) == (bias, "bias")            # no flat-dark yet
+    flat_dark = master("flatdark", "3.0")
+    assert manager._find_flat_correction(flat) == (flat_dark, "flatdark")
+    assert SessionProcessor()._find_matching_dark_session(flat, "FlatDark").fitsSessionId == "fd"
