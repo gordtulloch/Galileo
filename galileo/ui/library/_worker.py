@@ -99,6 +99,7 @@ def run_in_worker(owner: QObject, fn: Callable[[], Any],
     finished = dispatcher.finished                  # bound once here; the worker never touches *owner*
 
     def job() -> None:
+        _close_thread_connection()      # one left open by an earlier job may be on another database
         try:
             result = fn()
         except Exception as exc:                    # reported on the UI thread, never lost in the pool

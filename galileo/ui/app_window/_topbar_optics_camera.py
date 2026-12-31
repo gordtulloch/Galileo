@@ -103,6 +103,18 @@ class AppWindowTopbarOpticsCameraMixin:
             return adapter
         return None if any(has_wheel(t) for t in tubes) else adapter
 
+    def _active_camera_is_osc(self: AppWindowState) -> bool:
+        """Whether the selected camera is set as one-shot colour on Equipment > Camera."""
+        if self._current_pier is None:
+            return False
+        from galileo.observatory import get_device_config
+        try:
+            cfg = get_device_config(self._current_pier, "camera", slot=self._active_camera_slot)
+        except Exception:
+            logger.exception("Could not read whether the camera is one-shot colour")
+            return False
+        return bool(cfg is not None and cfg.is_osc)
+
     def _refresh_imaging_filters(self: AppWindowState) -> None:
         """Fill the Imaging page's Filter selector from the filter wheel that
         belongs to the active optical tube (see ``_active_filter_wheel``). The
@@ -116,8 +128,14 @@ class AppWindowTopbarOpticsCameraMixin:
         wheel = self._active_filter_wheel()
         names = [str(n) for n in (getattr(wheel, "filter_names", None) or [])] if wheel is not None else []
         current = combo.currentText()
+        osc = self._active_camera_is_osc()
         combo.blockSignals(True)
         combo.clear()
+        combo.setEnabled(not osc)
+        if osc:      # EQP-CAM-060: the Library's name for a colour camera's frames, as its flats are filed
+            combo.addItem("OSC")
+            combo.blockSignals(False)
+            return
         combo.addItems(["", *names])
         position = getattr(wheel, "position", None)
         if current in names:
@@ -268,6 +286,7 @@ class AppWindowTopbarOpticsCameraMixin:
         focus_page = (self._device_pages.get("focus") or {}).get("page")
         if focus_page is not None:
             focus_page.apply_camera_defaults()     # the Focus screen's own Gain / Offset
+        self._refresh_imaging_filters()            # fixed at OSC for a colour camera
         ui = self.__dict__.get("_imaging_ui")
         if not ui or self._current_pier is None:
             return

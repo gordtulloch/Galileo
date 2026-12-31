@@ -11,6 +11,12 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-30 — Images view follows the catalog — Status: Pending
+
+- `ui/library/images_widget.py`: a 2 s timer, running while the view is visible, reloads when the file counts change;
+  it waits while a dialog or menu is open. Every reload keeps open groups, selection and scroll position.
+- `ui/library/_worker.py`: each job first closes any connection an earlier job left open, which may be on another database.
+
 ## 2026-12-30 — Masters from one run's frames — Status: Pending
 
 - `library/core/run_masters.py` (new): calibration sessions, then one master per session from only the given frames.

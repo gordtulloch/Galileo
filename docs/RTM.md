@@ -93,6 +93,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `EQP-CAM-030` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-030` |
 | `EQP-CAM-040` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-CAM-040` |
 | `EQP-CAM-050` | P2 | SDD 4.2 `galileo.camera_cooling` | Test | `TC-EQP-CAM-050` |
+| `EQP-CAM-060` | P2 | SDD 4.2 `galileo.core.devices` | Test | `TC-EQP-CAM-060` |
 | `EQP-MNT-010` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-MNT-010` |
 | `EQP-MNT-020` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-MNT-020` |
 | `EQP-MNT-030` | MVP | SDD 4.2 `galileo.adapters.indi` | Test | `TC-EQP-MNT-030` |
@@ -749,6 +750,7 @@ This RTM maps every numbered SRS requirement to the SDD component(s) that satisf
 | `LIB-360` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-360` |
 | `LIB-370` | MVP | SDD 4.23 `galileo.library` | Test | `TC-LIB-370` |
 | `LIB-380` | P2 | SDD 4.23 `galileo.library` / 4.34 `galileo.processing` | Test | `TC-LIB-380` |
+| `LIB-390` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-390` |
 | `LIB-250` | P2 | SDD 4.34 `galileo.processing` / 4.23 `galileo.library` | Test | `TC-LIB-250` |
 | `LIB-260` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-260` |
 | `LIB-290` | P2 | SDD 4.23 `galileo.library` | Test | `TC-LIB-290` |

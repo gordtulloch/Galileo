@@ -51,7 +51,7 @@ What kind of frame this is: **Light** (the sky), **Dark** (shutter closed), **Fl
 
 ## Filter
 
-The filter to use, from the filter wheel associated with the selected optics (connect the wheel on Equipment › Filter Wheel to fill this in). Choosing one turns the wheel. You can also type a name if no wheel is connected, and it is recorded in the frames.
+The filter to use, from the filter wheel associated with the selected optics (connect the wheel on Equipment › Filter Wheel to fill this in). Choosing one turns the wheel. You can also type a name if no wheel is connected, and it is recorded in the frames. For a camera ticked **One-shot colour (OSC)** on Equipment › Camera it is fixed at **OSC** and cannot be changed.
 
 ## Use Filter Offsets
 
