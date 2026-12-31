@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - **SIMBAD lookups work when the main SIMBAD server is down.** Galileo now falls back to SIMBAD's Harvard mirror, for Search, the Imaging target name and the session target lookup. A common name no longer shows with a leading "NAME" (for example "NAMEHorseheadNebula").
+- **The VSTarget plugin's SIMBAD lookup uses the mirror too** (needs the plugin reinstalled from its zip). The plugin's design document says so.
 
 ## Releases
 

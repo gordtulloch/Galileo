@@ -96,7 +96,7 @@ This plugin adds no new database of its own — it adds Peewee models to the one
 ## 5. Interface Design
 
 - **Plugin boundary:** this plugin depends only on core's device port interfaces, the `SequencerNode`/action-block registration surface (core SDD Section 4.7/6.3), and the `PluginContext` object (logging, config directory, event-bus handle, and the granted `SchedulerJobSubmitter` handle) injected at load time — identical to core SDD Section 6.3's Plugin API Surface description, since this plugin is not a special case of it.
-- **External process interfaces this plugin adds:** AAVSO Target Tool and VSP REST API calls (`requests`), and Simbad queries (`astroquery`, consuming core `EXT-110`) — used by `galileo.plugins.vstarget.planning`/`galileo.plugins.vstarget.analysis` (Sections 3.1–3.2).
+- **External process interfaces this plugin adds:** AAVSO Target Tool and VSP REST API calls (`requests`), and Simbad queries (`astroquery`, consuming core `EXT-110`; the CDS server, then its Harvard mirror) — used by `galileo.plugins.vstarget.planning`/`galileo.plugins.vstarget.analysis` (Sections 3.1–3.2).
 
 ---
 
