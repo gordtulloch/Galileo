@@ -11,7 +11,11 @@ The filters used by **Search**.
 
 ## Object name
 
-Search by name, such as M31 or NGC 7000. When a name is entered the search ignores the other criteria and looks the name up (also online, if it is not in the bundled catalog). An object found online is added to the database, so it is kept and always shown here, in What's Up Tonight and in the Star Atlas, whatever the catalog and magnitude settings.
+Search by name, such as M31 or NGC 7000. When a name is entered the search ignores the other criteria and looks the name up (also in SIMBAD, if it is not in the local database and **Search SIMBAD** is ticked). An object found online is added to the database, so it is kept and always shown here, in What's Up Tonight and in the Star Atlas, whatever the catalog and magnitude settings.
+
+## Search SIMBAD
+
+When ticked (the default), a name that is not in the local database is looked up in SIMBAD, the online astronomical database. This needs an internet connection; if the main SIMBAD server does not answer, its Harvard mirror is tried. Untick it to search only the local database. The setting is remembered.
 
 ## Object type
 

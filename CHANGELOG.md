@@ -16,12 +16,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A Search SIMBAD tick box on Planning > Search** (`SKY-100`). It is on by default, as Search already looked in SIMBAD for names missing from the local database; untick it to search only the local database. The choice is remembered. The screen now says when SIMBAD could not be reached instead of only "No matching objects".
 - **The Flats and Darks Assistants can create masters when a run finishes** (`CAL-140`). Tick **Create masters after the run** and Galileo stacks a master from each group of frames that run added to the Library (dark flats included), then moves those frames to the Archive folder. Older frames are left out, and a stopped or failed run makes none.
 - **`scripts/Build.PHD2.sh` builds PHD2 from source** on macOS, Linux (Debian, Ubuntu) and Raspberry Pi OS, for those who want a newer PHD2 than their system offers. It installs or builds what PHD2 needs, keeps everything under `~/galileo-phd2-build`, and installs only when given `--install`. A change to developer and user tooling only: Galileo itself is unchanged.
 - **AutoConfigure fills in the camera details.** After connecting, it reads each camera's pixel size, sensor size and sensor name and saves them, so **Download Info** no longer has to be pressed by hand (`EQP-080`). Download Info on a connected camera now asks over that connection instead of opening a second one, which on Alpaca disconnected the camera when it was closed.
 - **Plugins can process Library thumbnails** (`PLUG-270`), for the new SCUNet Denoise plugin, now in the plugin marketplace with its model published (it needs a Galileo newer than 0.9.14alpha). The plain thumbnail appears as before and is replaced in the background; the status bar shows which picture is being worked on, how far it has got and a **Cancel** button, and the session list redraws each one as it is finished. Without such a plugin nothing changes.
 - **Full size JPGs of stacks and color images** (`LIB-380`). A new **Processing** tab under Options > Library has **Create full size Image JPG**, off by default. When ticked, each stack, LRGB or SHO color image and finished image is also saved as a stretched full-resolution JPG beside its FITS file, ready to share. Right-clicking on Library > Sessions then offers **View Full Size**, which opens the JPG in your picture viewer.
 - **A Startup Sequence number (1–10) on every equipment record** sets the order devices are connected in, lowest first, so that a power box or USB hub such as a Wanderer Box can be connected before the devices plugged into it. It is on each Equipment screen, defaults to 5, and is honoured at start-up, on a Pier switch, by the top bar's Connect button and by the headless engine. To make that possible, Equipment screens now connect after all of them are built rather than each as it is built. Adds database migration 053 (`EQP-100`). Galileo then waits between one number and the next so that attached devices can come up: **Startup settle delay** in Options > Equipment, 5 seconds by default, 0 for none.
+
+### Fixed
+
+- **SIMBAD lookups work when the main SIMBAD server is down.** Galileo now falls back to SIMBAD's Harvard mirror, for Search, the Imaging target name and the session target lookup. A common name no longer shows with a leading "NAME" (for example "NAMEHorseheadNebula").
 
 ## Releases
 
