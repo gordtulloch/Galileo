@@ -548,6 +548,7 @@ def save_device_config(
     cool_on_connect: bool | None = None,
     cool_target_c: float | None = None,
     startup_order: int | None = None,
+    is_osc: bool | None = None,
 ) -> DeviceConfigRecord:
     """Create or update the saved device configuration for *category*/*slot*
     on *pier* (saved by the Equipment page). *bayer_pattern*
@@ -557,7 +558,7 @@ def save_device_config(
     *panel_type* (flat panel only) is left as it was when omitted, and starts
     as ``"Flat Panel"``. *mount_limits* (mount only) is left as it was when omitted, as is
     *cool_on_connect* and *cool_target_c* (cameras only, EQP-CAM-050). *startup_order* (EQP-100) is likewise
-    left as it was when omitted."""
+    left as it was when omitted, as is *is_osc* (cameras only, EQP-CAM-060)."""
     from galileo.library.models.device_config import DeviceConfigRecord
     record = DeviceConfigRecord.get_or_none(
         (DeviceConfigRecord.pier == pier)
@@ -582,6 +583,8 @@ def save_device_config(
         fields["cool_target_c"] = cool_target_c
     if startup_order is not None:
         fields["startup_order"] = clamp_startup_order(startup_order)
+    if is_osc is not None:
+        fields["is_osc"] = is_osc
     if mount_limits is not None:
         fields.update(dataclasses.asdict(mount_limits))
     if record is None:

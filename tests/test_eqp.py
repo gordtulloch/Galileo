@@ -2271,3 +2271,28 @@ def test_tc_eqp_100_desktop_pauses_only_after_a_new_connection(monkeypatch):
     window.hub_is_new = False       # already connected, as when switching back to a Pier
     window._autoconnect_in_order()
     assert events == ["switch", "mount"]
+
+
+@pytest.mark.requirement("TC-EQP-CAM-060")
+@pytest.mark.priority("P2")
+def test_tc_eqp_cam_060_osc_camera_fixes_the_filter_and_finds_its_flats(window, tmp_path, monkeypatch):
+    """EQP-CAM-060: an OSC camera's Imaging filter is fixed at OSC, and OSC flats match a blank filter."""
+    from types import SimpleNamespace
+
+    from galileo import dark_master
+    from galileo.library.models.masters import Masters
+    from galileo.observatory import save_device_config
+
+    combo = window._imaging_filter_combo
+    for osc, text in ((True, "OSC"), (False, "")):
+        save_device_config(window._current_pier, "camera", driver="Alpaca", server="localhost", port=1, is_osc=osc)
+        window._apply_camera_imaging_defaults()
+        assert combo.currentText() == text and combo.isEnabled() is not osc
+
+    master = tmp_path / "flat.fits"
+    master.write_bytes(b"x")
+    flat = SimpleNamespace(master_type="flat", master_path=str(master), filter_name="OSC", binning_x=1, binning_y=1)
+    monkeypatch.setattr(Masters, "get_masters_for_equipment", lambda *a: [flat])
+    assert dark_master.find_flat_master_path("scope", "camera", "") == str(master)
+    assert dark_master.find_flat_master_path("scope", "camera", "Ha") is None
+

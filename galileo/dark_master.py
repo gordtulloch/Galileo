@@ -56,7 +56,7 @@ def find_flat_master_path(telescope, instrument, filter_name, binning_x=1, binni
 
     def name(value) -> str:
         text = str(value or "").strip().casefold()
-        return "" if text == "none" else text
+        return "" if text in ("none", "osc") else text     # OSC is the Library's name for no filter
 
     wanted = (_number(binning_x) or 1.0, _number(binning_y) or 1.0)
     for master in Masters.get_masters_for_equipment(telescope, instrument):   # newest first

@@ -3,6 +3,8 @@
 
 Images lists every file in the Library as a tree: a row for each object (or date, or filter) which expands to show its frames, with the type, date, exposure, filter, telescope, camera, sensor temperature, whether the file is held locally and in the cloud, and the file name.
 
+The list updates by itself within a few seconds of a frame being added, whether it was captured here, downloaded or received from another computer. The groups you have open, your selection and your place in the list are kept. It waits while a dialog or menu is open.
+
 **Double-click** a frame to open it in your FITS viewer (set the viewer in Options › Library; otherwise the system default is used). **Right-click** a frame or object for more actions.
 
 Select several frames with **Shift**-click (a range) or **Ctrl**-click (individual frames). With more than one row selected, right-click offers only **Delete**, which hides all the selected frames, and **Hard Delete**, which removes their files; each asks once for the whole selection.

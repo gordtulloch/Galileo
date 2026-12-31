@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A camera can be marked One-shot colour (OSC)** on Equipment > Camera (`EQP-CAM-060`). The Imaging screen's Filter is then fixed at `OSC`, the name its flats are filed under. Adds database migration 054.
+- **Library > Images now shows new frames as they are added** (`LIB-390`), from captures, Sessions, downloads or another computer, without leaving the screen. Reloading the list, for this or after any other action, now keeps the open groups, the selection and the scroll position.
 - **Add an object by hand on Planning > Search** (`SKY-140`). When a name search finds nothing, **Add Object Manually** asks for the name, RA, Dec, type, magnitude and size, and saves the object so that Search, What's Up Tonight and the Star Atlas all have it. A saved object cannot yet be edited or removed.
 - **A Search SIMBAD tick box on Planning > Search** (`SKY-100`). It is on by default, as Search already looked in SIMBAD for names missing from the local database; untick it to search only the local database. The choice is remembered. The screen now says when SIMBAD could not be reached instead of only "No matching objects".
 - **The Flats and Darks Assistants can create masters when a run finishes** (`CAL-140`). Tick **Create masters after the run** and Galileo stacks a master from each group of frames that run added to the Library (dark flats included), then moves those frames to the Archive folder. Older frames are left out, and a stopped or failed run makes none.
@@ -27,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A colour camera's flats are now found while imaging.** The Imaging screen looked for a flat with a blank filter, but the flats were filed as `OSC`, so it reported none and Live Stack did not apply them.
+- **A Library background query can no longer read a previous database.** A connection left open on a worker thread is now closed before the next query.
 - **Sky flats now use their dark flats instead of the bias** (`LIB-050`). A flat-dark had to match the exposure of the first flat in the session, but dark flats are taken at the exposure of the last one, so whenever the twilight sky changed the exposure the bias was subtracted. A flat-dark at any of the flats' exposures now counts, the latest first, both when building the master flat and when linking sessions. Masters already made this way need **Recreate** to pick it up.
 - **The Planning > Search progress window has a Cancel button**, so a slow SIMBAD lookup or thumbnail download no longer has to be waited out. The window stays responsive while these run.
 - **A name finds its object however it is spaced** (`SKY-010`). Searching "NGC869" now finds NGC 869 at once, as do "M 31" for M31 and "NGC 0869". Before, they missed the local database and went to SIMBAD.

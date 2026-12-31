@@ -178,6 +178,13 @@ class AppWindowCameraPageMixin:
             sensor_name.setPlaceholderText("—")
             form.addRow("Sensor name", sensor_name)
 
+            osc_check = QCheckBox("One-shot colour (OSC)")
+            osc_check.setToolTip(
+                "Tick for a colour camera. The Imaging screen's Filter is then fixed at OSC, so lights and "
+                "flats are recorded with the same filter and matched."
+            )
+            form.addRow(osc_check)
+
             from galileo.debayer import BAYER_PATTERNS
             bayer_combo = QComboBox()
             bayer_combo.addItems(BAYER_PATTERNS)
@@ -252,7 +259,7 @@ class AppWindowCameraPageMixin:
                 "device": device_combo, "startup_order": startup_spin, "apply_driver_info": apply_driver_info,
                 "pixel_size": pixel_size,
                 "sensor_w": sensor_w, "sensor_h": sensor_h, "sensor_name": sensor_name,
-                "bayer": bayer_combo, "max_well_depth": max_well_depth,
+                "is_osc": osc_check, "bayer": bayer_combo, "max_well_depth": max_well_depth,
                 "default_gain": default_gain, "default_offset": default_offset, "download": download_btn,
                 "cool_on_connect": cool_check, "cool_target": cool_target,
             }
@@ -515,6 +522,7 @@ class AppWindowCameraPageMixin:
                     sensor_height_px=panel["sensor_h"].value() or None,
                     sensor_name=panel["sensor_name"].text().strip() or None,
                     bayer_pattern=panel["bayer"].currentText(),
+                    is_osc=panel["is_osc"].isChecked(),
                     max_well_depth=panel["max_well_depth"].value() or None,
                     default_gain=panel["default_gain"].value() or None,
                     default_offset=panel["default_offset"].value() or None,
@@ -557,6 +565,7 @@ class AppWindowCameraPageMixin:
             panel["sensor_w"].setValue(cfg.sensor_width_px if cfg is not None and cfg.sensor_width_px else 0)
             panel["sensor_h"].setValue(cfg.sensor_height_px if cfg is not None and cfg.sensor_height_px else 0)
             panel["sensor_name"].setText(cfg.sensor_name if cfg is not None and cfg.sensor_name else "")
+            panel["is_osc"].setChecked(bool(cfg is not None and cfg.is_osc))
             from galileo.debayer import BAYER_PATTERNS, DEFAULT_PATTERN
             saved_pattern = cfg.bayer_pattern if cfg is not None else DEFAULT_PATTERN
             panel["bayer"].setCurrentText(saved_pattern if saved_pattern in BAYER_PATTERNS else DEFAULT_PATTERN)

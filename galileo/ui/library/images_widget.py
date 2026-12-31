@@ -4,7 +4,7 @@ import contextlib
 import os
 import logging
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QItemSelectionModel, Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QWidget, QVBoxLayout, QLabel, QPushButton,
                                QLineEdit, QComboBox, QTreeWidget, QTreeWidgetItem,
                                QCheckBox, QProgressDialog, QApplication, QMessageBox,
@@ -22,6 +22,10 @@ from galileo.library.config import load_config as load_library_config, save_conf
 from galileo.ui import fonts
 
 logger = logging.getLogger(__name__)
+
+
+# How often the visible screen looks for frames added since it was last drawn (LIB-390)
+REFRESH_INTERVAL_MS = 2000
 
 
 def _hidden_among(filenames) -> list[str]:
@@ -57,6 +61,13 @@ class ImagesWidget(QWidget):
         self.search_term = ""
         self._loaded_signature = None
         self._load_generation = 0
+        self._loading = False
+        self._tree_sort = None      # the sort order of the rows now in the tree
+        self._view = None           # what was open, selected and in view before a reload
+        # Frames arrive from captures, Sessions, downloads and other computers, so watch the catalog itself
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.setInterval(REFRESH_INTERVAL_MS)
+        self._refresh_timer.timeout.connect(self._poll_catalog)
         # Set by the Library page host so imports can trigger session creation.
         self.sessions_widget = None
 
@@ -68,21 +79,33 @@ class ImagesWidget(QWidget):
         self.load_fits_data()
 
     def showEvent(self, event):
-        """Reload when the catalog changed while this screen was hidden.
-
-        Frames can be registered from anywhere (a Session run, another Pier's
-        capture, a download), so re-opening the Library must show them. Only a
-        changed catalog triggers the reload, so switching back and forth keeps
-        the tree's expanded groups.
-        """
+        """Reload when the catalog changed while this screen was hidden, then keep watching it."""
         super().showEvent(event)
+        self._refresh_if_changed(quiet=False)
+        self._refresh_timer.start()
+
+    def hideEvent(self, event):
+        self._refresh_timer.stop()
+        super().hideEvent(event)
+
+    def _poll_catalog(self):
+        """Look for new frames, unless rebuilding the tree now would pull it from under the user."""
+        if (QApplication.activeModalWidget() or QApplication.activePopupWidget()     # a dialog or menu is open
+                or QApplication.mouseButtons() != Qt.MouseButton.NoButton):         # a drag is in progress
+            return
+        self._refresh_if_changed(quiet=True)
+
+    def _refresh_if_changed(self, *, quiet):
+        """Reload if the catalog changed; an unchanged one is left alone."""
+        if self._loading:
+            return
         try:
             changed = self._catalog_signature() != self._loaded_signature
         except Exception:
             logger.exception("Could not check the catalog for new images")
             return
         if changed:
-            self.load_fits_data()
+            self.load_fits_data(quiet=quiet)
 
     @staticmethod
     def _catalog_signature():
@@ -228,8 +251,11 @@ class ImagesWidget(QWidget):
 
     # ...existing code for other methods...
 
-    def load_fits_data(self):
-        """Reload the tree. The query runs on a worker thread; the tree is rebuilt on the UI thread."""
+    def load_fits_data(self, *_, quiet=False):
+        """Reload the tree. The query runs on a worker thread; the tree is rebuilt on the UI thread.
+
+        With *quiet* the current rows stay usable until the new ones are ready. Positional arguments
+        are what the connected control signals send, and are ignored."""
         sort_method = self.sort_combo.currentText()
         if sort_method not in ("Object", "Date", "Filter"):
             sort_method = "Object"
@@ -243,8 +269,11 @@ class ImagesWidget(QWidget):
 
         self._load_generation += 1
         generation = self._load_generation
-        self.file_tree.clear()
-        self.file_tree.setEnabled(False)
+        self._loading = True
+        if not quiet:
+            self._remember_view()
+            self.file_tree.clear()
+            self.file_tree.setEnabled(False)
 
         def query():
             signature = self._safe_signature()
@@ -253,18 +282,77 @@ class ImagesWidget(QWidget):
         def done(result):
             if generation != self._load_generation:
                 return      # superseded by a newer load
+            self._loading = False
             self.file_tree.setEnabled(True)
             self._loaded_signature, groups = result
+            self._remember_view()
+            self.file_tree.clear()
             self._populate_tree(sort_method, groups)
+            self._tree_sort = sort_method
+            self._restore_view()
             logger.debug("Loaded FITS data with %s sorting", sort_method)
 
         def failed(exc):
             if generation != self._load_generation:
                 return
+            self._loading = False
             self.file_tree.setEnabled(True)
-            QMessageBox.warning(self, "Error", f"Failed to load FITS data: {exc}")
+            self._loaded_signature = self._safe_signature()     # do not retry until the catalog changes again
+            if not quiet:
+                QMessageBox.warning(self, "Error", f"Failed to load FITS data: {exc}")
 
         run_in_worker(self, query, done, failed)
+
+    @staticmethod
+    def _item_key(item):
+        """Identifies a row across reloads: a frame by its ID, a group by its heading."""
+        if item.parent() is None:
+            return "group", item.text(0)
+        return "frame", item.data(0, Qt.ItemDataRole.UserRole)
+
+    def _tree_items(self):
+        for i in range(self.file_tree.topLevelItemCount()):
+            group = self.file_tree.topLevelItem(i)
+            yield group
+            for j in range(group.childCount()):
+                yield group.child(j)
+
+    def _remember_view(self):
+        """Note the open groups, the selection and the scroll position before the rows are replaced."""
+        tree = self.file_tree
+        if not tree.topLevelItemCount():
+            return
+        current, top = tree.currentItem(), tree.itemAt(0, 0)
+        self._view = {
+            "sort": self._tree_sort,
+            "expanded": {item.text(0) for item in self._tree_items() if item.isExpanded()},
+            "selected": {self._item_key(item) for item in tree.selectedItems()},
+            "current": self._item_key(current) if current else None,
+            # At the very top, stay there so that new rows come into view
+            "top": self._item_key(top) if top and tree.verticalScrollBar().value() else None,
+            "across": tree.horizontalScrollBar().value(),
+        }
+
+    def _restore_view(self):
+        """Put back what :meth:`_remember_view` noted, unless the tree is now sorted differently."""
+        tree, view = self.file_tree, self._view
+        if not view or view["sort"] != self._tree_sort or not tree.topLevelItemCount():
+            return
+        items = {self._item_key(item): item for item in self._tree_items()}
+        for heading in view["expanded"]:
+            if ("group", heading) in items:
+                items["group", heading].setExpanded(True)
+        if view["current"] in items:
+            tree.setCurrentItem(items[view["current"]], 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+        for key in view["selected"]:
+            if key in items:
+                items[key].setSelected(True)
+        tree.doItemsLayout()        # the scroll bars need the new rows laid out
+        if view["top"] in items:
+            tree.scrollToItem(items[view["top"]], QAbstractItemView.ScrollHint.PositionAtTop)
+        else:
+            tree.verticalScrollBar().setValue(0)
+        tree.horizontalScrollBar().setValue(view["across"])
 
     @classmethod
     def _safe_signature(cls):

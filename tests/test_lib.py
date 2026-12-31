@@ -2729,6 +2729,51 @@ def test_tc_lib_270_hard_delete_removes_the_file_and_its_record(tmp_path, qt_app
 
 
 # ---------------------------------------------------------------------------
+# TC-LIB-390  (the Images screen follows the catalog)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-LIB-390")
+@pytest.mark.priority("P2")
+def test_tc_lib_390_images_screen_shows_new_frames_and_keeps_the_view(library, qt_app):
+    """LIB-390: a frame added while the screen is visible appears, with open groups and selection kept."""
+    import time
+
+    from galileo.library.models import fitsFile
+    from galileo.ui.library.images_widget import ImagesWidget
+
+    def add(name, obj):
+        fitsFile.create(fitsFileId=name, fitsFileName=str(library.repo / name), fitsFileType="LIGHT FRAME",
+                        fitsFileObject=obj)
+
+    def settle():
+        end = time.monotonic() + 10
+        while widget._loading and time.monotonic() < end:
+            qt_app.processEvents()
+            time.sleep(0.01)
+        assert not widget._loading
+
+    add("a.fits", "M31")
+    widget = ImagesWidget()
+    widget.show()
+    settle()
+    assert widget._refresh_timer.isActive()
+    group = widget.file_tree.topLevelItem(0)
+    group.setExpanded(True)
+    group.child(0).setSelected(True)
+
+    add("b.fits", "M42")
+    widget._poll_catalog()
+    settle()
+    groups = [widget.file_tree.topLevelItem(i) for i in range(widget.file_tree.topLevelItemCount())]
+    assert [g.text(0) for g in groups] == ["M31", "M42"]
+    assert groups[0].isExpanded() and not groups[1].isExpanded()
+    assert [i.data(0, 0x0100) for i in widget.file_tree.selectedItems()] == ["a.fits"]     # Qt.UserRole
+
+    widget.hide()
+    assert not widget._refresh_timer.isActive()
+
+
+# ---------------------------------------------------------------------------
 # TC-LIB-290  (thumbnails survive regenerating sessions)
 # ---------------------------------------------------------------------------
 
