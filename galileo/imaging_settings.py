@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,28 @@ def local_save_folder(settings: dict[str, Any]) -> Path:
     """The folder locally saved frames are written to."""
     chosen = str(settings.get("local_save_folder") or "").strip()
     return Path(chosen).expanduser() if chosen else default_local_save_folder()
+
+async def expose_transient(camera, duration_s: float, **options: Any):
+    """Take a frame that is only measured or solved, not kept, and return it as an array.
+
+    It reaches Galileo the way an Imaging capture does (IMG-250): unless the Save Mode is Download,
+    a camera that can save its own frames is asked to write it into the local save folder instead of
+    sending it, and that file is removed once read. *options* go to ``start_exposure``."""
+    settings = load_imaging_settings()
+    camera_saves = getattr(camera, "supports_upload_mode", False) is True
+    if camera_saves and settings["upload_mode"] != "download":
+        # The same folder as Imaging, so the camera's one-off check that its files appear there still holds.
+        options.update(upload="local", upload_dir=str(local_save_folder(settings).resolve()))
+    await camera.start_exposure(duration=duration_s, **options)
+    data = await camera.get_image_array()
+    saved = camera.last_upload_file if camera_saves else None
+    if saved is not None:
+        try:
+            await asyncio.to_thread(Path(saved).unlink, missing_ok=True)
+        except OSError:
+            logger.warning("Could not remove the camera's copy %s", saved, exc_info=True)
+    return data
+
 
 MOSAIC_OVERLAP_RANGE = (0.0, 50.0)
 MOSAIC_SETTLE_RANGE = (0.0, 120.0)

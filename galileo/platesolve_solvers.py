@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
+from galileo.imaging_settings import expose_transient
 from galileo.bus import Event, SolveCompleteEvent, SolveStartedEvent, get_bus
 
 logger = logging.getLogger(__name__)
@@ -277,8 +278,7 @@ class PlateSolver:
         slewing, so the slew corrects the pointing error rather than repeating it. Returns True once
         the solution is within tolerance, False if a solve fails or the iterations run out."""
         for _ in range(max_iterations):
-            await camera.start_exposure(duration=5.0, frame_type="Light")
-            data = await camera.get_image_array()
+            data = await expose_transient(camera, 5.0, frame_type="Light")
 
             with tempfile.TemporaryDirectory(prefix="galileo_center_") as tmpdir:
                 tmp = Path(tmpdir) / "galileo_center.fits"

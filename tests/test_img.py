@@ -3271,6 +3271,34 @@ def test_tc_img_250_save_local_is_the_default():
     assert DEFAULTS["upload_mode"] == "local"
 
 
+@pytest.mark.requirement("TC-IMG-250")
+@pytest.mark.priority("P2")
+@pytest.mark.parametrize("mode", ["local", "both", "download"])
+async def test_tc_img_250_focus_and_solve_frames_follow_the_save_mode(library_repo, tmp_path, mode):
+    """IMG-250: a camera that can save its own frames writes autofocus and solve frames too, unless the
+    mode is Download, and the file is removed once read."""
+    from galileo.imaging_settings import expose_transient, load_imaging_settings, save_imaging_settings
+    saved = tmp_path / "galileo_001.fits"
+    saved.write_bytes(b"x")
+    camera = MagicMock()
+    camera.supports_upload_mode = True
+    camera.last_upload_file = None if mode == "download" else saved
+    camera.start_exposure = AsyncMock()
+    camera.get_image_array = AsyncMock(return_value="frame")
+    settings = load_imaging_settings()
+    save_imaging_settings({**settings, "upload_mode": mode, "local_save_folder": str(tmp_path)})
+    try:
+        assert await expose_transient(camera, 2.0, frame_type="Light") == "frame"
+    finally:
+        save_imaging_settings(settings)
+    sent = camera.start_exposure.call_args.kwargs
+    if mode == "download":
+        assert "upload" not in sent and saved.exists()
+    else:
+        assert sent["upload"] == "local" and sent["upload_dir"] == str(tmp_path.resolve())
+        assert not saved.exists()
+
+
 @pytest.mark.requirement("TC-IMG-150")
 @pytest.mark.priority("P2")
 def test_tc_img_150_auto_save_choice_is_remembered(window):

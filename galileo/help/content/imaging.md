@@ -43,7 +43,7 @@ Where captured frames go. **Save Local** (the default) saves each frame into the
 
 With an INDI camera whose server runs on this computer (Linux or macOS), the camera driver writes the file itself and nothing is sent over the connection; the first exposure is also sent, to check that the file can be read. In every other case (an INDI server on another computer, a server in WSL or a container on Windows, or an Alpaca camera) the frame has to be downloaded, and Galileo then writes the file into the folder.
 
-The choice applies to Capture, Loop, mosaics, the Darks assistant and Sessions, and is remembered. Autofocus, plate solving and the Flats assistant always download.
+The choice applies to Capture, Loop, mosaics, the Darks assistant and Sessions, and is remembered. Autofocus and plate solving follow it too, so their frames are not sent over the connection either when the driver can write them itself; those files are removed as soon as they have been read. The Flats assistant always downloads.
 
 ## Type
 
