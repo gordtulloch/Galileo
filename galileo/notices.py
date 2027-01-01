@@ -76,6 +76,35 @@ def notices_enabled() -> bool:
     return _enabled
 
 
+#: While devices are being connected together (:func:`connecting_devices`): the names of those that failed.
+_batch: list[str] | None = None
+_PER_DEVICE_CONNECT = ("device.connected", "device.connecting")
+
+
+@contextlib.contextmanager
+def connecting_devices() -> Iterator[list[str]]:
+    """Connect devices without a notice for each (NOTE-090): only those that failed are named, in one notice at
+    the end. Yields the list of their names. A block inside another joins it."""
+    global _batch
+    if _batch is not None:
+        yield _batch
+        return
+    failed: list[str] = []
+    _batch = failed
+    try:
+        yield failed
+    finally:
+        _batch = None
+        if failed:
+            post_notice("devices.not_connected", "Not connected", ", ".join(failed), WARNING)
+
+
+def note_connect_failure(name: str) -> None:
+    """Name *name* in the current batch's closing notice; does nothing outside one."""
+    if _batch is not None:
+        _batch.append(name)
+
+
 # Which Pier a notice belongs to (NOTE-080), as the text of its ``pier_key`` or its name. ``""`` means none:
 # the notice is about the application as a whole and is shown whichever Pier is selected.
 _scope_pier: ContextVar[str] = ContextVar("notice_pier", default="")
@@ -112,6 +141,8 @@ def post_notice(kind: str, title: str, message: str = "", severity: str = INFO, 
     """Publish one notice. Identical notices within a moment are dropped (a command echoed by two layers)."""
     if not _enabled:
         return
+    if _batch is not None and kind in _PER_DEVICE_CONNECT:
+        return                          # not said per device (NOTE-090)
     try:
         now = time.monotonic()
         pier = pier or _scope_pier.get()

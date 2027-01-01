@@ -514,8 +514,9 @@ class AppWindowObservatoryPierMixin:
     def _autoconnect_in_order(self: AppWindowState, run=None, skip: tuple[str, ...] = ()) -> None:
         """Run the Equipment pages' auto-connects for the current Pier by Startup Sequence, 1 first (EQP-100).
         *run* is called as ``run(page_id, autoconnect)`` in place of calling ``autoconnect()``."""
-        from galileo import connect_status
-        from galileo.observatory import DEFAULT_STARTUP_ORDER, startup_orders, startup_settle_s
+        from galileo.observatory import DEFAULT_STARTUP_ORDER, startup_orders
+        from galileo.notices import connecting_devices
+        from galileo.ui import startup_progress
 
         connectors = [(page_id, state["autoconnect"]) for page_id, state in self._device_pages.items()
                       if state.get("autoconnect") is not None and page_id not in skip]
@@ -530,6 +531,15 @@ class AppWindowObservatoryPierMixin:
             levels[page_id] = ({n for (category, _slot), n in orders.items() if category in categories}
                                or {DEFAULT_STARTUP_ORDER})
         self._connect_orders = orders
+        with connecting_devices(), startup_progress.single_line(None):     # no per-device lines (NOTE-090)
+            self._connect_levels(connectors, levels, run)
+
+    def _connect_levels(self: AppWindowState, connectors: list, levels: dict, run) -> None:
+        """The connects of :meth:`_autoconnect_in_order`, one Startup Sequence number after another."""
+        from galileo import connect_status
+        from galileo.observatory import startup_settle_s
+        from ._parallel_connect import preconnect, release_unused
+
         settle = False
         try:
             for level in sorted(set().union(*levels.values())):
@@ -537,13 +547,17 @@ class AppWindowObservatoryPierMixin:
                     connect_status.run(connect_status.settle(startup_settle_s()))
                 before = self._devices_connected
                 self._connect_level = level
-                for page_id, connect in connectors:
-                    if level not in levels[page_id]:
-                        continue
-                    if run is None:
-                        connect()
-                    else:
-                        run(page_id, connect)
+                preconnect(self, level)
+                try:
+                    for page_id, connect in connectors:
+                        if level not in levels[page_id]:
+                            continue
+                        if run is None:
+                            connect()
+                        else:
+                            run(page_id, connect)
+                finally:
+                    release_unused(self)
                 settle = self._devices_connected > before
         finally:
             self._connect_level = None
@@ -728,8 +742,10 @@ class AppWindowObservatoryPierMixin:
             # A switch blocks the UI until the last device has connected, so show the same progress splash as
             # start-up (a no-op when start-up's own is already up, or before the window is shown).
             progress = startup_progress.transient_progress(total) if window_shown else nullcontext(False)
-            with progress:
-                startup_progress.report(f"Switching to Pier {pier_name}" if pier_name else "Switching Pier")
+            # One line for the whole of it (NOTE-090): the steps only move the bar; connecting has its own line.
+            # At start-up there is no panel of its own, and these steps are not in start-up's total.
+            line = f"Loading Pier {pier_name}" if pier_name else "Loading Pier"
+            with progress as own_bar, startup_progress.single_line(line, count=own_bar):
                 for page_id, state in self._device_pages.items():
                     timed(f"{page_id} reload", state["reload"], f"Loading {page_id} settings")
                 self._autoconnect_in_order(lambda page_id, autoconnect: timed(

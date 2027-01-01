@@ -2350,6 +2350,116 @@ def test_tc_eqp_100_desktop_pauses_only_after_a_new_connection(monkeypatch):
     assert events == ["switch", "mount"]
 
 
+@pytest.mark.requirement("TC-EQP-100")
+@pytest.mark.priority("P2")
+@pytest.mark.parametrize("in_service", [False, True])
+def test_tc_eqp_100_desktop_connects_one_number_together(settings_db, monkeypatch, in_service):
+    """EQP-100: the screens' devices of one number connect at once, each screen takes its own connection, a device
+    already held is left alone, and a connection nobody takes is closed."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from galileo import observatory as obs
+    from galileo.core.devices import DeviceCategory
+    from galileo.ui.app_window._parallel_connect import preconnect, release_unused, take_prepared
+
+    site = obs.create_observatory("Obs")
+    pier = obs.create_pier(site, "Pier")
+    for category, name in (("camera", "Cam"), ("filter_wheel", "Cam"), ("dome", "Roof"), ("rotator", "Turn"),
+                           ("flat_panel", "Held")):
+        obs.save_device_config(pier, category, "INDI", "h", 7624, device_name=name)
+    obs.save_device_config(pier, "switch", "INDI", "h", 7624, device_name="Later", startup_order=8)
+
+    running: set[str] = set()
+    peak: list[set[str]] = []
+    closed: list[str] = []
+
+    def make_adapter(category, driver, server, port, name):
+        adapter = MagicMock()
+
+        async def connect():
+            label = f"{category.name.lower()}:{name}"
+            running.add(label)
+            peak.append(set(running))
+            await asyncio.sleep(0.05)
+            running.discard(label)
+            if name == "Turn":
+                raise RuntimeError("no")
+
+        async def disconnect():
+            closed.append(name)
+
+        adapter.connect, adapter.disconnect = connect, disconnect
+        return adapter
+
+    held = object()
+    from galileo import desktop_devices
+    desktop_devices.reset()
+    monkeypatch.setattr(desktop_devices, "enabled", lambda: in_service)
+    if in_service:
+        desktop_devices.service(factory=make_adapter)
+    window = SimpleNamespace(
+        _current_pier=pier, _current_observatory=site, _camera_backends={},
+        _server_reachable=lambda server, port: True, _make_adapter=make_adapter,
+        _device_pages={"camera": {}, "switch": {}, **{
+            page: {"adapter_for": lambda key, page=page: held if page == "flat_panel" else None}
+            for page in ("filter_wheel", "dome", "rotator", "flat_panel")}},
+    )
+    preconnect(window, 5)
+    together = max(peak, key=len)
+    assert len(together) == 3 and any(label.startswith("dome") for label in together)
+    assert not any({"camera:Cam", "filter_wheel:Cam"} <= seen for seen in peak)     # one physical device: in turn
+    assert not any("Held" in label or "Later" in label for seen in peak for label in seen)
+
+    found, adapter = take_prepared(window, DeviceCategory.CAMERA, "INDI", "h", 7624, "Cam")
+    assert found and adapter is not None
+    assert take_prepared(window, DeviceCategory.ROTATOR, "INDI", "h", 7624, "Turn") == (True, None)
+    assert take_prepared(window, DeviceCategory.SWITCH, "INDI", "h", 7624, "Later") == (False, None)
+    release_unused(window)
+    assert sorted(closed) == ["Cam", "Roof"]
+    if in_service:      # the service holds what a screen took, not what was thrown away
+        pid = desktop_devices.pier_id(pier)
+        assert desktop_devices.service().controllers(pid, "camera")
+        assert not desktop_devices.service().controllers(pid, "dome")
+    desktop_devices.reset()
+
+
+@pytest.mark.requirement("TC-EQP-100")
+@pytest.mark.priority("P2")
+def test_tc_eqp_100_reachability_check_tries_ipv4_first(monkeypatch):
+    """EQP-100: an unanswering IPv6 address listed first does not delay the check that a server is there."""
+    import socket
+
+    from galileo import net
+
+    tried: list[int] = []
+
+    class Sock:
+        def __init__(self, family, *_args):
+            self.family = family
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def settimeout(self, _seconds):
+            pass
+
+        def connect(self, _address):
+            tried.append(self.family)
+            if self.family != socket.AF_INET:
+                raise TimeoutError
+
+    found = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fe80::1", 7624, 0, 0)),
+             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 7624))]
+    monkeypatch.setattr(net.socket, "getaddrinfo", lambda *a, **k: found)
+    monkeypatch.setattr(net.socket, "socket", Sock)
+    assert net.tcp_reachable("name.local", 7624)
+    assert tried == [socket.AF_INET]
+
+
 @pytest.mark.requirement("TC-EQP-CAM-060")
 @pytest.mark.priority("P2")
 def test_tc_eqp_cam_060_osc_camera_fixes_the_filter_and_finds_its_flats(window, tmp_path, monkeypatch):

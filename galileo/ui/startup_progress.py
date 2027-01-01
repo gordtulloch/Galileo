@@ -52,6 +52,25 @@ def add_steps(count: int) -> None:
 
 
 @contextmanager
+def single_line(message: str | None, count: bool = True) -> Iterator[None]:
+    """Show *message* for everything inside the block, in place of a line per operation or device (NOTE-090).
+    With ``None`` the block adds no line of its own: whatever was showing stays. Pass ``count=False`` when the
+    operations inside are not part of the bar's total, so that they do not move it."""
+    reporter = _reporter
+    if reporter is None:
+        yield
+        return
+    counting = reporter.counting
+    reporter.counting = counting and count
+    outer = reporter.open_line(message)
+    try:
+        yield
+    finally:
+        reporter.close_line(message, outer)
+        reporter.counting = counting
+
+
+@contextmanager
 def transient_progress(total: int) -> Iterator[bool]:
     """Show the progress panel for a long operation after start-up (e.g. switching Pier), without the logo or notices.
 
@@ -96,12 +115,44 @@ class StartupProgress:
         self._message = ""
         self._completed: list[tuple[str, bool]] = []
         self._detail = ""
+        self.quiet = False      # inside single_line(): count operations, keep the one line
+        self._shown = ""
+        self.counting = True    # whether a quiet operation moves the bar
+
+    def open_line(self, message: str | None) -> tuple[bool, str]:
+        """Start a :func:`single_line` block; returns what :meth:`close_line` puts back (blocks nest)."""
+        outer = self.quiet, self._detail
+        if message is None or self.quiet:       # a block inside another adds nothing
+            self.quiet = True
+            return outer
+        if self._message and not self.quiet:        # the operation before the block has finished
+            self._done = min(self._done + 1, self._total)
+            self._completed.append((self._message, True))
+            self._message = ""
+        self.quiet, self._detail = True, message
+        logger.info("Start-up: %s", message)
+        self._paint()
+        return outer
+
+    def close_line(self, message: str | None, outer: tuple[bool, str]) -> None:
+        self.quiet, self._detail = outer
+        if message is None or self.quiet:
+            return
+        self._completed.append((message, True))          # the tick says it is done
+        logger.info("Start-up: %s done", message)
+        self._paint()
 
     def add_steps(self, count: int) -> None:
         self._total += max(0, count)
         self._paint()
 
     def step(self, message: str) -> None:
+        if self.quiet:
+            logger.info("Start-up: %s", message)
+            if self.counting:
+                self._done = min(self._done + 1, self._total)
+                self._paint()
+            return
         if self._message:
             self._done = min(self._done + 1, self._total)
             self._completed.append((self._message, True))
@@ -111,11 +162,17 @@ class StartupProgress:
         self._paint()
 
     def begin_detail(self, message: str) -> None:
+        if self.quiet:
+            logger.info("Start-up: %s", message)
+            return
         self._detail = message
         logger.info("Start-up: %s", message)
         self._paint()
 
     def end_detail(self, message: str, ok: bool) -> None:
+        if self.quiet:
+            logger.info("Start-up: %s", message)
+            return
         self._detail = ""
         self._completed.append((message, ok))
         logger.info("Start-up: %s", message)
@@ -137,7 +194,8 @@ class StartupProgress:
     def _paint(self) -> None:
         setter = getattr(self._splash, "set_progress", None)
         if setter is not None:
-            setter(self.fraction, self._detail or self._message, self._completed[-3:])
+            self._shown = self._detail or self._message or self._shown      # never blank between operations
+            setter(self.fraction, self._shown, self._completed[-3:])
         self._app.processEvents()
 
 

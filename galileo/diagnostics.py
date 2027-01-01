@@ -207,6 +207,7 @@ class DiagnosticsService:
         _ensure_tail_handler()
         _install_side_log(self._log_dir, "capture.log", CAPTURE_LOGGER)        # LOG-080
         _install_side_log(self._log_dir, "siril.log", *_SIRIL_LOGGERS)          # LOG-090
+        _install_side_log(self._log_dir, "stalls.log", "galileo.stall")        # LOG-100
 
     def log_info(self, message: str) -> None:
         self._record(Severity.INFO, message)

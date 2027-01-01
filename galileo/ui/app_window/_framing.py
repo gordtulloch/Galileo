@@ -9,6 +9,10 @@ from typing import TYPE_CHECKING
 
 import logging
 
+from galileo.rotator_ops import RotatorOps
+
+from ._threads import send_command
+
 from ._common import _new_form_layout
 from ._threads import _DetermineRotationThread
 from ._widgets import _FramingCanvas
@@ -394,6 +398,17 @@ class AppWindowFramingMixin:
             # once the user dials the grid back down to a single frame — Capture must not keep
             # shooting the old mosaic silently.
             service.active_mosaic = None
+        def _turn_rotator(angle: float, failed: str, moved_text: str = "") -> None:
+            """Turn the rotator off the UI thread (NFR-PERF-050); the dialog has closed by now."""
+            def moved(outcome) -> None:
+                if not outcome.ok:
+                    self._window.statusBar().showMessage(failed, 6000)
+                elif moved_text:
+                    self._window.statusBar().showMessage(moved_text, 5000)
+
+            send_command(self._window, self._window, ("command", id(rotator_adapter)),
+                         lambda: RotatorOps(lambda: rotator_adapter).run("move_to_angle", angle, action="move"), moved)
+
         if grid is not None:
             cols, rows, overlap_pct = grid
             mosaic = assistant.create_mosaic(
@@ -405,12 +420,7 @@ class AppWindowFramingMixin:
             service.run_mosaic_from_framing(assistant)
             if rotator_adapter is not None and not auto_mosaic and rotation_spin.value() != 0:
                 # The panes are tilted, so the camera must be turned to match.
-                try:
-                    asyncio.run(rotator_adapter.move_to_angle(rotation_spin.value()))
-                except Exception:
-                    logger.exception("Framing Assistant could not move the rotator")
-                    self._window.statusBar().showMessage(
-                        "Mosaic defined, but the rotator move failed — see log.", 6000)
+                _turn_rotator(rotation_spin.value(), "Mosaic defined, but the rotator move failed — see log.")
             if auto_mosaic:
                 self._window.statusBar().showMessage(
                     f"No rotator: capturing a {cols}×{rows} mosaic to cover the "
@@ -419,15 +429,9 @@ class AppWindowFramingMixin:
                 self._window.statusBar().showMessage(
                     f"Mosaic defined: {mosaic.total_panels} panels ({cols}×{rows}).", 5000)
         elif rotator_adapter is not None and rotation_spin.value() != 0:
-            try:
-                asyncio.run(rotator_adapter.move_to_angle(rotation_spin.value()))
-                self._window.statusBar().showMessage(
-                    f"Framing target set: {name_edit.text() or 'unnamed'}; rotator moved to "
-                    f"{rotation_spin.value():.1f}°.", 5000)
-            except Exception:
-                logger.exception("Framing Assistant could not move the rotator")
-                self._window.statusBar().showMessage(
-                    "Framing target set, but the rotator move failed — see log.", 6000)
+            _turn_rotator(rotation_spin.value(), "Framing target set, but the rotator move failed — see log.",
+                          f"Framing target set: {name_edit.text() or 'unnamed'}; rotator moved to "
+                          f"{rotation_spin.value():.1f}°.")
         else:
             self._window.statusBar().showMessage(
                 f"Framing target set: {name_edit.text() or 'unnamed'}.", 4000)

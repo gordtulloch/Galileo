@@ -92,13 +92,17 @@ class AppWindowCoreMixin:
         self._active_camera_slot: str = "primary"
         self._active_optics_position: int = 0
 
-        from galileo.ui.startup_progress import report as _progress
+        from galileo.ui.startup_progress import report as _progress, single_line
         _progress("Discovering plugins")
         from galileo.plugins import PluginManager
         self._plugin_manager = PluginManager()
         self._plugin_manager.initialize_from_disk()
 
-        _progress("Creating main window")
+        with single_line("Building user interface"):       # one splash line for all of it (NOTE-090)
+            self._build_window()
+
+    def _build_window(self) -> None:
+        """The main window, its top bar, screens and theme."""
         from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QStatusBar
         from galileo import __version__
         self._window = QMainWindow()
@@ -131,7 +135,6 @@ class AppWindowCoreMixin:
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        _progress("Building top bar and equipment selectors")
         outer.addWidget(cast("AppWindowState", self)._build_top_bar())
 
         body = QWidget()
@@ -155,7 +158,6 @@ class AppWindowCoreMixin:
         cast("AppWindowState", self)._build_plugin_docks()
         self._plugin_manager.add_change_listener(cast("AppWindowState", self)._on_plugins_changed)
 
-        _progress("Applying theme")
         self._theme.set_theme(self._theme.current_theme)  # applies the stylesheet
 
     @property
@@ -352,7 +354,8 @@ class AppWindowCoreMixin:
         return bar
 
     def _build_primary_nav(self: AppWindowState):
-        from galileo.ui.startup_progress import report
+        from galileo.ui.startup_progress import report, single_line
+        from galileo.ui import stall_monitor
         from galileo.ui.theme import BackgroundStack
         stack = BackgroundStack(self._theme)   # paints assets/images/background.jpg behind the pages
         stack.setObjectName("PrimaryStack")
@@ -382,65 +385,67 @@ class AppWindowCoreMixin:
         # Plugins that declared panel_level = "top" get their own sidebar icon (PLUG-130).
         top_sections = self._register_plugin_top_sections(page_builders)
 
-        pages: dict[str, QWidget] = {}
-        self._primary_pages = pages
-        self._science_nav = None
-        for section_id, label, _icon_name in [*PRIMARY_SECTIONS, *top_sections]:
-            report(f"Building {label} screen")
-            builder = page_builders.get(section_id)
-            page = builder() if builder else self._build_placeholder_page(label)
-            tag_help_screen(page, section_id)
-            pages[section_id] = page
-            stack.addWidget(page)
-            if section_id == "science":
-                self._science_nav = getattr(page, "_secondary_nav", None)
-        self._plugin_top_built = dict(self._plugin_top_plugins)
+        with single_line("Building screens…"):      # one splash line for all of them (NOTE-090)
+            pages: dict[str, QWidget] = {}
+            self._primary_pages = pages
+            self._science_nav = None
+            for section_id, label, _icon_name in [*PRIMARY_SECTIONS, *top_sections]:
+                report(f"Building {label} screen")
+                builder = page_builders.get(section_id)
+                page = builder() if builder else self._build_placeholder_page(label)
+                tag_help_screen(page, section_id)
+                pages[section_id] = page
+                stack.addWidget(page)
+                if section_id == "science":
+                    self._science_nav = getattr(page, "_secondary_nav", None)
+            self._plugin_top_built = dict(self._plugin_top_plugins)
 
-        option_builders: dict[str, Callable[[], QWidget]] = {
-            item_id: (lambda label=label: self._build_placeholder_page(f"{label} settings"))
-            for item_id, label, _icon in OPTIONS_ITEMS
-        }
-        option_builders["general"] = self._build_general_settings_page
-        option_builders["processing"] = ProcessingSettingsPage
-        option_builders["library"] = self._build_library_settings_page
-        option_builders["star_atlas"] = self._build_star_atlas_settings_page
-        option_builders["planning"] = self._build_planning_settings_page
-        option_builders["imaging"] = self._build_imaging_settings_page
-        option_builders["focus"] = self._build_focus_settings_page
-        option_builders["solve"] = self._build_solve_settings_page
-        option_builders["equipment"] = self._build_equipment_settings_page
-        option_builders["guiding"] = self._build_guiding_settings_page
-        option_builders["science"] = self._build_science_settings_page
-        option_builders["notifications"] = self._build_notifications_settings_page
-        option_builders["connect_link"] = self._build_connect_link_settings_page
-        option_builders["connect_link_outreach"] = self._build_outreach_settings_page
-        option_builders["plugins"] = self._build_plugins_settings_page
-        # Plugins that offer an options page (PLUG-170) get an item after Plugins.
-        options_items = [item for item in OPTIONS_ITEMS if features.is_screen_enabled(item[0])]
-        # Option items and the plugin instance each was built from, so a live install, update or
-        # removal (PLUG-190) only touches what changed.
-        self._plugin_options_built: dict[str, Any] = {}
-        if _pm is not None:
-            for _op in _pm.get_ui_registry().get_options_plugins():
-                _oid = f"plugin.{_op.name}"
-                options_items.append((_oid, _op.options_label, "plugins"))
-                option_builders[_oid] = (
-                    lambda _p=_op: self._build_plugin_options_page(_p)
-                )
-                self._plugin_options_built[_oid] = _op
-        report("Building Options screens")
-        options_page = self._build_submenu_page(options_items, option_builders, help_prefix="options")
-        tag_help_screen(options_page, "options")
-        self._options_page = options_page
-        # A plugin's options page is reached from the gear on its tile under Options > Plugins, not
-        # from this menu, which would otherwise fill up with one item per plugin.
-        for _oid in self._plugin_options_built:
-            options_page._secondary_nav.hide_item(_oid)
-        pages[OPTIONS_SECTION[0]] = options_page
-        stack.addWidget(options_page)
+            option_builders: dict[str, Callable[[], QWidget]] = {
+                item_id: (lambda label=label: self._build_placeholder_page(f"{label} settings"))
+                for item_id, label, _icon in OPTIONS_ITEMS
+            }
+            option_builders["general"] = self._build_general_settings_page
+            option_builders["processing"] = ProcessingSettingsPage
+            option_builders["library"] = self._build_library_settings_page
+            option_builders["star_atlas"] = self._build_star_atlas_settings_page
+            option_builders["planning"] = self._build_planning_settings_page
+            option_builders["imaging"] = self._build_imaging_settings_page
+            option_builders["focus"] = self._build_focus_settings_page
+            option_builders["solve"] = self._build_solve_settings_page
+            option_builders["equipment"] = self._build_equipment_settings_page
+            option_builders["guiding"] = self._build_guiding_settings_page
+            option_builders["science"] = self._build_science_settings_page
+            option_builders["notifications"] = self._build_notifications_settings_page
+            option_builders["connect_link"] = self._build_connect_link_settings_page
+            option_builders["connect_link_outreach"] = self._build_outreach_settings_page
+            option_builders["plugins"] = self._build_plugins_settings_page
+            # Plugins that offer an options page (PLUG-170) get an item after Plugins.
+            options_items = [item for item in OPTIONS_ITEMS if features.is_screen_enabled(item[0])]
+            # Option items and the plugin instance each was built from, so a live install, update or
+            # removal (PLUG-190) only touches what changed.
+            self._plugin_options_built: dict[str, Any] = {}
+            if _pm is not None:
+                for _op in _pm.get_ui_registry().get_options_plugins():
+                    _oid = f"plugin.{_op.name}"
+                    options_items.append((_oid, _op.options_label, "plugins"))
+                    option_builders[_oid] = (
+                        lambda _p=_op: self._build_plugin_options_page(_p)
+                    )
+                    self._plugin_options_built[_oid] = _op
+            report("Building Options screens")
+            options_page = self._build_submenu_page(options_items, option_builders, help_prefix="options")
+            tag_help_screen(options_page, "options")
+            self._options_page = options_page
+            # A plugin's options page is reached from the gear on its tile under Options > Plugins, not
+            # from this menu, which would otherwise fill up with one item per plugin.
+            for _oid in self._plugin_options_built:
+                options_page._secondary_nav.hide_item(_oid)
+            pages[OPTIONS_SECTION[0]] = options_page
+            stack.addWidget(options_page)
 
         def _on_section_selected(section_id: str) -> None:
             self._current_primary_section = section_id
+            stall_monitor.note(f"switched to {section_id}")
             # Planning computes the night's day/night bands and starts forecast fetches as it is shown, which
             # takes a noticeable moment: show the same progress panel as a Pier switch.
             from contextlib import nullcontext

@@ -266,3 +266,56 @@ def test_tc_note_080_device_and_event_notices_carry_their_pier():
     finally:
         notices.uninstall_bridge(bus)
     assert got == ["3", "4"]
+
+
+@pytest.mark.requirement("TC-NOTE-090")
+@pytest.mark.priority("P2")
+def test_tc_note_090_devices_connected_together_are_announced_once(monkeypatch):
+    """NOTE-090: devices connected together are not announced one by one; only failures are named."""
+    from types import SimpleNamespace
+
+    from galileo import notices
+
+    posted: list[tuple[str, str]] = []
+    bus = SimpleNamespace(publish=lambda e: posted.append((e.payload["kind"], e.payload["message"])))
+    monkeypatch.setattr(notices, "get_bus", lambda: bus)
+    monkeypatch.setattr(notices, "_enabled", True)
+    monkeypatch.setattr(notices, "_recent", {})
+
+    with notices.connecting_devices():
+        for name in ("camera", "mount"):
+            notices.post_notice("device.connected", "Connected", name)
+    assert posted == []                                      # nothing to say when everything connected
+    with notices.connecting_devices():
+        notices.note_connect_failure("Roof")
+    assert posted == [("devices.not_connected", "Roof")]
+    notices.post_notice("device.connected", "Connected", "focuser")      # one device on its own is still announced
+    assert posted[-1] == ("device.connected", "focuser")
+
+
+@pytest.mark.requirement("TC-NOTE-090")
+@pytest.mark.priority("P2")
+def test_tc_note_090_splash_shows_one_line_for_many_operations():
+    """NOTE-090: the screens give the splash one line, and devices connecting add none."""
+    from types import SimpleNamespace
+
+    from galileo.ui import startup_progress
+
+    shown: list[str] = []
+    splash = SimpleNamespace(set_progress=lambda _f, message, _done: shown.append(message))
+    reporter = startup_progress.StartupProgress(splash, SimpleNamespace(processEvents=lambda: None), total=9)
+    startup_progress.set_reporter(reporter)
+    try:
+        startup_progress.report("Loading user interface code")
+        with startup_progress.single_line("Building screens…"):
+            startup_progress.report("Building Imaging screen")
+            with startup_progress.single_line(None):
+                startup_progress.begin_detail("Connecting to mount")
+                startup_progress.end_detail("Connected to mount", True)
+            startup_progress.report("Building Solve screen")
+        startup_progress.report("Starting watchdog")
+    finally:
+        startup_progress.set_reporter(None)
+    assert set(shown) - {""} == {"Loading user interface code", "Building screens…", "Starting watchdog"}
+    assert [text for text, _ok in reporter._completed] == [
+        "Loading user interface code", "Building screens…"]

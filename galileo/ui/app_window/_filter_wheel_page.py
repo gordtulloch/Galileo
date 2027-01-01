@@ -14,6 +14,7 @@ from ._common import add_startup_order
 from galileo.observatory import startup_order_of
 from ._common import apply_filter_focus_offset, _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
+from ._threads import poll_status, send_command
 from galileo.device_ops import disconnect_all, scan_devices
 from galileo.simple_device_ops import FilterWheelOps, describe_filter_wheel
 
@@ -179,8 +180,6 @@ class AppWindowFilterWheelPageMixin:
         # applied on a successful change (FOC-060).
         last_known_filter: dict = {"name": None}
 
-        ops = FilterWheelOps(lambda: state.get("adapter"))
-
         def _apply_status(status: dict) -> None:
             view = describe_filter_wheel(status)
             name_value.setText(view.name)
@@ -208,12 +207,9 @@ class AppWindowFilterWheelPageMixin:
                 if i == position:
                     filters_list.setCurrentItem(item)
 
-        def _refresh_status() -> dict | None:
-            status = ops.status("the filter wheel")
-            if status is None:
-                return None
-            _apply_status(status)
-            return status
+        def _refresh_status(again: bool = False) -> None:
+            poll_status(page, state, lambda a: FilterWheelOps(lambda: a).status("the filter wheel"), _apply_status,
+                        again=again)
 
         def _do_connect(device_name: str) -> None:
             from galileo.core.devices import DeviceCategory
@@ -293,13 +289,19 @@ class AppWindowFilterWheelPageMixin:
                 return
             filter_name = filter_combo.currentText()
             from_filter = last_known_filter["name"]
-            outcome = ops.move_to(index)
-            if not outcome.ok:
-                self._window.statusBar().showMessage(outcome.message, 6000)
-                return
-            logger.info("Filter wheel: changed to %r (#%d)", filter_name, index)
-            _refresh_status()
-            apply_filter_focus_offset(self, from_filter, filter_name)
+            adapter = state["adapter"]
+
+            def moved(outcome) -> None:
+                if not outcome.ok:
+                    self._window.statusBar().showMessage(outcome.message, 6000)
+                    return
+                logger.info("Filter wheel: changed to %r (#%d)", filter_name, index)
+                if state.get("adapter") is adapter:      # not if the Pier was switched during the move
+                    _refresh_status(again=True)
+                    apply_filter_focus_offset(self, from_filter, filter_name)
+
+            send_command(self._window, page, ("move", id(adapter)),
+                         lambda: FilterWheelOps(lambda: adapter).move_to(index), moved)
 
         change_btn.clicked.connect(_change_clicked)
 

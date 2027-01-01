@@ -447,6 +447,14 @@ def _no_focus_settle(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _device_calls_inline(monkeypatch):
+    """Run the screens' device calls on the calling thread, so a click's effect is visible at once.
+
+    The tests of the worker-thread path itself (``test_nfr.py``) delete the variable."""
+    monkeypatch.setenv("GALILEO_INLINE_DEVICE_CALLS", "1")
+
+
+@pytest.fixture(autouse=True)
 def _cpu_work_in_threads(monkeypatch):
     """Run ``galileo.core.compute.run_cpu`` work in a thread, not the worker pool.
 

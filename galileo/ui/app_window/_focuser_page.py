@@ -12,7 +12,7 @@ import logging
 from ._autosave import install_autosave
 from ._common import make_startup_order_spin
 from galileo.observatory import startup_order_of
-from ._threads import _CallThread
+from ._threads import _CallThread, poll_status
 from ._common import _new_form_layout, _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.focuser_settings import (
     MODE_ABSOLUTE, MODE_PULSE, MODES, PULSE_MIDDLE, PULSE_RANGE_MAX, FocuserSettings,
@@ -332,15 +332,16 @@ class AppWindowFocuserPageMixin:
                 panel["temp_comp_check"].blockSignals(False)
             panel["temperature_value"].setText(view.temperature)
 
-        def _refresh_panel_status(panel: dict) -> dict | None:
-            status = _ops(panel).status(panel["title_label"].text())
-            if status is None:
-                return None
-            panel["_last_is_moving"], panel["_last_is_settling"] = log_transitions(
-                panel["title_label"].text(), status,
-                (panel["_last_is_moving"], panel["_last_is_settling"]), panel["target_position"].value())
-            _apply_status(panel, status)
-            return status
+        def _refresh_panel_status(panel: dict, again: bool = False) -> None:
+            label = panel["title_label"].text()
+
+            def show(status: dict) -> None:
+                panel["_last_is_moving"], panel["_last_is_settling"] = log_transitions(
+                    label, status, (panel["_last_is_moving"], panel["_last_is_settling"]),
+                    panel["target_position"].value())
+                _apply_status(panel, status)
+
+            poll_status(page, panel, lambda a: FocuserOps(lambda: a).status(label), show, again=again)
 
         def _show_mode(panel: dict) -> None:
             pulse = panel["mode_combo"].currentText() == MODE_PULSE
@@ -532,7 +533,7 @@ class AppWindowFocuserPageMixin:
                     self._window.statusBar().showMessage(outcome.message, 6000)
                 _show_emergency(panel)
                 if outcome.ok:
-                    _refresh_panel_status(panel)
+                    _refresh_panel_status(panel, again=True)
 
             thread.done.connect(moved, Qt.ConnectionType.QueuedConnection)
             panel["moving"] = thread
@@ -789,8 +790,12 @@ class AppWindowFocuserPageMixin:
                         and self._autoconnect_due("focuser", _slot_for_index(i))):
                     _do_connect(panel, device_name, panel["title_label"].text())
 
+        def _refresh_all_panels() -> None:
+            for panel in panels:
+                _refresh_panel_status(panel)
+
         status_timer = QTimer(page)
-        status_timer.timeout.connect(_when_visible(page, lambda: [_refresh_panel_status(p) for p in panels]))
+        status_timer.timeout.connect(_when_visible(page, _refresh_all_panels))
         status_timer.start(2000)
 
         def connected_adapter():

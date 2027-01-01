@@ -14,7 +14,8 @@ from ._common import add_startup_order
 from galileo.observatory import startup_order_of
 from ._common import _when_visible, _DEFAULT_PORTS, QWidget, ServerEdit, apply_session_connection, share_session_connection
 from galileo.desktop_devices import PierAdapters
-from galileo.device_ops import NOT_CONNECTED, disconnect_all, scan_devices
+from ._threads import poll_status, send_command
+from galileo.device_ops import disconnect_all, scan_devices
 from galileo.simple_device_ops import FlatPanelOps, describe_flat_panel
 
 logger = logging.getLogger(__name__)
@@ -215,17 +216,21 @@ class AppWindowFlatPanelPageMixin:
         _apply_panel_type(panel_type_combo.currentText())
 
         # --- device status / actions --------------------------------------
-        ops = FlatPanelOps(lambda: state.get("adapter"))
-
-        def _call(method: str, *args, action: str) -> bool:
-            outcome = ops.run(method, *args, action=action)
-            if outcome.ok:
-                return True
-            if outcome.kind == NOT_CONNECTED:
+        def _call(method: str, *args, action: str, done_text: str) -> None:
+            adapter = state.get("adapter")
+            if adapter is None:
                 QMessageBox.information(self._window, "Not connected", "Connect the flat panel first.")
-            else:
-                self._window.statusBar().showMessage(outcome.message, 6000)
-            return False
+                return
+
+            def done(outcome) -> None:
+                if not outcome.ok:
+                    self._window.statusBar().showMessage(outcome.message, 6000)
+                    return
+                logger.info("Flat panel: %s", done_text)
+                _refresh_status(again=True)
+
+            send_command(self._window, page, ("command", id(adapter)),
+                         lambda: FlatPanelOps(lambda: adapter).run(method, *args, action=action), done)
 
         def _apply_status(status: dict) -> None:
             view = describe_flat_panel(status)
@@ -243,38 +248,25 @@ class AppWindowFlatPanelPageMixin:
                 brightness_slider.blockSignals(False)
                 brightness_spin.blockSignals(False)
 
-        def _refresh_status() -> dict | None:
-            status = ops.status("the flat panel")
-            if status is None:
-                return None
-            _apply_status(status)
-            return status
+        def _refresh_status(again: bool = False) -> None:
+            poll_status(page, state, lambda a: FlatPanelOps(lambda: a).status("the flat panel"), _apply_status,
+                        again=again)
 
         def _park_clicked() -> None:
-            if _call("close_cover", action="park"):
-                logger.info("Flat panel: cover parked")
-                _refresh_status()
+            _call("close_cover", action="park", done_text="cover parked")
 
         def _unpark_clicked() -> None:
-            if _call("open_cover", action="unpark"):
-                logger.info("Flat panel: cover unparked")
-                _refresh_status()
+            _call("open_cover", action="unpark", done_text="cover unparked")
 
         def _light_on_clicked() -> None:
-            if _call("light_on", action="light on"):
-                logger.info("Flat panel: light on")
-                _refresh_status()
+            _call("light_on", action="light on", done_text="light on")
 
         def _light_off_clicked() -> None:
-            if _call("light_off", action="light off"):
-                logger.info("Flat panel: light off")
-                _refresh_status()
+            _call("light_off", action="light off", done_text="light off")
 
         def _brightness_set_clicked() -> None:
             level = brightness_spin.value()
-            if _call("set_brightness", level, action="set brightness"):
-                logger.info("Flat panel: brightness set to %d", level)
-                _refresh_status()
+            _call("set_brightness", level, action="set brightness", done_text=f"brightness set to {level}")
 
         park_btn.clicked.connect(_park_clicked)
         unpark_btn.clicked.connect(_unpark_clicked)

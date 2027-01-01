@@ -20,7 +20,8 @@ from ._hold_to_move import HoldToMove, combo_rate, combo_rate_index, sync_rate_c
 from ._autosave import install_autosave
 from ._common import add_startup_order
 from galileo.observatory import startup_order_of
-from ._threads import is_unparking, unpark_in_background
+from ._parallel_connect import take_prepared
+from ._threads import is_unparking, poll_status, send_command, unpark_in_background
 from ._common import _when_visible, _DEFAULT_PORTS, _PARKED_MESSAGE, _OBSTRUCTED_MESSAGE, QLabel, QWidget, ServerEdit, apply_session_connection, share_session_connection
 
 logger = logging.getLogger(__name__)
@@ -581,12 +582,8 @@ class AppWindowMountPageMixin:
             _sync_manual_motion(status)
             tracking_status_value.setText(view.tracking_status)
 
-        def _refresh_status() -> dict | None:
-            status = ops.status()
-            if status is None:
-                return None
-            _apply_status(status)
-            return status
+        def _refresh_status(again: bool = False) -> None:
+            poll_status(page, state, lambda a: MountOps(lambda: a).status(), _apply_status, again=again)
 
         def _do_connect(device_name: str) -> None:
             from galileo.core.slew_guard import get_slew_guard
@@ -597,10 +594,15 @@ class AppWindowMountPageMixin:
             from galileo.ui import startup_progress
             target = f"Mount {device_name!r} at {server}:{port}"
             startup_progress.begin_detail(f"Connecting to {target}")
-            adapter = connect_mount(self._make_adapter, driver, server, port, device_name, self._current_observatory,
-                                    pier=self._current_pier)
+            from galileo.core.devices import DeviceCategory
+            found, adapter = take_prepared(self, DeviceCategory.MOUNT, driver, server, port, device_name)
+            if not found:
+                adapter = connect_mount(self._make_adapter, driver, server, port, device_name,
+                                        self._current_observatory, pier=self._current_pier)
             if adapter is None:
                 startup_progress.end_detail(f"Failed to connect to {target}", False)
+                from galileo.notices import note_connect_failure
+                note_connect_failure(device_name)
                 self._window.statusBar().showMessage(f"Could not connect to Mount {device_name!r} — see log.", 6000)
                 return
             startup_progress.end_detail(f"Connected to {target}", True)
@@ -677,11 +679,32 @@ class AppWindowMountPageMixin:
                 self._window.statusBar().showMessage(outcome.message, 6000)
             return False
 
+        def _command(run, then=None) -> None:
+            """Run one :class:`MountOps` command off the UI thread and report it; *then* (with the adapter) on
+            success."""
+            adapter = state.get("adapter")
+            if adapter is None:
+                _report(run(ops))            # says "not connected"
+                return
+            pier = self._current_pier
+            pinned = MountOps(lambda: adapter)
+
+            def done(outcome) -> None:
+                if _report(outcome) and then is not None:
+                    then(adapter, pier)
+
+            send_command(self._window, page, ("command", id(adapter)), lambda: run(pinned), done)
+
+        def _slew_started(adapter, pier) -> None:
+            self._track_when_slew_finishes(adapter, pier=pier)
+
+        def _changed(_adapter, _pier) -> None:
+            _refresh_status(again=True)
+
         def _slew_radec_clicked() -> None:
             ra_hours, dec_deg = target_ra_dec((ra_h.value(), ra_m.value(), ra_s.value()),
                                               (dec_d.value(), dec_m.value(), dec_s.value()))
-            if _report(ops.slew_to_coordinates(ra_hours, dec_deg)):
-                self._track_when_slew_finishes(state["adapter"])
+            _command(lambda m: m.slew_to_coordinates(ra_hours, dec_deg), _slew_started)
 
         ra_slew_btn.clicked.connect(_slew_radec_clicked)
         dec_slew_btn.clicked.connect(_slew_radec_clicked)
@@ -689,8 +712,7 @@ class AppWindowMountPageMixin:
         def _slew_altaz_clicked() -> None:
             alt_deg, az_deg = target_alt_az((alt_d.value(), alt_m.value(), alt_s.value()),
                                             (az_d.value(), az_m.value(), az_s.value()))
-            if _report(ops.slew_to_altaz(alt_deg, az_deg)):
-                self._track_when_slew_finishes(state["adapter"])
+            _command(lambda m: m.slew_to_altaz(alt_deg, az_deg), _slew_started)
 
         alt_slew_btn.clicked.connect(_slew_altaz_clicked)
         az_slew_btn.clicked.connect(_slew_altaz_clicked)
@@ -709,7 +731,7 @@ class AppWindowMountPageMixin:
             """Reversal the driver owns is set in the driver, so every INDI client sees it."""
             if state.get("adapter") is None or not state.get("driver_reversal"):
                 return
-            _report(ops.set_axis_reversed(axis, checked))
+            _command(lambda m: m.set_axis_reversed(axis, checked))
 
         primary_reversed_check.toggled.connect(lambda checked: _reversed_toggled(0, checked))
         secondary_reversed_check.toggled.connect(lambda checked: _reversed_toggled(1, checked))
@@ -738,14 +760,12 @@ class AppWindowMountPageMixin:
         stop_btn.clicked.connect(_stop_clicked)
 
         def _home_clicked() -> None:
-            if _report(ops.find_home()):
-                _refresh_status()
+            _command(lambda m: m.find_home(), _changed)
 
         home_btn.clicked.connect(_home_clicked)
 
         def _park_clicked() -> None:
-            if _report(ops.park()):
-                _refresh_status()
+            _command(lambda m: m.park(), _changed)
 
         park_btn.clicked.connect(_park_clicked)
 
@@ -757,7 +777,7 @@ class AppWindowMountPageMixin:
 
             def unparked(outcome) -> None:
                 if _report(outcome):
-                    _refresh_status()
+                    _refresh_status(again=True)
 
             if unpark_in_background(adapter, unparked):
                 unpark_btn.setEnabled(False)
@@ -765,30 +785,34 @@ class AppWindowMountPageMixin:
         unpark_btn.clicked.connect(_unpark_clicked)
 
         def _set_park_clicked() -> None:
-            if _report(ops.set_park_position()):
+            def done(_adapter, _pier) -> None:
                 self._window.statusBar().showMessage("Park position set to the current position.", 6000)
                 QMessageBox.information(self._window, "Park position set",
                                         "The mount's current position is now its park position.")
 
+            _command(lambda m: m.set_park_position(), done)
+
         set_park_btn.clicked.connect(_set_park_clicked)
 
         def _set_home_clicked() -> None:
-            if _report(ops.set_home_position()):
+            def done(_adapter, _pier) -> None:
                 self._window.statusBar().showMessage("Home position set to the current position.", 6000)
                 QMessageBox.information(self._window, "Home position set",
                                         "The mount's current position is now its home position.")
 
+            _command(lambda m: m.set_home_position(), done)
+
         set_home_btn.clicked.connect(_set_home_clicked)
 
         def _set_tracking_clicked(enabled: bool) -> None:
-            if _report(ops.set_tracking(enabled)):
-                _refresh_status()
+            _command(lambda m: m.set_tracking(enabled), _changed)
 
         tracking_on_btn.clicked.connect(lambda: _set_tracking_clicked(True))
         tracking_off_btn.clicked.connect(lambda: _set_tracking_clicked(False))
 
         def _set_tracking_rate_clicked() -> None:
-            _report(ops.set_tracking_rate(tracking_rate_combo.currentText()))
+            rate = tracking_rate_combo.currentText()
+            _command(lambda m: m.set_tracking_rate(rate))
 
         set_rate_btn.clicked.connect(_set_tracking_rate_clicked)
 

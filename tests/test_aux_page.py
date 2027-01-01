@@ -248,6 +248,9 @@ def test_tc_eqp_aux_020_connect_builds_a_tab_per_device_with_group_subtabs(windo
     assert [outer.tabText(i) for i in range(outer.count())] == ["CCD Simulator", "Focuser Simulator"]
     inner = outer.widget(0).findChildren(QtWidgets.QTabWidget)[0]
     assert [inner.tabText(i) for i in range(inner.count())] == ["Main Control", "Options"]
+    # A tab's controls are built when it is first shown, not all at once on connect.
+    assert not outer.widget(1).findChildren(QtWidgets.QDoubleSpinBox)
+    outer.setCurrentIndex(1)
     _button(outer.widget(1), "Set")  # the focuser's number property
 
 

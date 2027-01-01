@@ -45,6 +45,8 @@ class AppWindowImagingPageMixin:
         from PySide6.QtCore import Qt, QTimer, QObject, QEvent
 
         from galileo.livestack import LIVE_STACK_MIN_FRAMES
+        from galileo.rotator_ops import RotatorOps
+        from ._threads import send_command
         from galileo.ui._image_view import ImagePreviewView, build_zoom_toolbar
         from galileo.ui.histogram_window import HistogramWindow
         from galileo.ui.help import tag_help_screen
@@ -1090,9 +1092,27 @@ class AppWindowImagingPageMixin:
             self._window.statusBar().showMessage(message, 8000 if outcome.kind == _LIMIT else 6000)
             return False
 
-        def _mount_action(name: str, run, done: str) -> None:
-            if _mount_outcome(run()):
+        def _mount_command(run, then) -> None:
+            """Run one :class:`MountOps` command off the UI thread; *then* (adapter, Pier) on success."""
+            adapter = _nudge_mount_adapter()
+            if adapter is None:
+                _mount_outcome(run(mount_ops))      # reports "not connected"
+                return
+            pier = self._current_pier
+            pinned = MountOps(lambda: adapter)
+
+            def done(outcome) -> None:
+                if _mount_outcome(outcome):
+                    then(adapter, pier)
+
+            send_command(self._window, nudge_dialog, ("command", id(adapter)), lambda: run(pinned), done)
+
+        def _mount_action(run, done: str) -> None:
+            def then(_adapter, _pier) -> None:
                 self._window.statusBar().showMessage(done, 4000)
+                self._poll_pier_pointing(on_done=_refresh_park_button)     # re-read, so the park label follows
+
+            _mount_command(run, then)
 
         def _do_meridian_flip() -> None:
             if _nudge_mount_adapter() is None:
@@ -1105,9 +1125,11 @@ class AppWindowImagingPageMixin:
                 "and then resume tracking. Make sure the target has crossed the meridian and the cables are clear.")
             if answer != QMessageBox.StandardButton.Yes:
                 return
-            if _mount_outcome(mount_ops.meridian_flip()):
+            def flipping(adapter, pier) -> None:
                 self._window.statusBar().showMessage("Meridian flip started; tracking resumes when the slew ends.", 6000)
-                self._track_when_slew_finishes(_nudge_mount_adapter())
+                self._track_when_slew_finishes(adapter, pier=pier)
+
+            _mount_command(lambda m: m.meridian_flip(), flipping)
 
         buttons = mount_action_buttons
 
@@ -1139,10 +1161,9 @@ class AppWindowImagingPageMixin:
                 unpark_in_background(adapter, _unparked)
                 return
             if park_state["at_park"]:
-                _mount_action("unpark", mount_ops.unpark, "Mount unparked.")    # says "not connected"
+                _mount_action(lambda m: m.unpark(), "Mount unparked.")    # says "not connected"
             else:
-                _mount_action("park", mount_ops.park, "Parking the mount.")
-            self._poll_pier_pointing(on_done=_refresh_park_button)     # re-read soon, so the label follows
+                _mount_action(lambda m: m.park(), "Parking the mount.")
 
         park_timer = QTimer(nudge_dialog)
         park_timer.timeout.connect(_poll_park_state)
@@ -1150,11 +1171,11 @@ class AppWindowImagingPageMixin:
         mount_control_btn.clicked.connect(_poll_park_state)     # right label as soon as the window opens
         _refresh_park_button()
         buttons["park"].clicked.connect(_park_or_unpark)
-        buttons["home"].clicked.connect(lambda: _mount_action("home", mount_ops.find_home, "Finding home."))
+        buttons["home"].clicked.connect(lambda: _mount_action(lambda m: m.find_home(), "Finding home."))
         buttons["track_on"].clicked.connect(
-            lambda: _mount_action("track on", lambda: mount_ops.set_tracking(True), "Tracking on."))
+            lambda: _mount_action(lambda m: m.set_tracking(True), "Tracking on."))
         buttons["track_off"].clicked.connect(
-            lambda: _mount_action("track off", lambda: mount_ops.set_tracking(False), "Tracking off."))
+            lambda: _mount_action(lambda m: m.set_tracking(False), "Tracking off."))
         buttons["flip"].clicked.connect(_do_meridian_flip)
 
         def _emergency_stop() -> None:
@@ -1183,16 +1204,17 @@ class AppWindowImagingPageMixin:
             if adapter is None:
                 self._window.statusBar().showMessage("Connect the rotator on Equipment > Rotator first.", 4000)
                 return
-            import asyncio
             angle = rotation_spin.value()
-            try:
-                asyncio.run(adapter.move_to_angle(angle))
-            except Exception:
-                logger.exception("Rotator move to %.2f° failed", angle)
-                self._window.statusBar().showMessage("Rotator move failed — see log.", 6000)
-                return
-            logger.info("Imaging: rotator moving to %.2f°", angle)
-            self._window.statusBar().showMessage(f"Rotator moving to {angle:.2f}°.", 4000)
+
+            def moved(outcome) -> None:
+                if not outcome.ok:
+                    self._window.statusBar().showMessage("Rotator move failed — see log.", 6000)
+                    return
+                logger.info("Imaging: rotator moving to %.2f°", angle)
+                self._window.statusBar().showMessage(f"Rotator moving to {angle:.2f}°.", 4000)
+
+            send_command(self._window, rotation_set_btn, ("command", id(adapter)),
+                         lambda: RotatorOps(lambda: adapter).run("move_to_angle", angle, action="move"), moved)
 
         rotation_set_btn.clicked.connect(_rotation_set_clicked)
 
@@ -1766,10 +1788,13 @@ class AppWindowImagingPageMixin:
                 panel_ops = FlatPanelOps(lambda: panel)
                 view = describe_flat_panel(panel_ops.status("the flat panel") or {})
 
-                def panel_run(method: str, action: str) -> None:
-                    outcome = panel_ops.run(method, action=action)
+                def panel_done(outcome) -> None:
                     if not outcome.ok:
                         self._window.statusBar().showMessage(outcome.message or "Flat panel is not connected.", 6000)
+
+                def panel_run(method: str, action: str, *args) -> None:
+                    send_command(self._window, self._window, ("command", id(panel)),
+                                 lambda: panel_ops.run(method, *args, action=action), panel_done)
 
                 if panel_page.get("panel_type") != "Observatory Panel":
                     if view.cover == "Parked":
@@ -1804,9 +1829,7 @@ class AppWindowImagingPageMixin:
                     box.addWidget(buttons)
                     if dialog.exec() != QDialog.DialogCode.Accepted:
                         return
-                    outcome = panel_ops.run("set_brightness", entry.value(), action="set brightness")
-                    if not outcome.ok:
-                        self._window.statusBar().showMessage(outcome.message or "Flat panel is not connected.", 6000)
+                    panel_run("set_brightness", "set brightness", entry.value())
 
                 more_menu.addAction("Set Brightness…").triggered.connect(lambda _c=False: set_brightness())
                 more_menu.addSeparator()
@@ -1823,11 +1846,15 @@ class AppWindowImagingPageMixin:
             if not channels:
                 return note("Tick Show on imaging for a channel on Equipment > Switches")
 
-            def write(channel, **kwargs) -> bool:
-                outcome = ops.set_channel(channel, **kwargs)
-                if not outcome.ok:
-                    self._window.statusBar().showMessage(outcome.message, 8000)
-                return outcome.ok
+            def write(channel, then=None, owner=None, **kwargs) -> None:
+                def done(outcome) -> None:
+                    if not outcome.ok:
+                        self._window.statusBar().showMessage(outcome.message, 8000)
+                    if then is not None:
+                        then(outcome.ok)
+
+                send_command(self._window, owner or self._window, ("write", id(adapter), channel.id),
+                             lambda: ops.set_channel(channel, **kwargs), done)
 
             def confirm_off(label: str) -> bool:
                 from galileo.ui.session_runner import get_session_controller
@@ -1859,13 +1886,16 @@ class AppWindowImagingPageMixin:
                     if not checked and not confirm_off(channel.label):
                         toggle.setChecked(True)
                         return
-                    if write(channel, on=checked):
+                    def written(ok: bool) -> None:
+                        if not ok:
+                            toggle.setChecked(not checked)
+                            return
                         toggle.setText("On" if checked else "Off")
                         toggle.setObjectName("AccentButton" if checked else "")
                         toggle.style().unpolish(toggle)
                         toggle.style().polish(toggle)
-                    else:
-                        toggle.setChecked(not checked)
+
+                    write(channel, then=written, owner=toggle, on=checked)
 
                 toggle.clicked.connect(clicked)
                 row_layout.addWidget(toggle)

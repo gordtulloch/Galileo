@@ -10,8 +10,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Each device connection no longer waits 2 seconds before starting** when the server\'s name (such as `name.local`) lists an IPv6 address that does not answer: the check that the server is reachable now tries IPv4 first. This was most of the time spent starting up or switching Pier.
+
 ### Changed
 
+- **The INDI Control Panel builds each tab\'s controls when the tab is first opened** (`EQP-AUX-020`), not all of them when it connects. Building every device\'s controls at once froze start-up for over 2 seconds.
+- **Connecting a Pier's devices no longer shows a notice or a progress line for every device** (`NOTE-090`). A single notice names any that did not connect.
+- **The start-up splash and the Pier-switch progress panel list only the major steps** (`NOTE-090`), such as "Building user interface" and "Loading Pier …", instead of a line for each screen and setting. The log still records each one.
+- **Devices with the same Startup Sequence number now connect at the same time on the desktop** (`EQP-100`), as they already did in the headless engine, so start-up, switching Pier and the top bar\'s Connect take about as long as the slowest device instead of all of them added up. A device serving two roles (a camera with a built-in filter wheel) still connects one role at a time. If two serial devices now fail to connect, give them different numbers.
+- **Device status reads and commands that wait for a device no longer freeze the window** (`NFR-PERF-050`). The Mount, Focuser, Filter Wheel, Rotator, Dome, Flat Panel, Switches and INDI panel pages, the Imaging screen's mount, rotator, flat panel and switch controls, the Framing Assistant's rotator move and the time/site/optics push after connecting now run in the background. A second command while one is still running is refused with a message. Scan, Connect and Disconnect are unchanged.
 - **Alpaca camera images download in binary** (`EQP-CAM-070`). Galileo now asks for Alpaca's ImageBytes format instead of JSON text, which makes large frames much smaller on the network and far quicker to read on every screen. Servers without ImageBytes still work as before. 16-bit frames now also arrive as 16-bit instead of being widened to 64-bit in memory.
 - **Focus and Solve exposures now arrive the same way Imaging captures do** (`IMG-250`). Unless **Save Mode** is Download, an INDI camera whose server runs on this computer (Linux or macOS) writes each autofocus, manual-focus and plate-solve frame to disk instead of sending it over the connection; the file is removed once read. Nothing changes on Windows, with a server on another computer, or with an Alpaca camera, where Imaging downloads too.
 - **Light sessions in the Library show their flat-dark instead of the bias** (`LIB-180`): **MasterFlatDark**, or **FlatDark: N** while there is no master yet. Without flat-darks the bias is listed as before, including **Bias: None**. A flat-dark master is now found even when its session is not linked to the flats (an imported master, or dark flats taken after midnight), and Auto-Calibration's Analyze step counts flat-dark sessions.
@@ -20,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Interface stalls are recorded in `stalls.log`** (`LOG-100`). Any freeze over 200 ms is logged with how long it lasted, the screen last switched to and what the interface was doing, so slow screens can be diagnosed on the computer where they happen. The file is kept when Galileo restarts.
 - **A capture log, `capture.log`, in the logs folder** (`LOG-080`). It records each Capture, Stop and frame with the object, frame number and stack size, when the run really ended, and warns if a run starts while an earlier one is still going. Unlike the main log it is kept when Galileo restarts.
 - **A camera can be marked One-shot colour (OSC)** on Equipment > Camera (`EQP-CAM-060`). The Imaging screen's Filter is then fixed at `OSC`, the name its flats are filed under. Adds database migration 054.
 - **Library > Images now shows new frames as they are added** (`LIB-390`), from captures, Sessions, downloads or another computer, without leaving the screen. Reloading the list, for this or after any other action, now keeps the open groups, the selection and the scroll position.

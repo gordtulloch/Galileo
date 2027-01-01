@@ -8,6 +8,8 @@ downloads). Every ``urllib`` fallback goes through :func:`urlopen_http` so that 
 """
 from __future__ import annotations
 
+import socket
+
 import urllib.request
 from typing import Any
 from urllib.parse import urlparse
@@ -89,3 +91,22 @@ LOOPBACK_MESSAGE = ("This is the address of this machine itself. Enter the machi
 def loopback_message(address: str) -> str:
     """The refusal text for a loopback *address*, or an empty string when it is acceptable."""
     return LOOPBACK_MESSAGE if is_loopback(address) else ""
+
+
+def tcp_reachable(host: str, port: int, timeout: float = 2.0) -> bool:
+    """Whether a TCP connection to *host*:*port* can be opened. IPv4 addresses are tried first: a ``.local`` name
+    often lists a link-local IPv6 address ahead of them that only times out, which cost every device connect the
+    whole *timeout*."""
+    try:
+        found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    for family, kind, proto, _name, address in sorted(found, key=lambda a: a[0] != socket.AF_INET):
+        try:
+            with socket.socket(family, kind, proto) as sock:
+                sock.settimeout(timeout)
+                sock.connect(address)
+            return True
+        except OSError:
+            continue
+    return False
