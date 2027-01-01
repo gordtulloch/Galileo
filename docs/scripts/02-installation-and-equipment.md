@@ -26,7 +26,7 @@ The second is installing from source with a small script. It copies the project 
 
 > SCREEN: Highlight each download on the Releases page in turn.
 
-On the Releases page you'll find an installer for 64-bit Windows 10 and 11, a disk image for Apple Silicon Macs, an AppImage for Linux on Intel or AMD processors, and an AppImage for 64-bit ARM, which is the one for a Raspberry Pi 5. There is no prebuilt installer for Intel Macs, so use the source script there.
+On the Releases page you'll find an installer for 64-bit Windows 10 and 11, disk images for Apple Silicon and Intel Macs, an AppImage for Linux on Intel or AMD processors, and an AppImage for 64-bit ARM, which is the one for a Raspberry Pi 5.
 
 > PAUSE: 8
 

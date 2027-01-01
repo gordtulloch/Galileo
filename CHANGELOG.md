@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The macOS Intel installer is back** (`.github/workflows/release.yml`). It was removed in the belief that GitHub had retired the Intel runners; only the older `macos-13` had been, and `macos-15-intel` is available until GitHub retires macOS 15 (Fall 2027). The README, install video script, wiki and the web site's download script list it again, from the next release.
 - **Each device connection no longer waits 2 seconds before starting** when the server\'s name (such as `name.local`) lists an IPv6 address that does not answer: the check that the server is reachable now tries IPv4 first. This was most of the time spent starting up or switching Pier.
 
 ### Changed
