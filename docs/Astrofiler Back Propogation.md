@@ -11,6 +11,19 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 
 ---
 
+## 2026-12-31 — Light sessions show their flat-dark in place of the bias — Status: Pending
+
+- `library/core/master_manager.py`: new `find_flat_dark_master(flat_session)` (the linked flat-dark session's master,
+  else any flat-dark master of the same telescope, camera and binning at one of the flats' exposures) and
+  `flat_dark_master_for_light(light_session)`; `_find_flat_correction` now uses the first, so imported and unlinked
+  masters are found everywhere.
+- `library/core/light_calibration.py` and `ui/library/sessions/masters_resolver.py`: use `flat_dark_master_for_light`
+  instead of their own linked-session-only lookups.
+- `ui/library/sessions_tree.py`: a light session's Resources shows **MasterFlatDark** or **FlatDark: N** in place of
+  the bias; without flat-darks the bias stays. The flat-dark counts as that third resource.
+- `commands/auto_calibration.py`: the Analyze step counts flat-dark sessions.
+- Nothing Galileo-specific to translate beyond module paths.
+
 ## 2026-12-30 — Images view follows the catalog — Status: Pending
 
 - `ui/library/images_widget.py`: a 2 s timer, running while the view is visible, reloads when the file counts change;
