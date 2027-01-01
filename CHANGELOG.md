@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The AstroFiler back-propagation log's entries are marked Applied**: AstroFiler's Library was replaced with Galileo's current code (AstroFiler commit `1f2bc0d`), so nothing in the log is waiting to be carried over. Documentation only.
 - **The INDI Control Panel builds each tab\'s controls when the tab is first opened** (`EQP-AUX-020`), not all of them when it connects. Building every device\'s controls at once froze start-up for over 2 seconds.
 - **Connecting a Pier's devices no longer shows a notice or a progress line for every device** (`NOTE-090`). A single notice names any that did not connect.
 - **The start-up splash and the Pier-switch progress panel list only the major steps** (`NOTE-090`), such as "Building user interface" and "Loading Pier …", instead of a line for each screen and setting. The log still records each one.

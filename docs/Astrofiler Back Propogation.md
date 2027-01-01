@@ -9,9 +9,12 @@ be translated when applying it to AstroFiler (module paths, settings store, even
 
 Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the AstroFiler commit).
 
+Everything up to 2026-12-31 was applied on 2027-01-01 by replacing AstroFiler's Library with Galileo's current code
+(AstroFiler `V1.3.0`, commit `1f2bc0d`). Automatic stacking when idle was left out: it needs Galileo's camera control.
+
 ---
 
-## 2026-12-31 — Light sessions show their flat-dark in place of the bias — Status: Pending
+## 2026-12-31 — Light sessions show their flat-dark in place of the bias — Status: Applied (1f2bc0d)
 
 - `library/core/master_manager.py`: new `find_flat_dark_master(flat_session)` (the linked flat-dark session's master,
   else any flat-dark master of the same telescope, camera and binning at one of the flats' exposures) and
@@ -24,24 +27,24 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 - `commands/auto_calibration.py`: the Analyze step counts flat-dark sessions.
 - Nothing Galileo-specific to translate beyond module paths.
 
-## 2026-12-30 — Images view follows the catalog — Status: Pending
+## 2026-12-30 — Images view follows the catalog — Status: Applied (1f2bc0d)
 
 - `ui/library/images_widget.py`: a 2 s timer, running while the view is visible, reloads when the file counts change;
   it waits while a dialog or menu is open. Every reload keeps open groups, selection and scroll position.
 - `ui/library/_worker.py`: each job first closes any connection an earlier job left open, which may be on another database.
 
-## 2026-12-30 — Masters from one run's frames — Status: Pending
+## 2026-12-30 — Masters from one run's frames — Status: Applied (1f2bc0d)
 
 - `library/core/run_masters.py` (new): calibration sessions, then one master per session from only the given frames.
   Used by Galileo's Flats/Darks Assistants; only the core function applies to AstroFiler.
 
-## 2026-12-30 — Flat-darks match any exposure of a flat session — Status: Pending
+## 2026-12-30 — Flat-darks match any exposure of a flat session — Status: Applied (1f2bc0d)
 
 - `library/core/session_processing.py`: new `flat_exposures()`; `_find_matching_dark_session` uses it for `FlatDark`.
 - `library/core/master_manager.py` `_find_flat_correction` uses it too, so sky flats (changing exposure) are calibrated
   with their flat-dark rather than the bias. Nothing Galileo-specific to translate.
 
-## 2026-12-28 — Review follow-ups: waiting on locks, numbered masters, recovery — Status: Pending
+## 2026-12-28 — Review follow-ups: waiting on locks, numbered masters, recovery — Status: Applied (1f2bc0d)
 
 - `library/core/turn_lock.py` (new): a reentrant first-come lock that calls back while waiting. It replaces the two
   `RLock`s in `light_calibration` and `session_processing`, which froze the window and could be kept by a batch.
@@ -53,7 +56,7 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 - `commands/cloud_sync.py` compares file contents before deleting a local copy (needs the `gcs.py` change below).
 - Apply with the entry below; the lock's callbacks are Qt `processEvents` and need no translation.
 
-## 2026-12-28 — Calibration and session races, master names, processed copies, cloud names — Status: Pending
+## 2026-12-28 — Calibration and session races, master names, processed copies, cloud names — Status: Applied (1f2bc0d)
 
 - `light_calibration.calibrate_catalogued_light` holds a lock and re-reads the record; `session_processing` makes
   sessions one thread at a time; `master_manager` never writes over another session's master file;
@@ -61,14 +64,14 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
   compare size and MD5 before treating a cloud object as the backup of a file.
 - The gcs change applies upstream as it stands wherever upload skips existing names.
 
-## 2026-12-28 — Undoing a restore could swap or delete frames — Status: Pending
+## 2026-12-28 — Undoing a restore could swap or delete frames — Status: Applied (1f2bc0d)
 
 - `library/core/archive.py` records each move as it starts and undoes only those (`fileMoves.started`, migration
   `052_add_file_move_progress.py`); the restore swap's holding folder is removed only when empty, never by
   `TemporaryDirectory`.
 - Apply with the 2026-12-27 `archive.py` entry; do not port that one without this.
 
-## 2026-12-27 — Reconciling Regenerate, Recover Catalog, Update Library — Status: Pending
+## 2026-12-27 — Reconciling Regenerate, Recover Catalog, Update Library — Status: Applied (1f2bc0d)
 
 - New `library/core/reconcile.py`, `library/core/update_library.py`, `library/models/missing_file.py`, migration
   `051_add_missing_files.py`; Images gets Update Library and Recover Catalog; `commands/sync_repo` uses `reconcile`.
@@ -77,7 +80,7 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
   frames must store the same hash (SHA-256) as other frames.
 - `lineage.masters_named_in` records only the masters a calibrated header says were applied.
 
-## 2026-12-27 — Hidden frames move to Archive; calibrated frames keep the name — Status: Pending
+## 2026-12-27 — Hidden frames move to Archive; calibrated frames keep the name — Status: Applied (1f2bc0d)
 
 - New `library/core/archive.py` (journalled moves, hide, restore), `library/models/file_move.py`, migration
   `050_add_file_moves.py`; `init_db` recovers unfinished moves (`process_alive` is in Galileo's `platform.py`).
@@ -85,7 +88,7 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
 - `duplicates`, Merge and Mappings leave hidden and archived files alone; Images has Restore; the reset command
   restores instead of just unflagging. Hidden state is never written to headers.
 
-## 2026-12-27 — Permanent file IDs, lineage table, hidden columns — Status: Pending
+## 2026-12-27 — Permanent file IDs, lineage table, hidden columns — Status: Applied (1f2bc0d)
 
 - Migration `049_hidden_names_and_lineage.py`: `fitsFileSoftDelete` to `fitsFileHidden`, `Masters.soft_delete` to
   `hidden`; new `sourceFiles` table, `Masters.galuid`, `fitsFileOriginalHash`, `fitsFileWCS`, `fitsFileCompressed`.
@@ -94,7 +97,7 @@ Status values: `Pending` (not yet applied to AstroFiler), `Applied` (with the As
   on gain/offset when equal or recorded on one side only.
 - `light_calibration`, `master_manager`, `master_actions` write and read the links.
 
-## 2026-12-27 — Hidden frames uncounted; Regenerate keeps the catalog — Status: Pending
+## 2026-12-27 — Hidden frames uncounted; Regenerate keeps the catalog — Status: Applied (1f2bc0d)
 
 Session counts included soft-deleted rows, and Regenerate deleted every row then rescanned (hidden frames came back,
 notes and original-file links were lost).
@@ -107,17 +110,17 @@ notes and original-file links were lost).
   Neither `sync_repo` path deletes rows now; `--clear` is ignored with a warning (`commands/sync_repo.py`).
 - `skip_archive` (`library/core/utils.py`) keeps scans out of `Archive`.
 
-## 2026-12-27 — Show Deleted renamed to Show Hidden — Status: Pending
+## 2026-12-27 — Show Deleted renamed to Show Hidden — Status: Applied (1f2bc0d)
 
 The Images checkbox, its tooltip and the two delete messages that name it now say Show Hidden. Label change only,
 in `ui/library/images_widget.py` (`show_deleted_checkbox` is now `show_hidden_checkbox`).
 
-## 2026-12-26 — Masters survive Regenerate — Status: Pending
+## 2026-12-26 — Masters survive Regenerate — Status: Applied (1f2bc0d)
 
 `Masters.source_session_id` was orphaned when sessions were recreated. `_restore_master_sources` and
 `_session_for_master` in `ui/library/sessions_regenerate.py` reconnect them by frames, else by settings and date.
 
-## 2026-12-26 — Thumbnails survive Regenerate All — Status: Pending
+## 2026-12-26 — Thumbnails survive Regenerate All — Status: Applied (1f2bc0d)
 
 Regenerating every session gave each a new ID and orphaned its `<id>.png`. `_thumbnails_by_frames` /
 `_restore_thumbnails` in `ui/library/sessions_regenerate.py` move each thumbnail to the new session holding its frames.
@@ -127,7 +130,7 @@ Regenerating every session gave each a new ID and orphaned its `<id>.png`. `_thu
 Siril colour stacks are plate solved and colour calibrated by `galileo/processing/` (Galileo's own). In
 `library/core/master_stacking.py`, `read_stretch_source` asks for linked channels when the header has `COLORCAL`.
 
-## 2026-12-26 — Set Stretch on the Sessions tree — Status: Pending
+## 2026-12-26 — Set Stretch on the Sessions tree — Status: Applied (1f2bc0d)
 
 A light session's right-click menu has **Set Stretch**: the newest stack beside histogram and stretch controls; Save
 remakes the thumbnail with that stretch (colour for a colour stack). `ui/library/stretch_dialog.py` (new),
@@ -136,7 +139,7 @@ remakes the thumbnail with that stretch (colour for a colour stack). `ui/library
 percentile and gamma stretch) in `library/core/master_stacking.py`. The dialog uses Galileo's
 `galileo/histogram_stretch.py`, `galileo/ui/histogram_window.py` and help system, which AstroFiler would need.
 
-## 2026-12-24 — Library settings save as they are edited — Status: Pending
+## 2026-12-24 — Library settings save as they are edited — Status: Applied (1f2bc0d)
 
 The settings screen has no Save button: text boxes save when editing finishes, check boxes, lists and number boxes
 when changed. Reset to Defaults asks for confirmation, then saves, and also clears the temporary folder. The "Settings
@@ -149,7 +152,7 @@ would need a copy of.
 `galileo/ui/library/pages.py` restyles each screen when its page adopts it, so Galileo's background picture shows
 through. This depends on Galileo's theme and main window, which AstroFiler does not have.
 
-## 2026-12-23 — Calibration, master and stacking fixes; processing service — Status: Pending
+## 2026-12-23 — Calibration, master and stacking fixes; processing service — Status: Applied (1f2bc0d)
 
 Port the fixes; the service itself (`galileo/processing/`, which wraps these functions) is Galileo's.
 
@@ -167,7 +170,7 @@ Port the fixes; the service itself (`galileo/processing/`, which wraps these fun
 5. **Stacks:** `IMAGETYP = STACK`, skipped at ingest (`file_processing.py`); photometric stacking reads the image
    from whichever HDU holds it.
 
-## 2026-12-19 — Remove iTelescope downloading — Status: Pending
+## 2026-12-19 — Remove iTelescope downloading — Status: Applied (1f2bc0d)
 
 **Change:** iTelescope downloads no longer work by any method, so the source is gone: the Download dialog entry, the
 FTPS listing/download code and the certificate setting, the username/password settings and keychain functions, and the
@@ -181,7 +184,7 @@ already-downloaded iTelescope frames as pre-calibrated (by `TELESCOP`) is delibe
 
 ---
 
-## 2026-11-26 — Masters screen; unique master IDs — Status: Pending
+## 2026-11-26 — Masters screen; unique master IDs — Status: Applied (1f2bc0d)
 
 **Change:** New Library > Masters screen to view, recreate or delete a master. Recreation restacks from the source
 session and moves the result into the existing record; deletion removes the file, the record and the session
@@ -194,7 +197,7 @@ and telescope are made in the same second (a numeric suffix is added), and on a 
 
 ---
 
-## 2026-11-14 — Sessions view refreshes after Auto-Calibration — Status: Pending
+## 2026-11-14 — Sessions view refreshes after Auto-Calibration — Status: Applied (1f2bc0d)
 
 **Change:** `SessionsRegenerateMixin.run_auto_calibration` called `self.load_sessions_data()` only when
 `AutoCalibrationDialog.exec()` returned `QDialog.DialogCode.Accepted`. The dialog never calls `accept()` (its Close
@@ -207,7 +210,7 @@ cancelled run). The now-unused `QDialog` import is removed.
 
 ---
 
-## 2026-12-26 — Hard Delete on the Images tab — Status: Pending
+## 2026-12-26 — Hard Delete on the Images tab — Status: Applied (1f2bc0d)
 
 **Change:** Library > Images right-click offers **Hard Delete** beside Delete, for one file or a multi-selection.
 `_hard_delete_files(filenames)` always confirms (ignores `suppress_delete_warnings`, default No), then per file
@@ -219,7 +222,7 @@ its row and is reported. The list is reloaded once.
 
 ---
 
-## 2026-11-10 — Multi-select delete on the Images tab — Status: Pending
+## 2026-11-10 — Multi-select delete on the Images tab — Status: Applied (1f2bc0d)
 
 **Change:** Library > Images lets you select several frames (Shift = range, Ctrl = toggle) and delete them
 with one confirmation.
@@ -238,7 +241,7 @@ with one confirmation.
 
 ---
 
-## 2026-11-10 — Seestar frames are no longer treated as precalibrated — Status: Pending
+## 2026-11-10 — Seestar frames are no longer treated as precalibrated — Status: Applied (1f2bc0d)
 
 **Why:** Galileo also captures Seestar frames itself as raw BLOBs, which are not calibrated. Frames *downloaded*
 from a Seestar (SMB/FTP) ARE calibrated, so the Seestar rule is kept for downloads only. Apply only if
@@ -264,7 +267,7 @@ Existing rows keep their old calibrated flag until the calibration state is rese
 
 ---
 
-## 2026-11-10 — Register masters from the Masters folder only — Status: Pending
+## 2026-11-10 — Register masters from the Masters folder only — Status: Applied (1f2bc0d)
 
 **Change:** `registerMasters(source_folder=...)` is now given `os.path.join(repoFolder, "Masters")` instead of
 the whole repository, so ingest does not open every image's header looking for masters. Two call sites:
@@ -274,7 +277,7 @@ in the repository's `Masters` folder (true of Galileo's repository layout; confi
 
 ---
 
-## 2026-11-10 — Faster SFTP downloads from smart telescopes — Status: Pending
+## 2026-11-10 — Faster SFTP downloads from smart telescopes — Status: Applied (1f2bc0d)
 
 **Problem:** downloading images from a remote device over SFTP took far longer than the data warranted.
 
@@ -311,7 +314,7 @@ their fake sessions/managers extended with `get_transport`, `open_sftp` and `clo
 **Galileo files:** `galileo/library/adapters/sftp.py`, `galileo/library/services/telescope_sftp.py`,
 `galileo/ui/library/download_dialog.py`, `galileo/commands/download.py`.
 
-## 2026-12-13 — Master flats are calibrated with the flat-dark (or bias) before stacking — Status: Pending
+## 2026-12-13 — Master flats are calibrated with the flat-dark (or bias) before stacking — Status: Applied (1f2bc0d)
 
 Flats were stacked as-is, so a master flat still carried its own bias and thermal signal. Port to AstroFiler:
 
@@ -334,7 +337,7 @@ Not changed (noted): `_prepare_flat_dark` subtracts the bias from the flat-dark 
 
 ---
 
-## 2026-12-23 — masters and light calibration can run on Siril
+## 2026-12-23 — masters and light calibration can run on Siril — Status: Applied (1f2bc0d)
 
 **What changed.** Master combining and light-calibration arithmetic can be done by an external `siril-cli` (Galileo's
 `galileo/processing/`, not part of the Library). The Library changes that make that possible:
@@ -355,7 +358,7 @@ engine.
 
 ---
 
-## 2026-12-24 — one Stack action; light stacking moved out of the master stacker
+## 2026-12-24 — one Stack action; light stacking moved out of the master stacker — Status: Applied (1f2bc0d)
 
 **What changed.**
 
@@ -374,7 +377,7 @@ engine.
 
 ---
 
-## 2026-12-26 — editable master details
+## 2026-12-26 — editable master details — Status: Applied (1f2bc0d)
 
 **What changed.** The Masters screen edits a master's details in place (`master_actions.update_master` writes them to
 the FITS header and the record). `_determine_master_type` now takes an `IMAGETYP` naming a master type over the
@@ -386,7 +389,7 @@ filename.
 
 ---
 
-## 2026-12-26 — Calibrate redoes a calibrated session
+## 2026-12-26 — Calibrate redoes a calibrated session — Status: Applied (1f2bc0d)
 
 **What changed.** The session **Calibrate** action (`ui/library/sessions_stacking.py`, `replace=True` from the menu)
 makes existing calibrated files again from their originals instead of skipping them.
@@ -395,7 +398,7 @@ makes existing calibrated files again from their originals instead of skipping t
 
 ---
 
-## 2026-12-26 — Siril does light calibration; flats already calibrated are left alone
+## 2026-12-26 — Siril does light calibration; flats already calibrated are left alone — Status: Applied (1f2bc0d)
 
 **What changed.** `calibrate_light_frame` takes a `calibrator` (Siril's `calibrate_single`) in place of `compute`,
 and `_flat_parts` chooses the flat and what is still to come off it. A master flat no brighter than the flat-dark or
@@ -405,7 +408,7 @@ bias no longer has it subtracted (imported, normalised flats went negative).
 
 ---
 
-## 2026-12-26 — stack file names include the filter
+## 2026-12-26 — stack file names include the filter — Status: Applied (1f2bc0d)
 
 **What changed.** `utils.stack_file_name` names stacks `<prefix>_<object>_<filter>_<date>`; finding a session's stack
 takes only its own filter's (older names are checked by the `FILTER` header).
@@ -414,7 +417,7 @@ takes only its own filter's (older names are checked by the `FILTER` header).
 
 ---
 
-## 2026-12-26 — LRGB and SHO color images
+## 2026-12-26 — LRGB and SHO color images — Status: Applied (1f2bc0d)
 
 **What changed.** Object rows on Sessions can make an LRGB or SHO image with Siril (`ui/library/sessions_color.py`,
 `library/core/color_image.py`, `processing/siril/finish.combine_color`). Calibrating from a stack no longer reloads the
